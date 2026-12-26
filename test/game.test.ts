@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Camera } from '../src/core/camera';
-import { Game, MAX_ALIVE, RIFLE, idle, type Commands, type Event, type Foe } from '../src/game/game';
+import { RIFLE } from '../src/game/arsenal';
+import { Game, MAX_ALIVE, idle, type Commands, type Event, type Foe } from '../src/game/game';
 import { INFECTED, type Kind } from '../src/game/infected';
 
 const STEP = 1 / 60;
@@ -11,7 +12,7 @@ function bot(g: Game): Commands {
   const near = [...g.foes].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
   if (!near) return c;
   const dx = near.x - p.x, dy = near.y - p.y, d = Math.hypot(dx, dy) || 1;
-  const want = g.ammo === 0 || d < 55 ? 'hatchet' : 'rifle';
+  const want = g.arsenal.ammo === 0 || d < 55 ? 'hatchet' : 'rifle';
   c.swap = g.weapon !== want;
   c.ax = dx / d; c.ay = dy / d;
   c.aim = 1;
@@ -36,8 +37,8 @@ function play(seed: number, seconds: number, immortal: boolean, start = 1, playe
       expect(Number.isFinite(f.x + f.y + f.a)).toBe(true);
     }
     expect(g.foes.length).toBeLessThanOrEqual(MAX_ALIVE);
-    expect(g.ammo).toBeGreaterThanOrEqual(0);
-    expect(g.ammo).toBeLessThanOrEqual(RIFLE.capacity);
+    expect(g.arsenal.ammo).toBeGreaterThanOrEqual(0);
+    expect(g.arsenal.ammo).toBeLessThanOrEqual(RIFLE.capacity);
     log.push(...g.events.splice(0));
   }
   return { g, log };
@@ -73,18 +74,18 @@ describe('combat', () => {
   const attack = { ...idle(), ax: 1, aim: 1, fire: true };
   it('blade kills load the rifle and rifle kills do not', () => {
     const blade = duel('hatchet').g;
-    blade.ammo = 1;
+    blade.arsenal.ammo = 1;
     blade.update(STEP, attack);
     expect(blade.kills).toBe(1);
-    expect(blade.ammo).toBe(1 + RIFLE.refill);
+    expect(blade.arsenal.ammo).toBe(1 + RIFLE.refill);
     const rifle = duel('rifle').g;
     rifle.update(STEP, attack);
     expect(rifle.kills).toBe(1);
-    expect(rifle.ammo).toBe(RIFLE.capacity - 1);
+    expect(rifle.arsenal.ammo).toBe(RIFLE.capacity - 1);
   });
   it('an empty rifle does nothing but click', () => {
     const { g } = duel('rifle');
-    g.ammo = 0;
+    g.arsenal.ammo = 0;
     g.update(STEP, attack);
     expect(g.kills).toBe(0);
     expect(g.events.some((e) => e.t === 'empty')).toBe(true);
@@ -100,7 +101,7 @@ describe('combat', () => {
     g.foes = [];
     g.corpses = [body()];
     g.weapon = 'hatchet';
-    g.cool = 0;
+    g.arsenal.cool = 0;
     g.update(STEP, attack);
     for (let i = 0; i < 60; i++) g.update(STEP, idle());
     expect(g.foes.length).toBe(0);
@@ -190,7 +191,7 @@ describe('melee risk', () => {
   const sensible = (g: Game): Commands => {
     const f = nearest(g), c = careful(g), p = g.player;
     if (!f) return { ...c, swap: false };
-    const d = Math.hypot(f.x - p.x, f.y - p.y), want = g.ammo === 0 || (d < 80 && g.ammo < RIFLE.capacity - 2) ? 'hatchet' : 'rifle';
+    const d = Math.hypot(f.x - p.x, f.y - p.y), want = g.arsenal.ammo === 0 || (d < 80 && g.arsenal.ammo < RIFLE.capacity - 2) ? 'hatchet' : 'rifle';
     const threat = g.foes.some((o) => o.windup > 0 || o.lunge > 0);
     return { ...c, swap: g.weapon !== want, fire: want === 'rifle' ? d < 260 : c.fire, move: want === 'rifle' && !threat && d > 150 ? 0 : c.move };
   };
@@ -208,7 +209,7 @@ describe('melee risk', () => {
       while (!g.foes.length) g.update(STEP, idle());
       const base = g.foes[0];
       g.toSpawn = 0;
-      g.ammo = 0;
+      g.arsenal.ammo = 0;
       g.foes = Array.from({ length: 8 }, (_, i) => ({ ...base, kind: 'shambler' as Kind, hp: INFECTED.shambler.hp, trait: i / 8, arms: [true, true] as [boolean, boolean],
         x: g.player.x + Math.cos(i * 0.4) * (90 + (i % 3) * 25), y: g.player.y + Math.sin(i * 0.4) * (90 + (i % 3) * 25) }));
       g.events = [];

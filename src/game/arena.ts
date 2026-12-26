@@ -1,6 +1,7 @@
-import { Rng, clamp } from '../core/math';
+import { Rng, TAU, clamp } from '../core/math';
+import type { Station, StationId } from './shop';
 
-export interface Block { kind: 'tree' | 'logs'; x: number; y: number; r: number; hw: number; hh: number }
+export interface Block { kind: 'tree' | 'logs' | StationId; x: number; y: number; r: number; hw: number; hh: number }
 export const CELL = 20;
 const FAR = 0xffff;
 
@@ -9,6 +10,7 @@ export class Arena {
   readonly w = 1600;
   readonly h = 1000;
   readonly blocks: Block[] = [];
+  readonly stations: Station[] = [];
   readonly cols = this.w / CELL;
   readonly rows = this.h / CELL;
   private solid = new Uint8Array(this.cols * this.rows);
@@ -16,8 +18,14 @@ export class Arena {
   private queue = new Int32Array(this.cols * this.rows);
 
   constructor(rng: Rng) {
-    for (let tries = 0; this.blocks.length < 30 && tries < 3000; tries++) {
-      const tree = this.blocks.length > 7, r = tree ? rng.range(14, 24) : 0;
+    const first = rng.range(0, TAU);
+    (['bench', 'grindstone', 'locker', 'aid'] as const).forEach((id, i) => {
+      const a = first + i * TAU / 4 + rng.range(-0.3, 0.3), d = rng.range(200, 290), x = this.w / 2 + Math.cos(a) * d, y = this.h / 2 + Math.sin(a) * d;
+      this.stations.push({ id, x, y });
+      this.blocks.push({ kind: id, x, y, r: 0, hw: id === 'bench' ? 34 : id === 'locker' ? 30 : 18, hh: id === 'grindstone' ? 18 : 13 });
+    });
+    for (let tries = 0; this.blocks.length < 34 && tries < 3000; tries++) {
+      const tree = this.blocks.length > 11, r = tree ? rng.range(14, 24) : 0;
       const hw = tree ? r : rng.range(45, 85), hh = tree ? r : 16;
       const x = rng.range(70, this.w - 70), y = rng.range(70, this.h - 70);
       const room = Math.hypot(x - this.w / 2, y - this.h / 2) > 140 + hw
@@ -48,7 +56,7 @@ export class Arena {
   /** Distance along a ray to the first solid thing, up to max. */
   ray(x: number, y: number, a: number, max: number) {
     const ux = Math.cos(a), uy = Math.sin(a);
-    let best = max;
+    let best = Math.min(max, ux > 0 ? (this.w - x) / ux : ux < 0 ? -x / ux : max, uy > 0 ? (this.h - y) / uy : uy < 0 ? -y / uy : max);
     for (const b of this.blocks) {
       const dx = b.x - x, dy = b.y - y;
       if (b.kind === 'tree') {
@@ -61,6 +69,20 @@ export class Arena {
       }
     }
     return best;
+  }
+  /** Which way the nearest solid surface faces, for bouncing off it. */
+  normal(x: number, y: number) {
+    let best = Infinity, nx = 0, ny = 0;
+    const take = (d: number, ax: number, ay: number) => { if (d < best) { best = d; nx = ax; ny = ay; } };
+    take(x, 1, 0); take(this.w - x, -1, 0); take(y, 0, 1); take(this.h - y, 0, -1);
+    for (const b of this.blocks) {
+      const dx = x - b.x, dy = y - b.y;
+      if (b.kind === 'tree') { const d = Math.hypot(dx, dy) || 1; take(Math.abs(d - b.r), dx / d, dy / d); continue; }
+      const ox = Math.abs(dx) - b.hw, oy = Math.abs(dy) - b.hh;
+      if (ox > oy) take(Math.hypot(Math.max(0, ox), Math.max(0, oy)) + (ox < 0 ? -ox : 0), Math.sign(dx) || 1, 0);
+      else take(Math.hypot(Math.max(0, ox), Math.max(0, oy)) + (oy < 0 ? -oy : 0), 0, Math.sign(dy) || 1);
+    }
+    return { x: nx, y: ny };
   }
   clear(x: number, y: number, tx: number, ty: number) {
     const d = Math.hypot(tx - x, ty - y);

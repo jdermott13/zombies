@@ -50,3 +50,17 @@ p { margin: 10px 0; }
 .big { background: #8d2018; border-color: #b8463c; font-weight: 600; }
 #rotate { position: absolute; inset: 0; display: none; place-items: center; background: #0a0d0c; font-size: 20px; }
 @media (orientation: portrait) { #rotate { display: grid; } }
+#btn-use { position: absolute; pointer-events: auto; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); min-width: 150px; border-color: #d9b25c; color: #f0d79a; background: #1b1a14ee; }
+#btn-use.poor { border-color: #4a5750; color: #9a988c; }
+#shop > div, #lab > div { max-width: 760px; }
+#shop-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.card { text-align: left; padding: 12px; min-height: 128px; border-top: 4px solid var(--tint); display: flex; flex-direction: column; gap: 6px; }
+.card b { font-size: 17px; }
+.card span { font-size: 14px; color: #b9b7aa; }
+.card em { font-style: normal; font-size: 13px; color: #d9b25c; margin-top: auto; }
+.card:disabled, #shop button:disabled { opacity: .5; }
+#lab-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#lab-chips h2 { grid-column: 1 / -1; font-size: 14px; margin: 8px 0 0; color: #b9b7aa; }
+.chip { padding: 8px 6px; font-size: 14px; border-left: 4px solid var(--tint); }
+#menu-owned { font-size: 14px; color: #b9b7aa; }
+#lab { background: #0a0d0c; }

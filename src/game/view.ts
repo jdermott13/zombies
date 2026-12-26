@@ -31,7 +31,6 @@ export class View {
   /** Spores breathed out by an infected about to attack. */
   private puffs: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
   private muzzle = 0;
-  private tracer = { x: 0, y: 0, a: 0, len: 0, life: 0 };
 
   constructor(private g: Game, private gfx: Renderer, private sound: Sound) {
     this.camera.snap(g.player.x, g.player.y);
@@ -45,9 +44,16 @@ export class View {
     for (const e of events) switch (e.t) {
       case 'shot':
         this.muzzle = 0.07;
-        this.tracer = { ...e, life: 0.06 };
-        camera.kick(e.a + Math.PI, 4);
-        sound.shot();
+        camera.kick(e.a + Math.PI, Math.min(8, 4 + e.kick));
+        sound.shot(e.kick);
+        break;
+      case 'fx':
+        if (e.name === 'ignite') sound.ignite(pan(e.x));
+        else if (e.name === 'shatter') {
+          sound.shatter(pan(e.x));
+          for (let i = 0; i < 5; i++) this.throw(e.x, e.y, rand(0, TAU), rand(2, 5), rand(1, 1.8), [0.62, 0.57, 0.46]);
+        } else sound.play(e.name);
+        if (e.name === 'tear') camera.kick(p.a, 3);
         break;
       case 'empty': sound.click(); break;
       case 'swap': sound.swap(); break;
@@ -96,7 +102,6 @@ export class View {
     this.camera.update(dt, p.x, p.y, p.a, aiming);
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
-    this.tracer.life = Math.max(0, this.tracer.life - dt);
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
@@ -105,6 +110,7 @@ export class View {
       if ((b.life -= dt) <= 0) this.drops.push({ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] }, { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
+    for (const f of this.g.foes) if (f.bleed > 0 && Math.random() < dt * 5) this.drops.push({ x: f.x + rand(-7, 7), y: f.y + rand(-7, 7), hw: rand(1, 2.6), hh: rand(1, 2), a: rand(0, TAU), c: BLOOD });
     for (const f of this.g.foes) if (f.windup > 0 && Math.random() < dt * 34) {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
@@ -146,7 +152,8 @@ export class View {
           const a = i * 0.9 + b.x;
           gfx.shape(0, x + Math.cos(a) * b.r * 1.1, y + Math.sin(a) * b.r * 1.1, b.r * 0.8, b.r * 0.45, a, 120, 0.08, 0.15, 0.1);
         }
-      } else for (let i = -1; i <= 1; i++) gfx.shape(1, x + i * 4, y + i * 10, b.hw - 4, 6, 0, 60, 0.32, 0.22, 0.14);
+      } else if (b.kind !== 'logs') this.station(b.kind, x, y, b.hw, b.hh);
+      else for (let i = -1; i <= 1; i++) gfx.shape(1, x + i * 4, y + i * 10, b.hw - 4, 6, 0, 60, 0.32, 0.22, 0.14);
     }
     const lights: Light[] = [];
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
@@ -156,12 +163,81 @@ export class View {
       const w = this.coil(f);
       if (w > 0 && lights.length < 8) lights.push({ x: f.x - cam.x, y: f.y - cam.y, radius: 34 + 16 * w, r: 0.2 * w, g: 0.32 * w, b: 0.23 * w });
     }
-    for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
-    if (this.tracer.life > 0) {
-      const t = this.tracer, from = Math.min(42, t.len), m = (from + t.len) / 2;
-      gfx.shape(1, t.x - cam.x + Math.cos(t.a) * m, t.y - cam.y + Math.sin(t.a) * m, Math.max(1, (t.len - from) / 2), 0.8, t.a, 0, 3, 2.4, 1.4);
+    // A lamp burns at each station, so they can be found in the fog.
+    for (const q of g.arena.stations) {
+      const x = q.x - cam.x, y = q.y - cam.y;
+      if (x > -80 && y > -80 && x < gfx.width + 80 && y < gfx.height + 80) lights.push({ x, y: y + 16, radius: 85, r: 0.75, g: 0.5, b: 0.24 });
     }
+    for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
+    this.arms(cam, lights);
     gfx.draw(cam.x, cam.y, g.time, { ...at(26), angle: p.a }, lights);
+  }
+
+  /** Everything the weapons have put into the world. */
+  private arms(cam: { x: number; y: number }, lights: Light[]) {
+    const { g, gfx } = this, w = g.arsenal;
+    const glow = (x: number, y: number, radius: number, r: number, gr: number, b: number) => { if (lights.length < 8) lights.push({ x: x - cam.x, y: y - cam.y, radius, r, g: gr, b }); };
+    for (const p of w.paths) {
+      const [hh, c]: [number, Rgb] = p.kind === 'beam' ? [1.8 + Math.random(), [3, 2.3, 1.2]] : p.kind === 'bullet' ? [0.8, [3, 2.4, 1.4]] : p.kind === 'tooth' ? [1.2, [1.3, 1.2, 0.9]] : [0.9, [1.1, 1, 0.8]];
+      for (let i = 0; i + 3 < p.pts.length; i += 2) {
+        let x = p.pts[i], y = p.pts[i + 1];
+        const x2 = p.pts[i + 2], y2 = p.pts[i + 3], len = Math.hypot(x2 - x, y2 - y), a = Math.atan2(y2 - y, x2 - x);
+        const skip = i === 0 && p.kind !== 'shard' ? Math.min(40, len) : 0;
+        if (len - skip < 0.5) continue;
+        x += Math.cos(a) * skip; y += Math.sin(a) * skip;
+        // Long thin shapes are drawn in pieces so none is culled or stretched off screen.
+        for (let d = 0, n = Math.ceil((len - skip) / 80), step = (len - skip) / n; d < n; d++) gfx.shape(1, x - cam.x + Math.cos(a) * step * (d + 0.5), y - cam.y + Math.sin(a) * step * (d + 0.5), step / 2 + 0.5, hh, a, 0, c[0], c[1], c[2]);
+      }
+      if (p.kind === 'beam') glow(p.pts[p.pts.length - 2], p.pts[p.pts.length - 1], 90, 1.5, 1.05, 0.5);
+    }
+    for (const c of w.clouds) {
+      const fade = Math.min(1, c.life * 1.6);
+      for (let i = 0; i < 26; i++) {
+        const a = i * 2.4 + g.time * (0.5 + (i % 5) * 0.16) * (i % 2 ? 1 : -1), d = c.r * Math.sqrt((i + 0.5) / 26), z = (1.6 + (i % 4) * 0.9) * fade;
+        gfx.shape(0, c.x - cam.x + Math.cos(a) * d, c.y - cam.y + Math.sin(a) * d, z, z, 0, 36, 0.42 + (i % 3) * 0.06, 0.46, 0.24);
+      }
+      glow(c.x, c.y, c.r * 1.5, 0.16 * fade, 0.2 * fade, 0.07 * fade);
+    }
+    for (const q of w.waves) for (let i = -2; i <= 2; i++) {
+      const a = q.a + i * 0.3, back = q.w * 0.75;
+      gfx.shape(1, q.x - cam.x - Math.cos(q.a) * back + Math.cos(a) * q.w, q.y - cam.y - Math.sin(q.a) * back + Math.sin(a) * q.w, 1.3, q.w * 0.17, a, 0, 0.9, 1, 1.05);
+    }
+    for (const x of w.axes) {
+      if (x.wait > 0) continue;
+      const k = (0.7 + x.power * 0.3) * (1 + w.blade.reach / 60), put = this.parts(cam, x.x, x.y, x.spin);
+      put(1, -4 * k, 0, 12 * k, 1.8, 30, [0.4, 0.28, 0.16]);
+      if (w.blade.saw) for (let i = 0; i < 6; i++) put(1, 7 * k + Math.cos(i * 1.05) * 8, Math.sin(i * 1.05) * 8, 3, 2, 32, [0.6, 0.62, 0.65], i * 1.05, 1);
+      else put(1, 7 * k, 0, 4 * k, 7 * k, 32, [0.6, 0.62, 0.65], 0, 1);
+    }
+    for (const f of g.foes) if (f.burn > 0) {
+      const n = f.blaze ? 7 : 2;
+      for (let i = 0; i < n; i++) gfx.shape(0, f.x - cam.x + rand(-9, 9), f.y - cam.y + rand(-11, 7), rand(1.5, f.blaze ? 5 : 2.5), rand(1.5, f.blaze ? 5 : 2.5), 0, 0, 3, rand(0.8, 1.7), 0.25);
+      glow(f.x, f.y, f.blaze ? 105 : 45, f.blaze ? 1.6 : 0.6, f.blaze ? 0.75 : 0.28, 0.15);
+    }
+    for (const b of g.bandages) {
+      gfx.shape(1, b.x - cam.x, b.y - cam.y, 6, 4.5, 0.3, 5, 0.75, 0.72, 0.62);
+      gfx.shape(1, b.x - cam.x, b.y - cam.y, 1.2, 4.5, 0.3, 6, 0.6, 0.08, 0.06);
+      glow(b.x, b.y, 38, 0.3, 0.27, 0.18);
+    }
+  }
+  private station(kind: string, x: number, y: number, hw: number, hh: number) {
+    const { gfx, g } = this;
+    if (kind === 'bench') {
+      gfx.shape(1, x, y, hw, hh, 0, 30, 0.34, 0.23, 0.13);
+      gfx.shape(1, x - 6, y, 18, 1.8, 0.15, 33, 0.36, 0.36, 0.38, 0.8);
+      for (let i = 0; i < 3; i++) gfx.shape(0, x + 14 + i * 7, y - 4 + (i % 2) * 7, 3 + Math.sin(g.time * 2 + i) * 0.6, 3, 0, 36, 0.6, 0.42, 0.2, 0.5);
+    } else if (kind === 'grindstone') {
+      gfx.shape(1, x, y, hw, 7, 0, 18, 0.3, 0.2, 0.12);
+      gfx.shape(0, x, y, 14, 14, 0, 30, 0.42, 0.42, 0.4);
+      gfx.shape(1, x, y, 12, 1.2, g.time * 0.8, 31, 0.3, 0.3, 0.29);
+      gfx.shape(0, x, y, 3, 3, 0, 33, 0.6, 0.42, 0.2, 0.5);
+    } else if (kind === 'locker') {
+      for (let i = -1; i <= 1; i++) { gfx.shape(1, x + i * 20, y, 9, hh, 0, 52, 0.2, 0.26, 0.26, 0.3); gfx.shape(1, x + i * 20 + 5, y + hh - 2, 1.2, 2, 0, 54, 0.6, 0.55, 0.35, 0.6); }
+    } else {
+      gfx.shape(1, x, y, hw, hh, 0, 34, 0.68, 0.66, 0.58);
+      gfx.shape(1, x, y, 7, 2, 0, 36, 0.62, 0.08, 0.06);
+      gfx.shape(1, x, y, 2, 7, 0, 36, 0.62, 0.08, 0.06);
+    }
   }
 
   private parts(cam: { x: number; y: number }, x: number, y: number, a: number) {
@@ -182,13 +258,16 @@ export class View {
   private coil(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / INFECTED[f.kind].windup : 0; }
   private foe(cam: { x: number; y: number }, f: Foe) {
     const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], w = this.coil(f), leap = f.lunge > 0 || f.swipe > 0;
-    const c = (q: Rgb): Rgb => [q[0] * lit, q[1] * lit, q[2] * lit];
+    // Pitch blackens, rot yellows.
+    const wet = f.pitch > 0 ? 0.35 : 1, rot = f.rot > 0 ? 0.6 : 0;
+    const c = (q: Rgb): Rgb => [(q[0] + rot * (0.36 - q[0])) * lit * wet, (q[1] + rot * (0.38 - q[1])) * lit * wet, (q[2] + rot * (0.12 - q[2])) * lit * wet];
     // The growth pales toward the cold light that rotting wood gives off, and opens like a wound.
     const pale = (q: Rgb): Rgb => [q[0] + (0.75 - q[0]) * w, q[1] + (1 - q[1]) * w, q[2] + (0.72 - q[2]) * w], open = 1 + w * 0.8;
     const back = leap ? 5 : -8 * Math.min(1, w * 2.2), shake = leap ? 0 : w * 1.5;
     const jx = rand(-shake, shake), jy = rand(-shake, shake), cos = Math.cos(f.a), sin = Math.sin(f.a);
     // Feet stay planted while everything above them draws back.
     const feet = this.parts(cam, f.x, f.y, f.a), put = this.parts(cam, f.x + cos * back + jx, f.y + sin * back + jy, f.a), s = Math.sin(f.step * 1.6);
+    for (let i = 0; i < Math.min(5, f.barbs); i++) put(1, Math.cos(i * 2.2 + f.trait * 6) * 8, Math.sin(i * 2.2 + f.trait * 6) * 9, 5, 0.9, 38, [0.7, 0.62, 0.5], i * 2.2 + f.trait * 6, 0.8);
     if (f.kind === 'hound') {
       const gape = leap ? 1 : w;
       for (const [fx, fy, k] of [[9, -5, 1], [9, 5, -1], [-9, -5, -1], [-9, 5, 1]] as const) if (!f.crawling || fx > 0) feet(0, fx + s * 5 * k * (1 - w) + (leap ? Math.sign(fx) * 5 : 0), fy * (1 + w * 0.5), 5, 2, 6, c(look.skin));
@@ -226,14 +305,33 @@ export class View {
     put(0, 0, 0, 8, 14, 22, c(coat));
     put(0, 10, -8, 9, 4, 25, c(coat), 0.5);
     put(0, 8, 8, 8, 4, 25, c(coat), -0.5);
+    const w = g.arsenal, tints = w.tints(g.weapon);
+    // Every upgrade leaves its own growth on the weapon.
+    const grow = (from: number, to: number, side: number, at = 1, turnBy = 0) => tints.forEach((t, i) => {
+      const d = from + (to - from) * ((i * 0.618) % 1), o = (i % 2 ? 1 : -1) * side, cs = Math.cos(turnBy), sn = Math.sin(turnBy);
+      put(0, 6 + cs * d - sn * o, at + sn * d + cs * o, 2.6, 2.1, 30, t, i, 0.6);
+    });
     if (g.weapon === 'rifle') {
-      put(1, 24, 1, 16, 1.8, 28, [0.3, 0.3, 0.32], 0, 0.8);
+      const n = w.gun.pellets, lung = w.gun.form === 'lung', lamp = w.gun.form === 'lamp';
+      for (let i = 0; i < n; i++) put(1, 24, 1 + (i - (n - 1) / 2) * 3.2, 16, lung ? 2.6 : 1.5, 28, lamp ? [0.75, 0.55, 0.25] : [0.3, 0.3, 0.32], (i - (n - 1) / 2) * 0.05, 0.8);
       put(1, 11, 1, 6, 2.6, 28, [0.3, 0.18, 0.1]);
-    } else {
-      const sw = g.swing > 0 ? (0.5 - g.swing / 0.18) * 2.6 * g.swingSide : g.swingSide * 1.1;
+      if (lung) put(0, 16, 1, 8 + Math.sin(g.time * 3) * 1.2, 6 + Math.sin(g.time * 3), 29, [0.45, 0.4, 0.24], 0, 0.6);
+      if (lamp) put(0, 40, 1, 3.5, 3.5, 30, [1.6, 1.2, 0.6]);
+      for (let i = 0; i < w.gun.teeth; i++) { put(0, 25 + i * 4, i % 2 ? -5 : 7, 4, 3, 30, [0.5, 0.1, 0.1], 0, 1); put(1, 28 + i * 4, i % 2 ? -5 : 7, 1.4, 2.4, 31, [0.8, 0.76, 0.62]); }
+      grow(8, 34, 3);
+    } else if (!w.empty) {
+      const full = w.spinning > 0, long = w.blade.reach * 0.7;
+      const sw = full ? (1 - w.spinning / 0.24) * TAU * w.swingSide : w.sawing > 0 ? rand(-0.06, 0.06) : w.swing > 0 ? (0.5 - w.swing / 0.18) * 2.6 * w.swingSide : w.swingSide * 1.1;
       const cx = Math.cos(sw), sy = Math.sin(sw);
-      put(1, 6 + 16 * cx, 16 * sy, 12, 1.8, 28, [0.4, 0.28, 0.16], sw);
-      put(1, 6 + 27 * cx, 27 * sy, 4, 6.5, 30, [0.6, 0.62, 0.65], sw, 1);
+      put(1, 6 + (16 + long / 2) * cx, (16 + long / 2) * sy, 12 + long / 2, 1.8, 28, [0.4, 0.28, 0.16], sw);
+      if (w.blade.form === 'saw') {
+        put(1, 6 + (26 + long) * cx, (26 + long) * sy, 11, 3.4, 30, [0.55, 0.56, 0.58], sw, 1);
+        for (let i = 0; i < 7; i++) { const d = 16 + long + ((i * 3.2 + g.time * (w.sawing > 0 ? 90 : 0)) % 22); put(1, 6 + d * cx - 3.8 * sy, d * sy + 3.8 * cx, 1, 1.4, 31, [0.8, 0.8, 0.82], sw, 1); }
+      } else {
+        put(1, 6 + (27 + long) * cx, (27 + long) * sy, 4, 6.5, 30, w.harvest > 0 ? [0.8, 0.12, 0.1] : [0.6, 0.62, 0.65], sw, 1);
+        if (w.blade.echo) put(1, 6 + (22 + long) * cx, (22 + long) * sy, 2.5, 5, 30, [0.5, 0.52, 0.55], sw, 1);
+      }
+      grow(6, 22 + long, 2.5, 0, sw);
     }
     put(0, 2, 0, 7, 6.5, 32, c([0.26, 0.15, 0.1]));
   }

@@ -108,7 +108,8 @@ export class Sound {
     lfo.start();
   }
 
-  shot() {
+  shot(kick = 0) {
+    if (kick) this.tone('sine', 95, 26, 0.3 + kick * 0.05, Math.min(0.9, 0.3 * kick));
     this.burst('lowpass', 5200, 0.32, 1.1, 0, 220);
     this.tone('sine', 150, 38, 0.26, 0.9);
     this.burst('bandpass', 2600, 0.05, 0.35, 0, 2600, 0.34);
@@ -118,6 +119,20 @@ export class Sound {
     this.burst('bandpass', 700, 0.16, 0.45, 0, 2200);
     if (hit) { this.burst('lowpass', 900, 0.14, 1, 0, 160, 0.05); this.tone('triangle', 190, 60, 0.14, 0.5); }
   }
+  play(name: 'beam' | 'breath' | 'grind' | 'saw' | 'throw' | 'tear' | 'heal') {
+    if (name === 'beam') { this.tone('sawtooth', 118, 124, 0.13, 0.13, 0, 900); this.burst('highpass', 4200, 0.12, 0.09); }
+    else if (name === 'breath') { this.burst('bandpass', 300, 0.5, 0.9, 0, 900); this.tone('sawtooth', 70, 48, 0.45, 0.2, 0, 400); }
+    else if (name === 'saw') this.tone('sawtooth', 82, 88, 0.13, 0.2, 0, 1100);
+    else if (name === 'grind') { this.tone('sawtooth', 66, 58, 0.13, 0.26, 0, 900); this.burst('lowpass', 900, 0.12, 0.5, 0, 300); }
+    else if (name === 'throw') { this.burst('bandpass', 600, 0.3, 0.6, 0, 1500); this.burst('bandpass', 900, 0.12, 0.3, 0, 1500, 0.2); }
+    else if (name === 'tear') { this.gore(); this.burst('bandpass', 1500, 0.16, 0.8, 0, 500); }
+    else { this.tone('sine', 262, 330, 0.5, 0.2); this.burst('highpass', 3000, 0.18, 0.2, 0, 1800); }
+  }
+  ignite(pan: number) { this.burst('lowpass', 500, 0.5, 0.8, pan, 1600, 0, true); this.burst('highpass', 2500, 0.3, 0.2, pan, 1200, 0.1); }
+  shatter(pan: number) { this.burst('bandpass', 2300, 0.1, 0.7, pan, 900); this.burst('bandpass', 3100, 0.07, 0.4, pan, 1500, 0.05); }
+  /** Something growing onto the weapon. */
+  graft() { this.burst('lowpass', 700, 0.4, 0.8, 0, 200); this.tone('triangle', 95, 190, 0.6, 0.35, 0, 900); this.burst('bandpass', 2100, 0.06, 0.6, 0, 1500, 0.42); }
+  deny() { this.burst('lowpass', 420, 0.09, 0.8, 0, 200); }
   click() { this.burst('highpass', 2600, 0.04, 0.5); }
   swap() { this.burst('bandpass', 1500, 0.07, 0.35); this.burst('bandpass', 2300, 0.05, 0.3, 0, 2300, 0.07); }
   whoosh() { this.burst('bandpass', 500, 0.24, 0.5, 0, 1300); }

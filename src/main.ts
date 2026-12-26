@@ -2,8 +2,11 @@ import { Sound } from './core/audio';
 import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
-import { Game, MAX_HP, RIFLE, type Commands } from './game/game';
+import { RIFLE } from './game/arsenal';
+import { Game, MAX_HP, type Commands } from './game/game';
+import { STATIONS } from './game/shop';
 import { View } from './game/view';
+import { Lab, ShopUi, names } from './shopui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -20,12 +23,14 @@ const sound = new Sound();
 const input = new Input($('view'), $('stick-l'), $('stick-r'));
 const gfx = new Renderer($<HTMLCanvasElement>('view'), { w: 1600, h: 1000 });
 
+const lab = new Lab();
 let startRound = 1;
 let game: Game, view: View;
 let playing = false;
 let wantSwap = false, wantDodge = false;
 const newRun = () => {
   game = new Game((Math.random() * 2 ** 31) | 0, startRound);
+  for (const id of lab.picked) game.arsenal.add(id);
   view = new View(game, gfx, sound);
 };
 newRun();
@@ -44,15 +49,21 @@ pips('hp', MAX_HP);
 pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, key = [g.player.hp, g.ammo, g.weapon, g.round, g.scrip].join();
+  const g = game, at = g.near, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   if (key === shown) return;
   shown = key;
   [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
-  [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= g.ammo));
+  [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= ammo));
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
   $('round').textContent = g.round ? `Round ${g.round}` : '';
   $('scrip').textContent = `${g.scrip} scrip`;
+  $('btn-use').hidden = !at;
+  if (at) {
+    const price = g.shop.price(at.id), full = at.id === 'aid' && g.healthy;
+    $('btn-use').textContent = full ? `${STATIONS[at.id].name}: not hurt` : `${STATIONS[at.id].name}: ${price} scrip`;
+    $('btn-use').classList.toggle('poor', full || g.scrip < price);
+  }
   $('btn-swap').textContent = g.weapon === 'rifle' ? 'Hatchet' : 'Rifle';
 }
 /** Restart a one-shot CSS animation. */
@@ -61,6 +72,14 @@ function pulse(id: string) {
   e.classList.remove('on');
   void e.offsetWidth;
   e.classList.add('on');
+}
+/** Gold text over the player for anything gained. */
+function gain(text: string) {
+  const c = view.camera.corner(gfx.width, gfx.height, game.arena.w, game.arena.h);
+  $('gain').textContent = text;
+  $('gain').style.left = `${(game.player.x - c.x) / gfx.width * 100}%`;
+  $('gain').style.top = `${(game.player.y - c.y) / gfx.height * 100}%`;
+  pulse('gain');
 }
 let bannerTimer = 0;
 function banner(text: string) {
@@ -87,12 +106,9 @@ function step() {
     if (e.t === 'round') banner(`Round ${e.n}`);
     else if (e.t === 'clear') banner('Quiet');
     else if (e.t === 'empty') banner('Empty');
+    else if (e.t === 'fx' && e.name === 'heal') gain('Patched up');
     else if (e.t === 'ammo') {
-      const c = view.camera.corner(gfx.width, gfx.height, game.arena.w, game.arena.h);
-      $('gain').textContent = `+${e.n} rounds`;
-      $('gain').style.left = `${(game.player.x - c.x) / gfx.width * 100}%`;
-      $('gain').style.top = `${(game.player.y - c.y) / gfx.height * 100}%`;
-      pulse('gain');
+      gain(`+${e.n} rounds`);
       pulse('ammo');
     }
     else if (e.t === 'hurt') {
@@ -125,14 +141,15 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
-  $('menu-rounds').hidden = paused;
+  $('menu-rounds').hidden = $('menu-lab').hidden = paused;
+  $('menu-owned').textContent = paused && game.arsenal.owned.length ? `Upgrades: ${names(game.arsenal.owned)}` : '';
   $('menu').hidden = false;
   $('controls').hidden = true;
 }
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
 function ended() {
-  // Runs that skip ahead are for testing, so they don't set records.
-  if (startRound === 1) {
+  // Runs that skip ahead or start with upgrades are for testing, so they don't set records.
+  if (startRound === 1 && !lab.picked.length) {
     save.bestRound = Math.max(save.bestRound, game.round);
     save.bestKills = Math.max(save.bestKills, game.kills);
     writeSave(save);
@@ -152,6 +169,10 @@ tap('btn-quit', ended);
 const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
 tap('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+const shopUi = new ShopUi(() => game, sound,
+  () => { playing = false; input.reset(); $('controls').hidden = true; },
+  () => { playing = true; $('controls').hidden = false; }, gain);
+$('btn-use').addEventListener('pointerdown', () => shopUi.use());
 $('btn-swap').addEventListener('pointerdown', () => { wantSwap = true; });
 $('btn-dodge').addEventListener('pointerdown', () => { wantDodge = true; });
 for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEventListener('click', () => {
@@ -160,6 +181,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Combat test', `The white line on the aiming circle is the trigger: inside it only aims, past it attacks. Infected draw back and split open before they lunge: shoot, step away or dodge. The hatchet only stops a lunge if it kills. Groups lunge together, then hang back: that is when to step in. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Upgrade test', `Spend scrip at the lamps: the workbench changes your rifle, the grindstone your hatchet. Lost property is a gamble. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 requestAnimationFrame((t) => { last = t; frame(t); });
