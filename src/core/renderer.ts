@@ -223,6 +223,13 @@ export class Renderer {
     this.stamps.push(x, this.world.h - y, hw, hh, -rot, 0, 0, 0, r, g, b, 0);
   }
 
+  /** Wipe every permanent mark, for a new run. */
+  clearStamps() {
+    this.stamps.length = 0;
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.fbDecals);
+    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+  }
+
   draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[]) {
     if (this.lost) return;
     const gl = this.gl;

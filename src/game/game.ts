@@ -1,0 +1,325 @@
+import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
+import { Arena } from './arena';
+import { INFECTED, canStrike, type Kind } from './infected';
+
+/** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
+export interface Commands { mx: number; my: number; move: number; ax: number; ay: number; aim: number; swap: boolean; dodge: boolean }
+export const idle = (): Commands => ({ mx: 0, my: 0, move: 0, ax: 0, ay: 0, aim: 0, swap: false, dodge: false });
+
+export type Limb = 'head' | 'arm' | 'leg';
+/** Things that happened, for sound and visuals to react to. The rules never touch either directly. */
+export type Event =
+  | { t: 'shot'; x: number; y: number; a: number; len: number }
+  | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' }
+  | { t: 'swing'; hit: boolean }
+  | { t: 'wound'; x: number; y: number; a: number; heavy: boolean }
+  | { t: 'sever'; x: number; y: number; a: number; limb: Limb; kind: Kind }
+  | { t: 'kill'; x: number; y: number; a: number; blade: boolean; head: boolean }
+  | { t: 'ammo'; n: number }
+  | { t: 'hurt'; a: number }
+  | { t: 'round'; n: number }
+  | { t: 'voice' | 'windup' | 'rise'; x: number; y: number; kind: Kind };
+
+export interface Foe {
+  kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
+  arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; cool: number; risen: boolean;
+  mode: number; clock: number; tx: number; ty: number;
+}
+export interface Corpse { foe: Foe; x: number; y: number; a: number; head: boolean; whole: boolean; rise: number }
+
+export const MAX_HP = 5;
+export const MAX_ALIVE = 24;
+export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 4, loud: 620 };
+export const HATCHET = { damage: 2.5, every: 0.36, reach: 54, arc: 1.15, sever: 0.55 };
+const SCRIP = { kill: 60, clear: 100 };
+const REST = 7;
+
+export class Game {
+  readonly rng: Rng;
+  readonly arena: Arena;
+  readonly player = { x: 0, y: 0, vx: 0, vy: 0, a: 0, step: 0, hp: MAX_HP, safe: 0, dodge: 0, dodgeCool: 0, da: 0 };
+  weapon: 'rifle' | 'hatchet' = 'rifle';
+  ammo = RIFLE.capacity;
+  cool = 0;
+  swing = 0;
+  swingSide = 1;
+  scrip = 0;
+  kills = 0;
+  round = 0;
+  toSpawn = 0;
+  rest = 2;
+  over = false;
+  time = 0;
+  foes: Foe[] = [];
+  corpses: Corpse[] = [];
+  readonly noise = { x: 0, y: 0, loud: 0, age: 9 };
+  events: Event[] = [];
+  /** Half the visible area, so nothing ever appears in view. */
+  view = { hw: 437, hh: 201 };
+  private spawnClock = 0;
+  private navClock = 0;
+  private voiceClock = 2;
+
+  constructor(seed: number, startRound = 1) {
+    this.rng = new Rng(seed);
+    this.arena = new Arena(this.rng);
+    this.player.x = this.arena.w / 2;
+    this.player.y = this.arena.h / 2;
+    this.round = startRound - 1;
+    this.arena.flood(this.player.x, this.player.y);
+  }
+  emit(e: Event) { this.events.push(e); }
+
+  update(dt: number, c: Commands) {
+    if (this.over) return;
+    this.time += dt;
+    this.noise.age += dt;
+    this.movePlayer(dt, c);
+    if ((this.navClock -= dt) <= 0) { this.arena.flood(this.player.x, this.player.y); this.navClock = 0.2; }
+    this.runRound(dt);
+    for (const f of this.foes) this.moveFoe(f, dt);
+    this.separate();
+    for (const k of this.corpses) if (k.whole && k.rise > 0 && (k.rise -= dt) <= 0) this.raise(k);
+    if ((this.voiceClock -= dt) <= 0 && this.foes.length) {
+      const f = this.foes[Math.floor(this.rng.next() * this.foes.length)];
+      this.emit({ t: 'voice', x: f.x, y: f.y, kind: f.kind });
+      this.voiceClock = this.rng.range(0.5, 1.8);
+    }
+  }
+
+  // --- player ---
+  private movePlayer(dt: number, c: Commands) {
+    const p = this.player;
+    this.cool = Math.max(0, this.cool - dt);
+    this.swing = Math.max(0, this.swing - dt);
+    p.safe = Math.max(0, p.safe - dt);
+    p.dodge = Math.max(0, p.dodge - dt);
+    p.dodgeCool = Math.max(0, p.dodgeCool - dt);
+    if (c.swap) {
+      this.weapon = this.weapon === 'rifle' ? 'hatchet' : 'rifle';
+      this.cool = Math.min(Math.max(this.cool, 0.12), 0.2);
+      this.emit({ t: 'swap' });
+    }
+    if (c.dodge && p.dodgeCool <= 0) {
+      p.da = c.move ? Math.atan2(c.my, c.mx) : p.a + Math.PI;
+      p.dodge = 0.2;
+      p.dodgeCool = 0.75;
+      p.safe = Math.max(p.safe, 0.26);
+      this.emit({ t: 'dodge' });
+    }
+    if (p.dodge > 0) {
+      p.vx = Math.cos(p.da) * 430;
+      p.vy = Math.sin(p.da) * 430;
+    } else {
+      const k = Math.min(1, dt * 14), speed = 150 * c.move;
+      p.vx += (c.mx * speed - p.vx) * k;
+      p.vy += (c.my * speed - p.vy) * k;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    this.arena.push(p, 12);
+    const pace = Math.hypot(p.vx, p.vy);
+    p.step += pace * dt * 0.07;
+    if (pace > 110) this.makeNoise(110);
+
+    if (c.aim) p.a = turn(p.a, this.assist(Math.atan2(c.ay, c.ax)), dt * 16);
+    else if (c.move) p.a = turn(p.a, Math.atan2(c.my, c.mx), dt * 7);
+    if (c.aim > 0.85 && this.cool <= 0 && p.dodge <= 0) this.weapon === 'rifle' ? this.shoot() : this.chop();
+  }
+  private makeNoise(loud: number) {
+    const n = this.noise;
+    if (n.age < 0.1 && n.loud > loud) return;
+    Object.assign(n, { x: this.player.x, y: this.player.y, loud, age: 0 });
+  }
+  /** Bends the aim toward a target already close to the line of attack. */
+  private assist(a: number) {
+    const p = this.player, blade = this.weapon === 'hatchet';
+    let best = blade ? 0.6 : 0.2, out = a;
+    for (const f of this.foes) {
+      const d = Math.hypot(f.x - p.x, f.y - p.y), diff = angleTo(a, Math.atan2(f.y - p.y, f.x - p.x));
+      if (d < (blade ? 80 : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
+    }
+    return out;
+  }
+
+  private shoot() {
+    const p = this.player;
+    if (this.ammo <= 0) { this.cool = 0.4; this.emit({ t: 'empty' }); return; }
+    this.ammo--;
+    this.cool = RIFLE.every;
+    this.makeNoise(RIFLE.loud);
+    const ux = Math.cos(p.a), uy = Math.sin(p.a);
+    let len = this.arena.ray(p.x, p.y, p.a, RIFLE.range), hit: Foe | undefined, side = 0;
+    for (const f of this.foes) {
+      const t = (f.x - p.x) * ux + (f.y - p.y) * uy, s = (p.x - f.x) * uy - (p.y - f.y) * ux;
+      if (t > 0 && t < len && Math.abs(s) < INFECTED[f.kind].radius + 3) { len = t; hit = f; side = s; }
+    }
+    this.emit({ t: 'shot', x: p.x, y: p.y, a: p.a, len });
+    if (!hit) return;
+    const off = Math.abs(side) / INFECTED[hit.kind].radius;
+    const zone: Limb | 'body' = off < 0.36 ? 'head' : off > 0.8 && hit.kind !== 'hound' ? 'arm' : 'body';
+    this.damage(hit, zone === 'head' ? RIFLE.headDamage : RIFLE.damage, p.a, zone, side, false);
+  }
+
+  private chop() {
+    const p = this.player;
+    this.cool = HATCHET.every;
+    this.swing = 0.18;
+    this.swingSide *= -1;
+    p.vx += Math.cos(p.a) * 110;
+    p.vy += Math.sin(p.a) * 110;
+    let hit = false;
+    const inArc = (x: number, y: number, r: number) => {
+      const d = Math.hypot(x - p.x, y - p.y);
+      return d < HATCHET.reach + r && (d < 16 || Math.abs(angleTo(p.a, Math.atan2(y - p.y, x - p.x))) < HATCHET.arc);
+    };
+    for (const f of [...this.foes]) {
+      if (!inArc(f.x, f.y, INFECTED[f.kind].radius - 8) || !this.arena.clear(p.x, p.y, f.x, f.y)) continue;
+      hit = true;
+      const roll = this.rng.next();
+      const zone: Limb | 'body' = roll > HATCHET.sever ? 'body' : f.kind === 'hound' ? 'leg' : roll < 0.12 ? 'head' : roll < 0.36 ? 'arm' : 'leg';
+      this.damage(f, zone === 'head' ? 99 : HATCHET.damage, p.a, zone, this.rng.range(-1, 1), true);
+    }
+    for (const k of this.corpses) if (k.whole && inArc(k.x, k.y, 0)) {
+      hit = true;
+      k.whole = false;
+      this.emit({ t: 'sever', x: k.x, y: k.y, a: p.a, limb: 'leg', kind: k.foe.kind });
+    }
+    this.emit({ t: 'swing', hit });
+  }
+
+  // --- damage ---
+  private damage(f: Foe, amount: number, a: number, zone: Limb | 'body', side: number, blade: boolean) {
+    f.hp -= amount;
+    f.flash = 0.09;
+    f.stagger = blade ? 0.26 : 0.18;
+    f.windup = 0;
+    const shove = blade ? 150 : 190;
+    f.vx += Math.cos(a) * shove;
+    f.vy += Math.sin(a) * shove;
+    this.emit({ t: 'wound', x: f.x, y: f.y, a, heavy: zone === 'head' });
+    const cut = blade || f.hp <= 0;
+    let headless = false;
+    if (zone === 'arm' && cut) {
+      const i = side < 0 ? 0 : 1, arm = f.arms[i] ? i : f.arms[1 - i] ? 1 - i : -1;
+      if (arm >= 0) { f.arms[arm] = false; this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'arm', kind: f.kind }); }
+    } else if (zone === 'leg' && cut && !f.crawling) {
+      f.crawling = true;
+      this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'leg', kind: f.kind });
+    } else if (zone === 'head' && f.hp <= 0) {
+      headless = true;
+      this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'head', kind: f.kind });
+    }
+    if (f.hp <= 0) this.kill(f, a, blade, headless);
+  }
+  private kill(f: Foe, a: number, blade: boolean, headless: boolean) {
+    this.foes.splice(this.foes.indexOf(f), 1);
+    this.kills++;
+    if (!f.risen) this.scrip += SCRIP.kill;
+    if (blade && this.ammo < RIFLE.capacity) {
+      const n = Math.min(RIFLE.refill, RIFLE.capacity - this.ammo);
+      this.ammo += n;
+      this.emit({ t: 'ammo', n });
+    }
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.risen;
+    this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
+    this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
+  }
+  private raise(k: Corpse) {
+    if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
+    this.corpses.splice(this.corpses.indexOf(k), 1);
+    const def = INFECTED[k.foe.kind];
+    this.foes.push({ ...k.foe, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], risen: true, stagger: 0.7, windup: 0, cool: 0.5, flash: 0 });
+    this.emit({ t: 'rise', x: k.x, y: k.y, kind: k.foe.kind });
+  }
+
+  // --- infected ---
+  private moveFoe(f: Foe, dt: number) {
+    const def = INFECTED[f.kind], p = this.player;
+    f.flash = Math.max(0, f.flash - dt);
+    f.cool = Math.max(0, f.cool - dt);
+    let want = { a: f.a, speed: 0 };
+    if (f.stagger > 0) f.stagger -= dt;
+    else if (f.windup > 0) {
+      if ((f.windup -= dt) <= 0) {
+        f.cool = 0.8;
+        if (canStrike(f, this)) this.hurt(def.damage, Math.atan2(p.y - f.y, p.x - f.x));
+      }
+    } else {
+      want = def.move(f, this, dt);
+      if (f.cool <= 0 && canStrike(f, this)) { f.windup = def.windup; this.emit({ t: 'windup', x: f.x, y: f.y, kind: f.kind }); }
+      if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
+    }
+    const speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.35, this.round * 0.012));
+    const k = Math.min(1, dt * 7);
+    f.vx += (Math.cos(want.a) * speed - f.vx) * k;
+    f.vy += (Math.sin(want.a) * speed - f.vy) * k;
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
+    else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 3);
+    f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
+    this.arena.push(f, def.radius);
+  }
+  private separate() {
+    for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {
+      const a = this.foes[i], b = this.foes[j], dx = b.x - a.x, dy = b.y - a.y, min = INFECTED[a.kind].radius + INFECTED[b.kind].radius;
+      const d = Math.hypot(dx, dy);
+      if (d >= min || d === 0) continue;
+      const m = (min - d) * 0.25 / d;
+      a.x -= dx * m; a.y -= dy * m; b.x += dx * m; b.y += dy * m;
+    }
+  }
+  private hurt(n: number, a: number) {
+    const p = this.player;
+    if (p.safe > 0) return;
+    p.hp = Math.max(0, p.hp - n);
+    p.safe = 0.9;
+    p.vx += Math.cos(a) * 260;
+    p.vy += Math.sin(a) * 260;
+    this.emit({ t: 'hurt', a });
+    if (p.hp === 0) { this.over = true; this.emit({ t: 'death' }); }
+  }
+
+  // --- rounds ---
+  static size(round: number) { return Math.round(5 + round * 2.6); }
+  private runRound(dt: number) {
+    if (this.rest > 0) {
+      if ((this.rest -= dt) > 0) return;
+      this.round++;
+      this.toSpawn = Game.size(this.round);
+      this.spawnClock = 0.4;
+      this.emit({ t: 'round', n: this.round });
+    }
+    if (this.toSpawn > 0 && this.foes.length < MAX_ALIVE && (this.spawnClock -= dt) <= 0) {
+      this.spawn();
+      this.spawnClock = this.rng.range(0.5, 1.5) * Math.max(0.35, 1 - this.round * 0.04);
+    } else if (this.toSpawn === 0 && this.foes.length === 0) {
+      this.scrip += SCRIP.clear;
+      this.rest = REST;
+      this.emit({ t: 'clear' });
+    }
+  }
+  private spawn() {
+    const { rng, arena, player: p, view } = this;
+    const kinds = (Object.keys(INFECTED) as Kind[])
+      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit)
+      .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
+    const kind = rng.weighted(kinds), def = INFECTED[kind];
+    for (let i = 0; i < 60; i++) {
+      const at = { x: rng.range(24, arena.w - 24), y: rng.range(24, arena.h - 24) };
+      const dx = Math.abs(at.x - p.x), dy = Math.abs(at.y - p.y);
+      // Outside the view, allowing for the camera stopping at the edge of the world.
+      const cx = clamp(p.x, view.hw, arena.w - view.hw), cy = clamp(p.y, view.hh, arena.h - view.hh);
+      if (Math.abs(at.x - cx) < view.hw + 60 && Math.abs(at.y - cy) < view.hh + 60) continue;
+      if (Math.hypot(dx, dy) > 780 || !arena.reachable(at.x, at.y)) continue;
+      arena.push(at, def.radius);
+      this.foes.push({
+        kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
+        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0,
+      });
+      this.toSpawn--;
+      return;
+    }
+  }
+}

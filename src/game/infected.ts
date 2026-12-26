@@ -1,0 +1,90 @@
+import { angleTo } from '../core/math';
+import type { Game, Foe } from './game';
+
+export type Kind = 'shambler' | 'runner' | 'hound' | 'listener';
+
+export interface InfectedDef {
+  name: string;
+  hp: number;
+  radius: number;
+  speed: number;
+  reach: number;
+  windup: number;
+  damage: number;
+  /** Most that may be alive at once. */
+  limit: number;
+  /** How likely this kind is in a given round; 0 keeps it out. */
+  weight(round: number): number;
+  /** Returns the direction and speed it wants. New infected are added by writing one of these. */
+  move(f: Foe, g: Game, dt: number): { a: number; speed: number };
+}
+
+const chase = (f: Foe, g: Game) => {
+  const p = g.player;
+  return g.arena.clear(f.x, f.y, p.x, p.y) ? Math.atan2(p.y - f.y, p.x - f.x) : g.arena.heading(f.x, f.y);
+};
+const away = (f: Foe, g: Game) => Math.hypot(g.player.x - f.x, g.player.y - f.y);
+
+export const INFECTED: Record<Kind, InfectedDef> = {
+  shambler: {
+    name: 'Shambler', hp: 4, radius: 12, speed: 52, reach: 30, windup: 0.42, damage: 1, limit: 24,
+    weight: () => 10,
+    move(f, g) { return { a: chase(f, g) + Math.sin(f.step * 0.7) * 0.25, speed: this.speed * (0.8 + f.trait * 0.5) }; },
+  },
+  runner: {
+    name: 'Runner', hp: 3, radius: 11, speed: 205, reach: 28, windup: 0.3, damage: 1, limit: 8,
+    weight: (r) => r < 3 ? 0 : Math.min(8, r),
+    // Sprints in bursts with a jerky pause between them, which is the moment to hit it.
+    move(f, g, dt) {
+      f.clock -= dt;
+      if (f.clock <= 0) { f.mode = f.mode ? 0 : 1; f.clock = f.mode ? g.rng.range(0.55, 0.9) : g.rng.range(0.35, 0.65); }
+      return { a: chase(f, g), speed: f.mode ? this.speed : 24 };
+    },
+  },
+  hound: {
+    name: 'Hound', hp: 2, radius: 10, speed: 165, reach: 26, windup: 0.16, damage: 1, limit: 8,
+    weight: (r) => r < 5 ? 0 : r % 5 === 0 ? 40 : 4,
+    // Circles just outside the light, then lunges.
+    move(f, g, dt) {
+      const d = away(f, g), a = chase(f, g);
+      f.clock -= dt;
+      if (f.mode === 1) {
+        if (f.clock <= 0) { f.mode = 0; f.clock = g.rng.range(1.2, 2.6); }
+        return { a, speed: 250 };
+      }
+      if (d > 190) return { a, speed: this.speed };
+      if (f.clock <= 0) { f.mode = 1; f.clock = 0.7; g.emit({ t: 'voice', x: f.x, y: f.y, kind: 'hound' }); }
+      const side = f.trait > 0.5 ? 1 : -1;
+      return { a: a + side * (d < 130 ? 1.9 : 1.35), speed: this.speed * 0.85 };
+    },
+  },
+  listener: {
+    name: 'Listener', hp: 6, radius: 13, speed: 185, reach: 32, windup: 0.3, damage: 2, limit: 3,
+    weight: (r) => r < 6 ? 0 : 3,
+    // Blind. It creeps until it hears something, then charges the place the sound came from.
+    move(f, g, dt) {
+      const n = g.noise;
+      if (n.age < 0.1 && Math.hypot(n.x - f.x, n.y - f.y) < n.loud) {
+        if (f.mode === 0) g.emit({ t: 'voice', x: f.x, y: f.y, kind: 'listener' });
+        f.mode = 1;
+        f.clock = 2.2;
+        f.tx = n.x;
+        f.ty = n.y;
+      }
+      f.clock -= dt;
+      if (f.mode === 1) {
+        const d = Math.hypot(f.tx - f.x, f.ty - f.y);
+        if (d < 18 || f.clock <= 0) { f.mode = 0; f.clock = 0; }
+        return { a: g.arena.clear(f.x, f.y, f.tx, f.ty) ? Math.atan2(f.ty - f.y, f.tx - f.x) : g.arena.heading(f.x, f.y), speed: this.speed };
+      }
+      return { a: chase(f, g) + Math.sin(f.step * 0.4 + f.trait * 9) * 1.1, speed: 26 };
+    },
+  },
+};
+
+/** Whether this infected notices the player well enough to start an attack. */
+export function canStrike(f: Foe, g: Game) {
+  const d = away(f, g), def = INFECTED[f.kind];
+  const reach = def.reach * (f.arms[0] || f.arms[1] || f.kind === 'hound' ? 1 : 0.75);
+  return d < reach && Math.abs(angleTo(f.a, Math.atan2(g.player.y - f.y, g.player.x - f.x))) < 1.1;
+}

@@ -6,35 +6,34 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Phone Test">
+<meta name="apple-mobile-web-app-title" content="Zombies">
 <meta name="theme-color" content="#0a0d0c">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="icon" href="./icon-192.png">
-<title>Phone Test</title>
+<title>Zombies</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
 <canvas id="view"></canvas>
+<div id="pain"></div>
 <div id="controls" hidden>
   <div class="stick" id="stick-l"><i></i></div>
   <div class="stick" id="stick-r"><i></i></div>
   <button id="btn-swap" class="act">Swap</button>
   <button id="btn-dodge" class="act">Dodge</button>
-  <button id="btn-results">Results</button>
-  <div id="hud"></div>
+  <button id="btn-pause" aria-label="Pause">II</button>
+  <div id="hud"><div id="hp"></div><div id="ammo"></div></div>
+  <div id="score"><b id="round"></b><span id="scrip"></span></div>
+  <div id="banner"></div>
 </div>
-<section id="start" class="sheet"><div>
-  <h1>Phone test</h1>
-  <p id="start-note"></p>
-  <button id="btn-start" class="big">Start</button>
-</div></section>
-<section id="results" class="sheet" hidden><div>
-  <h1>Results</h1>
-  <ul id="checks"></ul>
-  <p id="sound-ask">Can you hear wind, and a bang when you fire?
-    <button id="sound-yes">Yes</button> <button id="sound-no">No</button></p>
-  <p><button id="btn-back" class="big">Back to the test</button> <button id="btn-copy">Copy results</button></p>
+<section id="menu" class="sheet"><div>
+  <h1 id="menu-title">Combat test</h1>
+  <p id="menu-note"></p>
+  <p id="menu-rounds">Start at round
+    <button data-round="1" class="on">1</button> <button data-round="3">3</button>
+    <button data-round="5">5</button> <button data-round="8">8</button></p>
+  <p><button id="btn-play" class="big">Start</button> <button id="btn-quit" hidden>End run</button></p>
 </div></section>
 <div id="rotate"><p>Turn your phone sideways</p></div>
 <script type="module" src="/src/main.ts"></script>

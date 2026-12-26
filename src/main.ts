@@ -2,126 +2,143 @@ import { Sound } from './core/audio';
 import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
-import { Scene, WORLD } from './phonetest/scene';
+import { Game, MAX_HP, RIFLE, type Commands } from './game/game';
+import { View } from './game/view';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 
-interface Save {
-  version: number; opens: number; offlineOpen: boolean; bothThumbs: boolean; swapped: boolean; dodged: boolean;
-  soundFirst: boolean | null; soundReopened: boolean | null;
-  speed: { avg: number; slow: number; worst: number; seconds: number } | null;
-}
-const save = loadSave<Save>({
-  version: 1, opens: 0, offlineOpen: false, bothThumbs: false, swapped: false, dodged: false, soundFirst: null, soundReopened: null, speed: null,
-}, (old) => old as Save);
-save.opens++;
-const saveWorks = writeSave(save);
-// HEAD requests skip the offline copy, so this only fails when there is really no connection.
-fetch('./', { method: 'HEAD', cache: 'no-store' }).catch(() => { save.offlineOpen = true; writeSave(save); });
+interface Save { version: 2; bestRound: number; bestKills: number }
+const fresh: Save = { version: 2, bestRound: 0, bestKills: 0 };
+// Version 1 was the phone test, which had nothing worth carrying over.
+const save = loadSave<Save>(fresh, (old) => old.version === 2 ? old as Save : fresh);
 
-const fail = (msg: string) => { $('start').hidden = false; $('start-note').textContent = `Something went wrong: ${msg}`; };
+const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textContent = `Something went wrong: ${msg}`; };
 addEventListener('error', (e) => fail(e.message));
 addEventListener('unhandledrejection', (e) => fail(String(e.reason)));
 
-$('start-note').textContent = standalone
-  ? 'Turn silent mode off and your volume up, then tap Start.'
-  : 'You are in a browser tab. For the real test, tap Share, then Add to Home Screen, and open it from there.';
+const sound = new Sound();
+const input = new Input($('view'), $('stick-l'), $('stick-r'));
+const gfx = new Renderer($<HTMLCanvasElement>('view'), { w: 1600, h: 1000 });
 
-let offlineReady = false;
+let startRound = 1;
+let game: Game, view: View;
+let playing = false;
+let wantSwap = false, wantDodge = false;
+const newRun = () => {
+  game = new Game((Math.random() * 2 ** 31) | 0, startRound);
+  view = new View(game, gfx, sound);
+};
+newRun();
+
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const updating = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').catch(() => {});
-  void navigator.serviceWorker.ready.then(() => { offlineReady = true; });
+  // A new version is ready: load it straight away unless a run is under way.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating && !playing && game.time === 0) location.reload(); });
 }
 void navigator.storage?.persist?.().catch(() => false);
 
-const gfx = new Renderer($<HTMLCanvasElement>('view'), WORLD);
-const sound = new Sound();
-const input = new Input($('view'), $('stick-l'), $('stick-r'));
-const scene = new Scene(input, sound);
-let playing = false;
-
-// --- speed ---
-const TARGET_SECONDS = 30;
-let frames: number[] = [];
-let measured = 0;
-function measure(ms: number) {
-  if (measured >= TARGET_SECONDS || ms > 1000) return;
-  frames.push(ms);
-  measured += ms / 1000;
-  if (measured < TARGET_SECONDS) return;
-  const sorted = [...frames].sort((a, b) => b - a);
-  save.speed = {
-    avg: Math.round(1000 * frames.length / frames.reduce((a, b) => a + b, 0)),
-    slow: Math.round(1000 * frames.filter((f) => f > 25).length / frames.length) / 10,
-    worst: Math.round(sorted[0]), seconds: TARGET_SECONDS,
-  };
-  frames = [];
-  writeSave(save);
+// --- heads-up display ---
+const pips = (id: string, n: number) => { $(id).replaceChildren(...Array.from({ length: n }, () => document.createElement('i'))); };
+pips('hp', MAX_HP);
+pips('ammo', RIFLE.capacity);
+let shown = '';
+function hud() {
+  const g = game, key = [g.player.hp, g.ammo, g.weapon, g.round, g.scrip].join();
+  $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
+  if (key === shown) return;
+  shown = key;
+  [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
+  [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= g.ammo));
+  $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
+  $('round').textContent = g.round ? `Round ${g.round}` : '';
+  $('scrip').textContent = `${g.scrip} scrip`;
+  $('btn-swap').textContent = g.weapon === 'rifle' ? 'Hatchet' : 'Rifle';
+}
+let bannerTimer = 0;
+function banner(text: string) {
+  $('banner').textContent = text;
+  $('banner').classList.add('on');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => $('banner').classList.remove('on'), 1300);
 }
 
 // --- loop: fixed 60 Hz simulation, drawn once per screen refresh ---
 const STEP = 1 / 60;
-let last = 0, owed = 0, shown = 0, count = 0, fps = 0;
+let last = 0, owed = 0;
+function step() {
+  if (view.freeze > 0) { view.freeze -= STEP; return; }
+  const l = input.left.value, r = input.right.value;
+  const c: Commands = { mx: l.x, my: l.y, move: l.mag, ax: r.x, ay: r.y, aim: r.mag, swap: wantSwap, dodge: wantDodge };
+  wantSwap = wantDodge = false;
+  game.view = { hw: gfx.width / 2, hh: gfx.height / 2 };
+  if (!game.over) game.update(STEP, c);
+  const events = game.events.splice(0);
+  view.react(events);
+  view.update(STEP, r.mag > 0);
+  for (const e of events) {
+    if (e.t === 'round') banner(`Round ${e.n}`);
+    else if (e.t === 'clear') banner('Quiet');
+    else if (e.t === 'empty') banner('Empty');
+    else if (e.t === 'death') setTimeout(ended, 1200);
+  }
+}
 function frame(now: number) {
   requestAnimationFrame(frame);
   const ms = now - last;
   last = now;
   gfx.resize();
   if (playing && innerWidth > innerHeight) {
-    measure(ms);
     owed = Math.min(owed + ms / 1000, 0.1);
-    while (owed >= STEP) { scene.update(STEP); owed -= STEP; }
-    if (input.bothUsed && !save.bothThumbs) { save.bothThumbs = true; writeSave(save); }
+    while (owed >= STEP) { step(); owed -= STEP; }
   }
-  scene.draw(gfx);
-  count++;
-  if (now - shown > 500) {
-    fps = Math.round(count * 1000 / (now - shown));
-    shown = now;
-    count = 0;
-    const left = Math.ceil(TARGET_SECONDS - measured);
-    $('hud').textContent = `${fps} fps · ${scene.kills} kills${left > 0 ? ` · measuring speed, ${left}s left` : ' · speed measured'}`;
-  }
+  view.draw();
+  hud();
 }
-requestAnimationFrame((t) => { last = t; frame(t); });
 
-// --- buttons ---
+// --- menu ---
+function menu(title: string, note: string, button: string, paused: boolean) {
+  playing = false;
+  input.reset();
+  $('menu-title').textContent = title;
+  $('menu-note').textContent = note;
+  $('btn-play').textContent = button;
+  $('btn-quit').hidden = !paused;
+  $('menu-rounds').hidden = paused;
+  $('menu').hidden = false;
+  $('controls').hidden = true;
+}
+const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
+function ended() {
+  // Runs that skip ahead are for testing, so they don't set records.
+  if (startRound === 1) {
+    save.bestRound = Math.max(save.bestRound, game.round);
+    save.bestKills = Math.max(save.bestKills, game.kills);
+    writeSave(save);
+  }
+  menu('You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
+  game.over = true;
+}
 const tap = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
-const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdown', fn);
-tap('btn-start', () => { sound.start(); $('start').hidden = true; $('controls').hidden = false; playing = true; });
-press('btn-swap', () => { scene.swap(); save.swapped = true; writeSave(save); });
-press('btn-dodge', () => { scene.roll(); save.dodged = true; writeSave(save); });
-tap('btn-results', () => { playing = false; input.reset(); showResults(); $('results').hidden = false; });
-tap('btn-back', () => { $('results').hidden = true; playing = true; });
-const heard = (yes: boolean) => { save[save.opens > 1 ? 'soundReopened' : 'soundFirst'] = yes; writeSave(save); showResults(); };
-tap('sound-yes', () => heard(true));
-tap('sound-no', () => heard(false));
-tap('btn-copy', () => {
-  void navigator.clipboard.writeText(report().map((r) => `${r.ok === null ? 'TO DO' : r.ok ? 'OK' : 'PROBLEM'}: ${r.text}`).join('\n'))
-    .then(() => { $('btn-copy').textContent = 'Copied'; }, () => { $('btn-copy').textContent = 'Take a screenshot instead'; });
+tap('btn-play', () => {
+  sound.start();
+  if (game.over || game.time === 0) newRun();
+  $('menu').hidden = true;
+  $('controls').hidden = false;
+  playing = true;
+});
+tap('btn-quit', ended);
+const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
+tap('btn-pause', pause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+$('btn-swap').addEventListener('pointerdown', () => { wantSwap = true; });
+$('btn-dodge').addEventListener('pointerdown', () => { wantDodge = true; });
+for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEventListener('click', () => {
+  startRound = Number(b.dataset.round);
+  document.querySelectorAll('[data-round]').forEach((o) => o.classList.toggle('on', o === b));
 });
 
-function report(): { ok: boolean | null; text: string }[] {
-  const s = save.speed;
-  return [
-    { ok: standalone ? true : null, text: standalone ? 'Opened from the Home Screen' : 'Add it to your Home Screen and open it from there' },
-    { ok: save.offlineOpen ? true : null, text: save.offlineOpen ? 'Opened with no internet' : `Turn on airplane mode, turn off Wi-Fi and open it again${offlineReady ? '' : ' (still saving for offline)'}` },
-    { ok: save.soundFirst, text: save.soundFirst === null ? 'Sound: answer below' : `Sound on first open: ${save.soundFirst ? 'heard' : 'silent'}` },
-    { ok: save.soundReopened, text: save.soundReopened === null ? 'Close the app fully, reopen it, then answer about sound again' : `Sound after reopening: ${save.soundReopened ? 'heard' : 'silent'}` },
-    { ok: save.bothThumbs || null, text: save.bothThumbs ? 'Moving and aiming at the same time works' : 'Move and aim at the same time' },
-    { ok: (save.swapped && save.dodged) || null, text: save.swapped && save.dodged ? 'Swap and dodge buttons work' : 'Press Swap and Dodge' },
-    { ok: s ? s.avg >= 57 && s.slow < 3 : null, text: s ? `Speed: ${s.avg} fps average, ${s.slow}% slow frames, worst ${s.worst} ms` : 'Play for 30 seconds to measure speed' },
-    { ok: !saveWorks ? false : save.opens > 1 || null, text: save.opens > 1 ? `Saves are kept (opened ${save.opens} times)` : 'Saves: reopen to check' },
-    { ok: true, text: `Screen ${gfx.width} x ${gfx.height} at ${devicePixelRatio}x, audio ${sound.state}, ${sound.rebuilds} audio restarts` },
-  ];
-}
-function showResults() {
-  $('checks').replaceChildren(...report().map((r) => {
-    const li = document.createElement('li'), b = document.createElement('b');
-    li.className = r.ok === null ? 'wait' : r.ok ? 'ok' : 'bad';
-    b.textContent = r.ok === null ? 'To do' : r.ok ? 'OK' : 'Problem';
-    li.append(b, r.text);
-    return li;
-  }));
-}
+const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+menu('Combat test', `Blade kills reload your rifle. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
+requestAnimationFrame((t) => { last = t; frame(t); });

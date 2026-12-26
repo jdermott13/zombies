@@ -117,9 +117,24 @@ export class Sound {
     this.burst('bandpass', 700, 0.16, 0.45, 0, 2200);
     if (hit) { this.burst('lowpass', 900, 0.14, 1, 0, 160, 0.05); this.tone('triangle', 190, 60, 0.14, 0.5); }
   }
-  groan(pan: number, distance: number) {
-    const near = Math.max(0, 1 - distance / 520);
-    const base = 70 + Math.random() * 45;
-    this.tone('sawtooth', base * 1.25, base * 0.8, 0.7 + Math.random() * 0.5, 0.05 + 0.2 * near, pan, 260 + 900 * near);
+  click() { this.burst('highpass', 2600, 0.04, 0.5); }
+  swap() { this.burst('bandpass', 1500, 0.07, 0.35); this.burst('bandpass', 2300, 0.05, 0.3, 0, 2300, 0.07); }
+  whoosh() { this.burst('bandpass', 500, 0.24, 0.5, 0, 1300); }
+  gore() { this.burst('lowpass', 1300, 0.2, 0.9, 0, 240); this.burst('bandpass', 420, 0.26, 0.6, 0, 180, 0.04); }
+  hurt() { this.tone('sine', 120, 40, 0.3, 1); this.burst('lowpass', 700, 0.22, 0.9, 0, 120); }
+  /** Rounds clicking into the rifle after a blade kill. */
+  load(n: number) { for (let i = 0; i < n; i++) this.burst('bandpass', 1700 + i * 160, 0.05, 0.4, 0, 1500 + i * 160, 0.1 + i * 0.075); }
+  lunge(pan: number) { this.burst('bandpass', 900, 0.16, 0.3, pan, 420); }
+  whistle() {
+    this.tone('triangle', 520, 505, 1.7, 0.16, -0.2, 2400);
+    this.tone('triangle', 655, 632, 1.7, 0.12, 0.2, 2400);
+    this.burst('bandpass', 1800, 1.4, 0.06, 0, 1500);
+  }
+  voice(kind: 'shambler' | 'runner' | 'hound' | 'listener', pan: number, distance: number) {
+    const near = Math.max(0, 1 - distance / 620), gain = 0.05 + 0.22 * near, cut = 260 + 1100 * near, r = Math.random();
+    if (kind === 'hound') { this.tone('sawtooth', 210 + r * 60, 120, 0.22, gain, pan, cut * 1.4); this.burst('bandpass', 700, 0.2, gain, pan, 350); }
+    else if (kind === 'runner') this.tone('sawtooth', 190 + r * 90, 330 + r * 60, 0.35, gain, pan, cut * 1.5);
+    else if (kind === 'listener') for (let i = 0; i < 6; i++) this.burst('bandpass', 1300 + 500 * Math.random(), 0.035, gain * 2.4, pan, 900, i * (0.05 + r * 0.05));
+    else this.tone('sawtooth', 88 + r * 50, 58 + r * 30, 0.7 + r * 0.5, gain, pan, cut);
   }
 }
