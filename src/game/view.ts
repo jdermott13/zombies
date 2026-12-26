@@ -1,13 +1,14 @@
 import { Camera } from '../core/camera';
-import type { Light, Renderer } from '../core/renderer';
+import { MAX_LIGHTS, type Light, type Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
 import { TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED, type Kind } from './infected';
+import { Scenery } from './scenery';
 
 type Rgb = readonly [number, number, number];
-interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb }
-interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb }
+interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean }
+interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb; box?: boolean }
 
 const BLOOD: Rgb = [0.3, 0.02, 0.02];
 const FLESH: Rgb = [0.36, 0.05, 0.05];
@@ -17,6 +18,8 @@ const LOOK: Record<Kind, { coat: Rgb; skin: Rgb; growth: Rgb }> = {
   hound: { coat: [0.2, 0.17, 0.14], skin: [0.3, 0.24, 0.2], growth: [0.45, 0.06, 0.07] },
   listener: { coat: [0.18, 0.2, 0.23], skin: [0.52, 0.5, 0.42], growth: [0.68, 0.56, 0.34] },
 };
+/** Boards laid across a gap in the road. */
+const plank = (drops: Drop[], x: number, y: number, a: number) => { drops.push({ x, y, hw: 5.6, hh: 28, a, c: [0.24, 0.18, 0.12], box: true }); };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Turns the game's state and events into pictures and sound. Placeholder shapes until the art stage. */
@@ -34,10 +37,21 @@ export class View {
   /** Spores breathed out by an infected about to attack. */
   private puffs: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
   private muzzle = 0;
+  private scenery: Scenery;
+  /** How thick the fog is around the player, easing from place to place. */
+  private fog = 1;
+  private hush = 0;
 
   constructor(private g: Game, private gfx: Renderer, private sound: Sound) {
     this.camera.snap(g.player.x, g.player.y);
-    gfx.clearStamps();
+    this.show();
+    this.scenery = new Scenery(g.arena.map);
+  }
+
+  /** Puts this run's ground on screen. Only one map is loaded at a time. */
+  show() {
+    const { map } = this.g.arena;
+    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain });
   }
 
   react(events: Event[]) {
@@ -86,6 +100,15 @@ export class View {
         break;
       case 'ammo': sound.load(e.n); break;
       case 'hurt': this.pain = 1; this.freeze = 0.07; camera.kick(e.a, 7); sound.hurt(); break;
+      case 'open':
+        sound.clear(e.gate.shut === true);
+        camera.kick(e.gate.a, 5);
+        for (const b of e.gate.blocks) for (let d = -b.hw; d <= b.hw; d += 26) {
+          const x = b.x + Math.cos(b.a ?? 0) * d, y = b.y + Math.sin(b.a ?? 0) * d, soft = e.gate.kind === 'growth';
+          for (let i = 0; i < 2; i++) this.throw(x, y, rand(0, TAU), rand(4, 13), rand(2, 4), soft ? FLESH : e.gate.kind === 'rockfall' ? [0.3, 0.3, 0.29] : e.gate.kind === 'locked' ? [0.3, 0.3, 0.32] : [0.32, 0.22, 0.14], !soft);
+          if (e.gate.kind === 'washout') for (let i = -3; i <= 3; i++) plank(this.drops, x + Math.cos(e.gate.a) * i * 13, y + Math.sin(e.gate.a) * i * 13, e.gate.a);
+        }
+        break;
       case 'round': sound.whistle(); break;
       case 'voice': case 'rise': sound.voice(e.kind, pan(e.x), dist(e)); break;
       case 'lunge': sound.snap(pan(e.x)); break;
@@ -100,9 +123,9 @@ export class View {
       this.drops.push({ x: x + Math.cos(s) * d, y: y + Math.sin(s) * d, hw: rand(1.4, 5), hh: rand(1, 2.4), a: s, c: BLOOD });
     }
   }
-  private throw(x: number, y: number, a: number, hw: number, hh: number, c: Rgb) {
+  private throw(x: number, y: number, a: number, hw: number, hh: number, c: Rgb, dry = false) {
     const s = a + rand(-0.9, 0.9), v = rand(90, 210);
-    this.gibs.push({ x, y, vx: Math.cos(s) * v, vy: Math.sin(s) * v, a: rand(0, TAU), spin: rand(-14, 14), life: rand(0.4, 0.65), hw, hh, c });
+    this.gibs.push({ x, y, vx: Math.cos(s) * v, vy: Math.sin(s) * v, a: rand(0, TAU), spin: rand(-14, 14), life: rand(0.4, 0.65), hw, hh, c, dry });
   }
 
   update(dt: number, aiming: boolean) {
@@ -113,15 +136,25 @@ export class View {
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
-      if (Math.random() < dt * 24) this.drops.push({ x: b.x, y: b.y, hw: rand(1, 2.4), hh: 1.2, a: b.a, c: BLOOD });
+      if (!b.dry && Math.random() < dt * 24) this.drops.push({ x: b.x, y: b.y, hw: rand(1, 2.4), hh: 1.2, a: b.a, c: BLOOD });
       // Once settled it becomes part of the ground, so gore can pile up all run at no cost.
-      if ((b.life -= dt) <= 0) this.drops.push({ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] }, { ...b });
+      if ((b.life -= dt) <= 0) this.drops.push(...(b.dry ? [] : [{ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] as const }]), { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
     for (const f of this.g.foes) if (f.bleed > 0 && Math.random() < dt * 5) this.drops.push({ x: f.x + rand(-7, 7), y: f.y + rand(-7, 7), hw: rand(1, 2.6), hh: rand(1, 2), a: rand(0, TAU), c: BLOOD });
     for (const f of this.g.foes) if (f.windup > 0 && Math.random() < dt * 34) {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
+    }
+    const g = this.g, here = g.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry) + 60);
+    this.fog += ((here?.fog ?? 1.1) - this.fog) * Math.min(1, dt * 0.7);
+    // Branches crack when something pushes through the woods nearby.
+    if ((this.hush -= dt) <= 0) {
+      this.hush = rand(0.18, 0.5);
+      const f = g.foes[Math.floor(Math.random() * g.foes.length)], pan = (x: number) => Math.max(-1, Math.min(1, (x - p.x) / 300));
+      if (f && Math.hypot(f.vx, f.vy) > 15 && g.arena.field('walk', f.x, f.y) < 0) this.sound.rustle(pan(f.x), Math.hypot(f.x - p.x, f.y - p.y));
+      if (Math.hypot(p.vx, p.vy) > 40 && g.arena.field('wet', p.x, p.y) > 0.15) this.sound.wade();
+      for (const d of this.g.arena.map.decor) if (d.kind === 'saw') this.sound.blade(pan(d.x), Math.hypot(d.x - p.x, d.y - p.y));
     }
     this.sprayQuiet = Math.max(0, this.sprayQuiet - dt);
     for (const q of this.jets) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 7; }
@@ -148,46 +181,44 @@ export class View {
 
   draw() {
     const { g, gfx } = this, p = g.player;
-    for (const d of this.drops.splice(0)) gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2]);
+    for (const d of this.drops.splice(0)) gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
     const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.arena.h);
     gfx.begin();
+    this.scenery.draw(gfx, cam, g.time, false);
+    for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
     for (const k of g.corpses) this.body(cam, k.foe, k.x, k.y, k.a, k.rise < 1.4 ? Math.sin(g.time * 40) * 1.2 : 0);
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.over) this.playerShape(cam);
-    for (const b of g.arena.blocks) {
-      const x = b.x - cam.x, y = b.y - cam.y;
-      if (b.kind === 'tree') {
-        gfx.shape(0, x, y, b.r, b.r, 0, 110, 0.2, 0.14, 0.1);
-        for (let i = 0; i < 7; i++) {
-          const a = i * 0.9 + b.x;
-          gfx.shape(0, x + Math.cos(a) * b.r * 1.1, y + Math.sin(a) * b.r * 1.1, b.r * 0.8, b.r * 0.45, a, 120, 0.08, 0.15, 0.1);
-        }
-      } else if (b.kind !== 'logs') this.station(b.kind, x, y, b.hw, b.hh);
-      else for (let i = -1; i <= 1; i++) gfx.shape(1, x + i * 4, y + i * 10, b.hw - 4, 6, 0, 60, 0.32, 0.22, 0.14);
-    }
+    this.scenery.draw(gfx, cam, g.time, true);
     const lights: Light[] = [];
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     if (this.muzzle > 0) lights.push({ ...at(44), radius: 280, r: 3, g: 2.1, b: 1.1 });
     // Foxfire: the opened growth glows faintly, so an attack from outside the flashlight can still be seen coming.
     for (const f of g.foes) {
       const w = this.coil(f);
-      if (w > 0 && lights.length < 8) lights.push({ x: f.x - cam.x, y: f.y - cam.y, radius: 34 + 16 * w, r: 0.2 * w, g: 0.32 * w, b: 0.23 * w });
+      if (w > 0 && lights.length < MAX_LIGHTS) lights.push({ x: f.x - cam.x, y: f.y - cam.y, radius: 34 + 16 * w, r: 0.2 * w, g: 0.32 * w, b: 0.23 * w });
     }
     // A lamp burns at each station, so they can be found in the fog.
     for (const q of g.arena.stations) {
       const x = q.x - cam.x, y = q.y - cam.y;
-      if (x > -80 && y > -80 && x < gfx.width + 80 && y < gfx.height + 80) lights.push({ x, y: y + 16, radius: 85, r: 0.75, g: 0.5, b: 0.24 });
+      if (x > -80 && y > -80 && x < gfx.width + 80 && y < gfx.height + 80) lights.push({ x, y, radius: 95, r: 0.75, g: 0.5, b: 0.24 });
     }
+    // Lamps belonging to the map. Some flicker, and some turn.
+    g.arena.map.lamps.forEach((q, i) => {
+      const f = 0.86 + 0.09 * Math.sin(g.time * 7 + i * 3) + 0.05 * Math.sin(g.time * 23 + i), turn = g.time * 0.35 + i;
+      const x = q.x - cam.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - cam.y + Math.sin(turn) * (q.sweep ?? 0);
+      if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f });
+    });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, g.time, { ...at(26), angle: p.a }, lights);
+    gfx.draw(cam.x, cam.y, g.time, { ...at(26), angle: p.a }, lights, this.fog);
   }
 
   /** Everything the weapons have put into the world. */
   private arms(cam: { x: number; y: number }, lights: Light[]) {
     const { g, gfx } = this, w = g.arsenal;
-    const glow = (x: number, y: number, radius: number, r: number, gr: number, b: number) => { if (lights.length < 8) lights.push({ x: x - cam.x, y: y - cam.y, radius, r, g: gr, b }); };
+    const glow = (x: number, y: number, radius: number, r: number, gr: number, b: number) => { if (lights.length < MAX_LIGHTS) lights.push({ x: x - cam.x, y: y - cam.y, radius, r, g: gr, b }); };
     for (const p of w.paths) {
       const [hh, c]: [number, Rgb] = p.kind === 'beam' ? [1.8 + Math.random(), [3, 2.3, 1.2]] : p.kind === 'bullet' ? [0.8, [3, 2.4, 1.4]] : p.kind === 'tooth' ? [1.2, [1.3, 1.2, 0.9]] : [0.9, [1.1, 1, 0.8]];
       for (let i = 0; i + 3 < p.pts.length; i += 2) {
@@ -240,21 +271,21 @@ export class View {
       glow(b.x, b.y, 38, 0.3, 0.27, 0.18);
     }
   }
-  private station(kind: string, x: number, y: number, hw: number, hh: number) {
-    const { gfx, g } = this;
+  private station(kind: string, x: number, y: number, a: number) {
+    const { g } = this, put = this.parts({ x: 0, y: 0 }, x, y, a);
     if (kind === 'bench') {
-      gfx.shape(1, x, y, hw, hh, 0, 30, 0.34, 0.23, 0.13);
-      gfx.shape(1, x - 6, y, 18, 1.8, 0.15, 33, 0.36, 0.36, 0.38, 0.8);
-      for (let i = 0; i < 3; i++) gfx.shape(0, x + 14 + i * 7, y - 4 + (i % 2) * 7, 3 + Math.sin(g.time * 2 + i) * 0.6, 3, 0, 36, 0.6, 0.42, 0.2, 0.5);
+      put(1, 0, 0, 34, 13, 24, [0.34, 0.23, 0.13]);
+      put(1, -6, 0, 18, 1.8, 27, [0.36, 0.36, 0.38], 0.15, 0.8);
+      for (let i = 0; i < 3; i++) put(0, 14 + i * 7, -4 + (i % 2) * 7, 3 + Math.sin(g.time * 2 + i) * 0.6, 3, 30, [0.6, 0.42, 0.2], 0, 0.5);
     } else if (kind === 'grindstone') {
-      gfx.shape(1, x, y, hw, 7, 0, 18, 0.3, 0.2, 0.12);
-      gfx.shape(0, x, y, 14, 14, 0, 30, 0.42, 0.42, 0.4);
-      gfx.shape(1, x, y, 12, 1.2, g.time * 0.8, 31, 0.3, 0.3, 0.29);
-      gfx.shape(0, x, y, 3, 3, 0, 33, 0.6, 0.42, 0.2, 0.5);
+      put(1, 0, 0, 18, 7, 18, [0.3, 0.2, 0.12]);
+      put(0, 0, 0, 14, 14, 24, [0.42, 0.42, 0.4]);
+      put(1, 0, 0, 12, 1.2, 25, [0.3, 0.3, 0.29], g.time * 0.8);
+      put(0, 0, 0, 3, 3, 27, [0.6, 0.42, 0.2], 0, 0.5);
     } else {
-      gfx.shape(1, x, y, hw, hh, 0, 34, 0.68, 0.66, 0.58);
-      gfx.shape(1, x, y, 7, 2, 0, 36, 0.62, 0.08, 0.06);
-      gfx.shape(1, x, y, 2, 7, 0, 36, 0.62, 0.08, 0.06);
+      put(1, 0, 0, 18, 12, 25, [0.68, 0.66, 0.58]);
+      put(1, 0, 0, 7, 2, 27, [0.62, 0.08, 0.06]);
+      put(1, 0, 0, 2, 7, 27, [0.62, 0.08, 0.06]);
     }
   }
 

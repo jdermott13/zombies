@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { Rng } from '../src/core/math';
+import { Game, idle, type Commands } from '../src/game/game';
+import { INFECTED } from '../src/game/infected';
+import { audit } from '../src/map/audit';
+import { generate, type Draft } from '../src/map/generate';
+import { camp } from '../src/maps/camp';
+
+const STEP = 1 / 60;
+const made = new Map<number, Draft>();
+const make = (seed: number) => { if (!made.has(seed)) made.set(seed, generate(camp, new Rng(seed))); return made.get(seed)!; };
+/** A run on the camp. The checks need a fresh map each time, because clearing a blockage changes it. */
+const run = (seed: number, round = 1) => new Game(seed, round, (rng) => generate(camp, rng).map);
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+describe('camp maps', () => {
+  it.each(SEEDS)('seed %i passes every check', (seed) => { expect(audit(make(seed))).toEqual([]); }, 20000);
+  it('the same seed always gives the same map', () => {
+    const plain = (d: Draft) => JSON.stringify([d.map.start, d.map.stations, d.map.gates.map((g) => [g.kind, g.x, g.y, g.price]), d.map.blocks.map((b) => [b.kind, b.x, b.y])]);
+    expect(plain(generate(camp, new Rng(3)))).toBe(plain(make(3)));
+    expect(plain(make(4))).not.toBe(plain(make(3)));
+  }, 20000);
+  it('a different layout every time: stations, prices and places move', () => {
+    const all = SEEDS.map(make), spread = (v: { x: number; y: number }[]) => new Set(v.map((p) => `${Math.round(p.x / 90)},${Math.round(p.y / 90)}`)).size;
+    for (const id of Object.keys(camp.landmarks)) expect(spread(all.map((d) => d.sites.find((s) => s.id === id)!)), id).toBeGreaterThan(5);
+    expect(new Set(all.map((d) => d.map.places.map((p) => p).sort((a, b) => Math.hypot(a.x - d.map.stations[0].x, a.y - d.map.stations[0].y) - Math.hypot(b.x - d.map.stations[0].x, b.y - d.map.stations[0].y))[0].id)).size).toBeGreaterThan(2);
+    for (const d of all) {
+      const price = d.map.gates.map((g) => g.price);
+      expect(Math.min(...price)).toBe(500);
+      expect(Math.max(...price)).toBeLessThanOrEqual(1500);
+      expect(d.map.gates.length).toBeGreaterThanOrEqual(9);
+    }
+  }, 20000);
+});
+
+describe('playing on the camp', () => {
+  it('the player can never leave the walkable ground, whatever they push into', () => {
+    const g = run(2), { arena, player: p } = g, rng = new Rng(9);
+    g.rest = 1e9;
+    let a = 0;
+    for (let i = 0; i < 60 * 240; i++) {
+      if (i % 40 === 0) a = rng.range(0, 6.28);
+      g.update(STEP, { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1, dodge: i % 90 === 0 });
+      expect(arena.field('walk', p.x, p.y)).toBeGreaterThan(4);
+    }
+  }, 30000);
+  it('clearing a blockage takes the scrip and opens the way', () => {
+    const g = run(5), gate = g.arena.gates.find((q) => q.price === 500)!, p = g.player, side = 66;
+    g.rest = 1e9;
+    p.x = gate.x - Math.cos(gate.a) * side; p.y = gate.y - Math.sin(gate.a) * side;
+    expect(g.barrier).toBe(gate);
+    expect(g.unblock()).toBe(false);
+    const cross = () => { for (let i = 0; i < 90; i++) g.update(STEP, { ...idle(), mx: Math.cos(gate.a), my: Math.sin(gate.a), move: 1 }); return Math.cos(gate.a) * (p.x - gate.x) + Math.sin(gate.a) * (p.y - gate.y); };
+    expect(cross()).toBeLessThan(0);
+    g.scrip = 700;
+    expect(g.unblock()).toBe(true);
+    expect(g.scrip).toBe(200);
+    expect(cross()).toBeGreaterThan(40);
+  }, 20000);
+  it.each([1, 4, 6])('infected reach a player who stands anywhere, and none appear in view: seed %i', (seed) => {
+    const d = make(seed);
+    for (const spot of [d.map.start, ...d.sites]) {
+      const g = run(seed, 6), p = g.player;
+      Object.assign(p, { x: spot.x, y: spot.y });
+      for (let i = 0; i < 9; i++) g.arena.push(p, 12);
+      g.rest = 0.1;
+      let near = 0;
+      for (let i = 0; i < 60 * 50 && near < 4; i++) {
+        const before = new Set(g.foes), was = new Map(g.foes.map((f) => [f, { x: f.x, y: f.y }]));
+        p.hp = 5;
+        g.update(STEP, idle());
+        for (const f of g.foes) {
+          const o = was.get(f), jumped = !before.has(f) || Math.hypot(f.x - o!.x, f.y - o!.y) > 60;
+          const cx = Math.max(437, Math.min(g.arena.w - 437, p.x)), cy = Math.max(201, Math.min(g.arena.h - 201, p.y));
+          if (jumped && !f.risen) expect(Math.abs(f.x - cx) > 437 || Math.abs(f.y - cy) > 201, 'appeared in view').toBe(true);
+        }
+        near = g.foes.filter((f) => f.kind !== 'listener' && Math.hypot(f.x - p.x, f.y - p.y) < INFECTED[f.kind].trigger + 60).length;
+      }
+      expect(near, `at ${Math.round(spot.x)},${Math.round(spot.y)}`).toBeGreaterThanOrEqual(4);
+    }
+  }, 90000);
+  it('rounds keep moving when the player only runs', () => {
+    const g = run(7), p = g.player, rng = new Rng(4);
+    let a = 0;
+    const flee = (i: number): Commands => { if (i % 50 === 0) a = rng.range(0, 6.28); const f = [...g.foes].sort((x, y) => Math.hypot(x.x - p.x, x.y - p.y) - Math.hypot(y.x - p.x, y.y - p.y))[0]; const e = f ? Math.atan2(f.y - p.y, f.x - p.x) : 0; return { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1, ax: Math.cos(e), ay: Math.sin(e), aim: 1, fire: true, swap: g.arsenal.ammo === 0 && g.weapon === 'rifle' }; };
+    for (let i = 0; i < 60 * 240; i++) { p.hp = 5; g.update(STEP, flee(i)); }
+    expect(g.round).toBeGreaterThanOrEqual(3);
+  }, 30000);
+});

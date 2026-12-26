@@ -2,7 +2,6 @@ import type { Game } from './game';
 import { UPGRADES, upgradesFor, type UpgradeId, type WeaponId } from './upgrades';
 
 export type StationId = 'bench' | 'grindstone' | 'aid';
-export interface Station { id: StationId; x: number; y: number }
 export const STATIONS: Record<StationId, { name: string; weapon?: WeaponId }> = {
   bench: { name: 'Workbench', weapon: 'rifle' },
   grindstone: { name: 'Grindstone', weapon: 'hatchet' },

@@ -1,7 +1,9 @@
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
-import { Arena } from './arena';
+import { Arena } from '../map/arena';
+import { blockDistance, type Gate, type Station, type WorldMap } from '../map/world';
+import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
-import { Shop, type Station } from './shop';
+import { Shop } from './shop';
 import { INFECTED, canStart, connects, type Kind } from './infected';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
@@ -21,6 +23,7 @@ export type Event =
   | { t: 'ammo'; n: number }
   | { t: 'hurt'; a: number }
   | { t: 'strike'; x: number; y: number; a: number; hit: boolean }
+  | { t: 'open'; gate: Gate }
   | { t: 'round'; n: number }
   | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };
 
@@ -82,15 +85,19 @@ export class Game {
   private navClock = 0;
   private voiceClock = 2;
 
-  constructor(seed: number, startRound = 1) {
+  constructor(seed: number, startRound = 1, map: (rng: Rng) => WorldMap = clearing) {
     this.rng = new Rng(seed);
-    this.arena = new Arena(this.rng);
-    this.player.x = this.arena.w / 2;
-    this.player.y = this.arena.h / 2;
-    this.round = startRound - 1;
-    // Skipping ahead comes with what those rounds would have paid.
-    for (let r = 1; r < startRound; r++) this.scrip += Game.size(r) * SCRIP.kill + SCRIP.clear;
+    this.arena = new Arena(map(this.rng));
+    this.player.x = this.arena.map.start.x;
+    this.player.y = this.arena.map.start.y;
+    this.skipTo(startRound);
     this.arena.flood(this.player.x, this.player.y);
+  }
+  /** Starts at a later round, with what the earlier ones would have paid. Only before the run begins. */
+  skipTo(round: number) {
+    this.round = round - 1;
+    this.scrip = 0;
+    for (let r = 1; r < round; r++) this.scrip += Game.size(r) * SCRIP.kill + SCRIP.clear;
   }
   emit(e: Event) { this.events.push(e); }
   get healthy() { return this.player.hp >= MAX_HP; }
@@ -102,7 +109,22 @@ export class Game {
   /** The station within arm's reach, if any. */
   get near(): Station | undefined {
     const p = this.player;
-    return this.arena.stations.find((s) => Math.hypot(s.x - p.x, (s.y - p.y) * 1.2) < 66);
+    return this.arena.stations.find((s) => Math.hypot(s.x - p.x, s.y - p.y) < 62);
+  }
+  /** The blockage within arm's reach, if any. */
+  get barrier(): Gate | undefined {
+    const p = this.player;
+    return this.arena.gates.find((q) => q.blocks.some((b) => blockDistance(b, p.x, p.y) < 40));
+  }
+  /** Pays to clear the blockage in reach. */
+  unblock() {
+    const gate = this.barrier;
+    if (!gate || this.scrip < gate.price) return false;
+    this.scrip -= gate.price;
+    this.arena.open(gate);
+    this.navClock = 0;
+    this.emit({ t: 'open', gate });
+    return true;
   }
 
   update(dt: number, c: Commands) {
@@ -111,7 +133,11 @@ export class Game {
     this.noise.age += dt;
     this.arsenal.update(dt);
     this.movePlayer(dt, c);
-    if ((this.navClock -= dt) <= 0) { this.arena.flood(this.player.x, this.player.y); this.navClock = 0.2; }
+    if ((this.navClock -= dt) <= 0) {
+      this.arena.flood(this.player.x, this.player.y);
+      this.navClock = 0.2;
+      for (const f of this.foes) this.regroup(f);
+    }
     this.runRound(dt);
     this.wave = Math.max(0, this.wave - dt);
     this.lull = this.attackers() ? Game.lull(this.round) : Math.max(0, this.lull - dt);
@@ -162,8 +188,9 @@ export class Game {
       p.vx += (c.mx * speed + Math.cos(p.a) * tow - p.vx) * k;
       p.vy += (c.my * speed + Math.sin(p.a) * tow - p.vy) * k;
     }
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+    const footing = this.arena.footing(p.x, p.y);
+    p.x += p.vx * dt * footing;
+    p.y += p.vy * dt * footing;
     this.arena.push(p, 12);
     const pace = Math.hypot(p.vx, p.vy);
     p.step += pace * dt * 0.07;
@@ -298,7 +325,7 @@ export class Game {
       f.vy = Math.sin(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.x += f.vx * dt;
       f.y += f.vy * dt;
-      this.arena.push(f, def.radius);
+      this.arena.push(f, def.radius, true);
       const hit = connects(f, this) && p.safe <= 0;
       f.lunge -= dt;
       if (hit || f.lunge <= 0) {
@@ -317,12 +344,13 @@ export class Game {
     const k = Math.min(1, dt * 7);
     f.vx += (Math.cos(want.a) * speed - f.vx) * k;
     f.vy += (Math.sin(want.a) * speed - f.vy) * k;
-    f.x += f.vx * dt;
-    f.y += f.vy * dt;
+    const footing = this.arena.footing(f.x, f.y, true);
+    f.x += f.vx * dt * footing;
+    f.y += f.vy * dt * footing;
     if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
     else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
-    this.arena.push(f, def.radius);
+    this.arena.push(f, def.radius, true);
   }
   private separate() {
     for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {
@@ -374,25 +402,38 @@ export class Game {
     }
   }
   private spawn() {
-    const { rng, arena, player: p, view } = this;
+    const { rng } = this;
     const kinds = (Object.keys(INFECTED) as Kind[])
       .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit)
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = rng.weighted(kinds), def = INFECTED[kind];
-    for (let i = 0; i < 60; i++) {
-      const at = { x: rng.range(24, arena.w - 24), y: rng.range(24, arena.h - 24) };
-      const dx = Math.abs(at.x - p.x), dy = Math.abs(at.y - p.y);
-      // Outside the view, allowing for the camera stopping at the edge of the world.
-      const cx = clamp(p.x, view.hw, arena.w - view.hw), cy = clamp(p.y, view.hh, arena.h - view.hh);
-      if (Math.abs(at.x - cx) < view.hw + 60 && Math.abs(at.y - cy) < view.hh + 60) continue;
-      if (Math.hypot(dx, dy) > 780 || !arena.reachable(at.x, at.y)) continue;
-      arena.push(at, def.radius);
+    const at = this.hidden(def.radius);
+    if (at) {
       this.foes.push({
         kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
         arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, ...CLEAN,
       });
       this.toSpawn--;
-      return;
     }
+  }
+  /** A spot out of view that an infected can walk from, reasonably close. */
+  private hidden(radius: number) {
+    const { rng, arena, player: p, view } = this;
+    // Allowing for the camera stopping at the edge of the world.
+    const cx = clamp(p.x, view.hw, arena.w - view.hw), cy = clamp(p.y, view.hh, arena.h - view.hh);
+    const seen = (q: { x: number; y: number }) => Math.abs(q.x - cx) < view.hw + 60 && Math.abs(q.y - cy) < view.hh + 60;
+    for (let i = 0; i < 60; i++) {
+      const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(arena.h - 24, p.y + 780)) };
+      if (seen(at) || Math.hypot(at.x - p.x, at.y - p.y) > 780 || arena.steps(at.x, at.y) > 110) continue;
+      arena.push(at, radius, true);
+      if (!seen(at)) return at;
+    }
+    return undefined;
+  }
+  /** Anything left far behind finds another way round, so running across the map never empties a round. */
+  private regroup(f: Foe) {
+    if (this.arena.steps(f.x, f.y) < 130 && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
+    const at = this.hidden(INFECTED[f.kind].radius);
+    if (at) Object.assign(f, at, { vx: 0, vy: 0 });
   }
 }

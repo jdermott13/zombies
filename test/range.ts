@@ -11,8 +11,7 @@ export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4)
   while (!g.foes.length) g.update(STEP, idle());
   const base = g.foes[0], p = g.player;
   g.toSpawn = 0;
-  g.arena.blocks.length = 0;
-  g.arena.blocks.push({ kind: 'logs', x: p.x + 190, y: p.y, r: 0, hw: 10, hh: 150 }, { kind: 'logs', x: p.x + 60, y: p.y - 120, r: 0, hw: 120, hh: 10 });
+  g.arena.setBlocks([{ kind: 'logs', x: p.x + 190, y: p.y, r: 0, hw: 10, hh: 150 }, { kind: 'logs', x: p.x + 60, y: p.y - 120, r: 0, hw: 120, hh: 10 }]);
   for (const id of owned) g.arsenal.add(id);
   // A few close, a few behind, some about to die, some too tough to.
   const spots = [[36, -28], [44, 0], [70, 26], [35, 29], [105, 6], [140, -44], [-52, 8], [-20, 70], [90, 90], [30, -70]];

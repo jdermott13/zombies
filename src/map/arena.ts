@@ -1,0 +1,234 @@
+import { clamp } from '../core/math';
+import { FIELD, blockDistance, type Block, type Gate, type WorldMap } from './world';
+
+export const CELL = 20;
+const FAR = 0xffff;
+const BUCKET = 160;
+/** What it costs an infected to cross a cell, in steps. Trails are quickest, so that is mostly how they come. */
+const OPEN = 1, WADE = 2, PUSH = 3, STEPS = 4;
+/** Wading slows everyone. Undergrowth slows infected, and the player can't enter it. */
+const WADING = 0.62, PUSHING = 0.6;
+
+/** A map in play: what is solid, what can be seen past, and the way to the player. */
+export class Arena {
+  readonly w: number;
+  readonly h: number;
+  readonly cols: number;
+  readonly rows: number;
+  private readonly bw: number;
+  private buckets: Block[][] = [];
+  private spin = new Map<Block, [number, number]>();
+  /** 0 is solid; anything else is the cost of crossing. */
+  private cost: Uint8Array;
+  private dist: Uint16Array;
+  private queues: Int32Array[];
+
+  constructor(readonly map: WorldMap) {
+    this.w = map.w;
+    this.h = map.h;
+    this.cols = Math.ceil(map.w / CELL);
+    this.rows = Math.ceil(map.h / CELL);
+    this.bw = Math.ceil(map.w / BUCKET);
+    const n = this.cols * this.rows;
+    this.cost = new Uint8Array(n);
+    this.dist = new Uint16Array(n).fill(FAR);
+    this.queues = Array.from({ length: STEPS }, () => new Int32Array(n * 2));
+    this.index();
+  }
+  get blocks(): readonly Block[] { return this.map.blocks; }
+  get stations() { return this.map.stations; }
+  get gates(): readonly Gate[] { return this.map.gates; }
+  /** Replaces everything solid. */
+  setBlocks(blocks: Block[]) { this.map.blocks = blocks; this.index(); }
+  open(gate: Gate) {
+    this.map.gates.splice(this.map.gates.indexOf(gate), 1);
+    this.setBlocks(this.map.blocks.filter((b) => b.gate !== gate));
+  }
+
+  private index() {
+    this.buckets = Array.from({ length: this.bw * Math.ceil(this.h / BUCKET) }, () => []);
+    this.spin.clear();
+    for (const b of this.map.blocks) {
+      this.spin.set(b, [Math.cos(b.a ?? 0), Math.sin(b.a ?? 0)]);
+      const r = Math.hypot(b.hw, b.hh) + b.r + 26;
+      for (let y = Math.max(0, Math.floor((b.y - r) / BUCKET)); y <= Math.min(Math.ceil(this.h / BUCKET) - 1, Math.floor((b.y + r) / BUCKET)); y++)
+        for (let x = Math.max(0, Math.floor((b.x - r) / BUCKET)); x <= Math.min(this.bw - 1, Math.floor((b.x + r) / BUCKET)); x++) this.buckets[y * this.bw + x].push(b);
+    }
+    for (let i = 0; i < this.cost.length; i++) {
+      const x = (i % this.cols + 0.5) * CELL, y = (Math.floor(i / this.cols) + 0.5) * CELL;
+      let c = this.field('wet', x, y) > 0.15 ? WADE : this.field('walk', x, y) < 0 ? PUSH : OPEN;
+      if (x < 9 || y < 9 || x > this.w - 9 || y > this.h - 9 || this.field('hard', x, y) < 9) c = 0;
+      else for (const b of this.around(x, y)) {
+        const d = blockDistance(b, x, y);
+        if (b.gate && !b.gate.shut) { if (d < 8) c = PUSH; } else if (d < 9) { c = 0; break; }
+      }
+      this.cost[i] = c;
+    }
+  }
+  private around(x: number, y: number) {
+    return this.buckets[clamp(Math.floor(y / BUCKET), 0, Math.ceil(this.h / BUCKET) - 1) * this.bw + clamp(Math.floor(x / BUCKET), 0, this.bw - 1)];
+  }
+  /** Reads the land between its samples. Open ground where a map has no terrain. */
+  field(name: 'walk' | 'hard' | 'wet', x: number, y: number) {
+    const t = this.map.terrain;
+    if (!t) return name === 'wet' ? 0 : 999;
+    const f = t[name], u = clamp(x / FIELD - 0.5, 0, t.cols - 1.001), v = clamp(y / FIELD - 0.5, 0, t.rows - 1.001);
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = j * t.cols + i;
+    return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + t.cols] * (1 - a) + f[k + t.cols + 1] * a) * b;
+  }
+  /** How much the ground here slows a body. */
+  footing(x: number, y: number, foe = false) {
+    return (this.field('wet', x, y) > 0.15 ? WADING : 1) * (foe && this.field('walk', x, y) < 0 ? PUSHING : 1);
+  }
+
+  /** Moves a round body out of anything solid to it. */
+  push(o: { x: number; y: number }, r: number, foe = false) {
+    if (this.map.terrain) {
+      const name = foe ? 'hard' : 'walk';
+      for (let i = 0; i < 3; i++) {
+        const d = this.field(name, o.x, o.y);
+        if (d >= r) break;
+        const gx = this.field(name, o.x + 6, o.y) - this.field(name, o.x - 6, o.y), gy = this.field(name, o.x, o.y + 6) - this.field(name, o.x, o.y - 6), g = Math.hypot(gx, gy);
+        if (g < 0.01) break;
+        o.x += gx / g * (r - d);
+        o.y += gy / g * (r - d);
+      }
+    }
+    for (const b of this.around(o.x, o.y)) {
+      if (foe && b.gate && !b.gate.shut) continue;
+      const [c, s] = this.spin.get(b)!, wx = o.x - b.x, wy = o.y - b.y, lx = wx * c + wy * s, ly = wy * c - wx * s;
+      const nx = clamp(lx, -b.hw, b.hw), ny = clamp(ly, -b.hh, b.hh), min = r + b.r;
+      let dx = lx - nx, dy = ly - ny;
+      const d = Math.hypot(dx, dy);
+      if (d >= min) continue;
+      if (d > 0.001) { dx = dx / d * min + nx; dy = dy / d * min + ny; }
+      // Right inside a box: out through the nearest side.
+      else if (b.hw - Math.abs(lx) < b.hh - Math.abs(ly)) { dx = (lx < 0 ? -1 : 1) * (b.hw + min); dy = ly; }
+      else { dx = lx; dy = (ly < 0 ? -1 : 1) * (b.hh + min); }
+      o.x = b.x + dx * c - dy * s;
+      o.y = b.y + dx * s + dy * c;
+    }
+    o.x = clamp(o.x, r, this.w - r);
+    o.y = clamp(o.y, r, this.h - r);
+  }
+
+  /** Distance along a ray to the first thing that stops a bullet, up to max. */
+  ray(x: number, y: number, a: number, max: number) {
+    const ux = Math.cos(a), uy = Math.sin(a);
+    let best = Math.min(max, ux > 0 ? (this.w - x) / ux : ux < 0 ? -x / ux : max, uy > 0 ? (this.h - y) / uy : uy < 0 ? -y / uy : max);
+    // Visit only the buckets the ray passes through.
+    let bx = Math.floor(x / BUCKET), by = Math.floor(y / BUCKET);
+    const sx = ux > 0 ? 1 : -1, sy = uy > 0 ? 1 : -1, stepX = Math.abs(BUCKET / ux), stepY = Math.abs(BUCKET / uy);
+    let tx = ux ? ((bx + (sx > 0 ? 1 : 0)) * BUCKET - x) / ux : Infinity, ty = uy ? ((by + (sy > 0 ? 1 : 0)) * BUCKET - y) / uy : Infinity;
+    for (let at = 0; at <= best;) {
+      for (const b of this.buckets[by * this.bw + bx] ?? []) {
+        if (b.low) continue;
+        const wx = b.x - x, wy = b.y - y;
+        if (!b.hw && !b.hh) {
+          const t = wx * ux + wy * uy, side = wx * uy - wy * ux;
+          if (t > 0 && Math.abs(side) < b.r) best = Math.min(best, Math.max(0, t - Math.sqrt(b.r * b.r - side * side)));
+          continue;
+        }
+        const [c, s] = this.spin.get(b)!, dx = wx * c + wy * s, dy = wy * c - wx * s, vx = ux * c + uy * s, vy = uy * c - ux * s, hw = b.hw + b.r, hh = b.hh + b.r;
+        const x1 = (dx - hw) / vx, x2 = (dx + hw) / vx, y1 = (dy - hh) / vy, y2 = (dy + hh) / vy;
+        const near = Math.max(Math.min(x1, x2), Math.min(y1, y2)), far = Math.min(Math.max(x1, x2), Math.max(y1, y2));
+        if (near <= far && far > 0) best = Math.min(best, Math.max(0, near));
+      }
+      if (tx < ty) { at = tx; tx += stepX; bx += sx; if (bx < 0 || bx >= this.bw) break; } else { at = ty; ty += stepY; by += sy; if (by < 0) break; }
+    }
+    return best;
+  }
+  /** Which way the nearest solid surface faces, for bouncing off it. */
+  normal(x: number, y: number) {
+    let best = Infinity, nx = 0, ny = 0;
+    const take = (d: number, ax: number, ay: number) => { if (d < best) { best = d; nx = ax; ny = ay; } };
+    take(x, 1, 0); take(this.w - x, -1, 0); take(y, 0, 1); take(this.h - y, 0, -1);
+    for (const b of this.around(x, y)) {
+      if (b.low) continue;
+      const [c, s] = this.spin.get(b)!, wx = x - b.x, wy = y - b.y, d = Math.abs(blockDistance(b, x, y));
+      if (!b.hw && !b.hh) { const l = Math.hypot(wx, wy) || 1; take(d, wx / l, wy / l); continue; }
+      const dx = wx * c + wy * s, dy = wy * c - wx * s;
+      if (Math.abs(dx) - b.hw > Math.abs(dy) - b.hh) { const q = Math.sign(dx) || 1; take(d, q * c, q * s); }
+      else { const q = Math.sign(dy) || 1; take(d, -q * s, q * c); }
+    }
+    return { x: nx, y: ny };
+  }
+  /** Whether a bullet could fly between two points. */
+  clear(x: number, y: number, tx: number, ty: number) {
+    const d = Math.hypot(tx - x, ty - y);
+    return this.ray(x, y, Math.atan2(ty - y, tx - x), d) >= d;
+  }
+  /** Whether an infected could walk straight between two points. Far off, it also has to be open ground. */
+  path(x: number, y: number, tx: number, ty: number) {
+    const d = Math.hypot(tx - x, ty - y), n = Math.ceil(d / 10);
+    for (let i = 1; i < n; i++) {
+      const px = x + (tx - x) * i / n, py = y + (ty - y) * i / n;
+      // Up close it is measured exactly, so pressing against a wall is never a way to be left alone.
+      if (d > 160 ? this.cost[this.cell(px, py)] !== OPEN : this.blocked(px, py)) return false;
+    }
+    return true;
+  }
+  private blocked(x: number, y: number) {
+    return this.field('hard', x, y) < 0 || this.around(x, y).some((b) => (!b.gate || b.gate.shut) && blockDistance(b, x, y) < 0);
+  }
+
+  private cell(x: number, y: number) {
+    return clamp(Math.floor(y / CELL), 0, this.rows - 1) * this.cols + clamp(Math.floor(x / CELL), 0, this.cols - 1);
+  }
+  /** Floods outward from the target so every infected can follow the same field to it. */
+  flood(x: number, y: number) {
+    const { dist, queues, cols, rows, cost } = this, tail = [0, 0, 0, 0];
+    dist.fill(FAR);
+    const start = this.cell(x, y);
+    dist[start] = 0;
+    queues[0][tail[0]++] = start;
+    for (let d = 0, idle = 0; idle < STEPS; d++) {
+      const s = d % STEPS, q = queues[s], n = tail[s];
+      tail[s] = 0;
+      idle = n ? 0 : idle + 1;
+      for (let i = 0; i < n; i++) {
+        const c = q[i], cx = c % cols;
+        if (dist[c] !== d) continue;
+        const visit = (o: number) => {
+          const nd = d + cost[o];
+          if (cost[o] && dist[o] > nd) { dist[o] = nd; const k = nd % STEPS; queues[k][tail[k]++] = o; }
+        };
+        if (cx > 0) visit(c - 1);
+        if (cx < cols - 1) visit(c + 1);
+        if (c >= cols) visit(c - cols);
+        if (c < cols * (rows - 1)) visit(c + cols);
+      }
+    }
+  }
+  reachable(x: number, y: number) { return this.dist[this.cell(x, y)] !== FAR; }
+  /** Steps left to walk to the flooded target. */
+  steps(x: number, y: number) { return this.dist[this.cell(x, y)]; }
+  /** Direction to walk from here to reach the flooded target. */
+  heading(x: number, y: number) {
+    const cx = clamp(Math.floor(x / CELL), 0, this.cols - 1), cy = clamp(Math.floor(y / CELL), 0, this.rows - 1);
+    let best = FAR, a = 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const nx = cx + ox, ny = cy + oy;
+      if ((!ox && !oy) || nx < 0 || ny < 0 || nx >= this.cols || ny >= this.rows) continue;
+      // Never cut a corner diagonally through something solid.
+      if (ox && oy && (!this.cost[cy * this.cols + nx] || !this.cost[ny * this.cols + cx])) continue;
+      const d = this.dist[ny * this.cols + nx];
+      if (d < best) { best = d; a = Math.atan2((ny + 0.5) * CELL - y, (nx + 0.5) * CELL - x); }
+    }
+    return a;
+  }
+
+  /** Marks where the player can stand, and which closed blockage covers a cell, for the map checks. */
+  footprint() {
+    const free = new Uint8Array(this.cost.length), gate: (Gate | undefined)[] = new Array(this.cost.length);
+    for (let i = 0; i < free.length; i++) {
+      const x = (i % this.cols + 0.5) * CELL, y = (Math.floor(i / this.cols) + 0.5) * CELL;
+      if (this.field('walk', x, y) < 10 || x < 12 || y < 12 || x > this.w - 12 || y > this.h - 12) continue;
+      free[i] = 1;
+      for (const b of this.around(x, y)) if (blockDistance(b, x, y) < 12) {
+        if (b.gate) gate[i] = b.gate; else { free[i] = 0; break; }
+      }
+    }
+    return { free, gate };
+  }
+}

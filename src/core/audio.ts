@@ -150,6 +150,16 @@ export class Sound {
     else for (let i = 0; i < 11; i++) this.burst('bandpass', 1500 + i * 90, 0.03, 0.5, pan, 1000, length * (1 - (1 - i / 11) ** 2));
   }
   snap(pan: number) { this.burst('lowpass', 1600, 0.12, 0.7, pan, 300); }
+  /** A blockage giving way. */
+  clear(iron: boolean) {
+    this.burst('lowpass', 900, 0.7, 1, 0, 120);
+    this.tone('triangle', 90, 34, 0.6, 0.5);
+    for (let i = 0; i < 6; i++) this.burst('bandpass', iron ? 2600 - i * 200 : 1100 - i * 90, 0.07, 0.7, Math.random() - 0.5, iron ? 1800 : 400, 0.06 + i * 0.07);
+  }
+  rustle(pan: number, distance: number) { this.burst('highpass', 1900, 0.16, 0.24 * Math.max(0, 1 - distance / 560), pan, 1300); }
+  wade() { this.burst('bandpass', 520, 0.2, 0.22, 0, 1100); }
+  /** The mill's saws, heard long before they are seen. */
+  blade(pan: number, distance: number) { const near = Math.max(0, 1 - distance / 850); if (near > 0.02) this.tone('sawtooth', 143, 141, 0.55, 0.075 * near * near + 0.004, pan, 500 + 1500 * near); }
   miss(pan: number) { this.burst('bandpass', 700, 0.14, 0.4, pan, 1500); }
   whistle() {
     this.tone('triangle', 520, 505, 1.7, 0.16, -0.2, 2400);

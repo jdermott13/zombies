@@ -1,0 +1,55 @@
+import type { Rng } from '../core/math';
+import type { Noise } from './shape';
+import type { Plan } from './plan';
+import type { Pt } from './world';
+
+export interface Oval extends Pt { rx: number; ry: number; a: number }
+/** The land before anything is built on it. */
+export interface Land {
+  /** Water too quick to cross except by bridge. */
+  streams: { pts: Pt[]; r: number }[];
+  /** Still water, slow to wade. */
+  pools: Oval[];
+  /** High ground ringed by a drop. Trails cut ramps through the edge. */
+  ridges: Oval[];
+  /** The one road. */
+  road: Pt[];
+  roadWidth: number;
+  /** Where some landmarks have to be, given the land. */
+  fixed: Record<string, Pt & { a: number }>;
+}
+export interface Site extends Pt { id: string; name: string; plan: Plan; a: number; flip: boolean; rx: number; ry: number }
+export interface Landmark {
+  name: string;
+  versions: ((p: Plan) => void)[];
+  /** Somewhere it would make sense. Called again and again until there is room. */
+  place(land: Land, rng: Rng, size: { rx: number; ry: number }): Pt & { a: number };
+  /** Stands along the road, or at its end. */
+  road?: 'beside' | 'end';
+  /** Never mirrored, because one end of it has to face the way out. */
+  upright?: boolean;
+  /** Shares open water with this one, so no trail or blockage goes between them. */
+  shore?: string;
+  /** Extra fog, where 1 is normal. */
+  fog?: number;
+}
+/** What a link between two places passes through, for choosing a fitting blockage. */
+export interface Crossing { a: string; b: string; road: boolean; bridge: boolean; ridge: boolean }
+/** One map's own content. Everything in src/map is shared by all of them. */
+export interface MapPack {
+  id: string;
+  name: string;
+  w: number;
+  h: number;
+  /** Placed in this order, so the pickiest go first. */
+  landmarks: Record<string, Landmark>;
+  start: string;
+  /** Reachable without paying, along with the start. */
+  free: string[];
+  /** The way out, kept far from the start. */
+  exit: { id: string; distance: number };
+  land(rng: Rng, noise: Noise): Land;
+  /** Names a kind from BARRIERS. */
+  barrier(c: Crossing, rng: Rng): string;
+  finds: ((p: Plan) => void)[];
+}

@@ -5,6 +5,10 @@ import { loadSave, writeSave } from './core/save';
 import { RIFLE } from './game/arsenal';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { STATIONS } from './game/shop';
+import { BARRIERS } from './map/barriers';
+import { generate } from './map/generate';
+import { camp } from './maps/camp';
+import { drawMap } from './mapview';
 import { View } from './game/view';
 import { Lab, ShopUi, effects } from './shopui';
 
@@ -21,19 +25,24 @@ addEventListener('unhandledrejection', (e) => fail(String(e.reason)));
 
 const sound = new Sound();
 const input = new Input($('view'), $('stick-l'), $('stick-r'));
-const gfx = new Renderer($<HTMLCanvasElement>('view'), { w: 1600, h: 1000 });
+const gfx = new Renderer($<HTMLCanvasElement>('view'));
 
 const lab = new Lab();
 let startRound = 1;
 let game: Game, view: View;
 let playing = false;
 let wantSwap = false, wantDodge = false;
-const newRun = () => {
-  game = new Game((Math.random() * 2 ** 31) | 0, startRound);
-  for (const id of lab.picked) game.arsenal.add(id);
+let seed = 0;
+/** Makes a run ready to play. The same seed gives the same map. */
+const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
+  seed = from;
+  game = new Game(seed, startRound, (rng) => generate(camp, rng).map);
   view = new View(game, gfx, sound);
+  place = '';
 };
+let place = '';
 newRun();
+
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   const updating = !!navigator.serviceWorker.controller;
@@ -49,7 +58,7 @@ pips('hp', MAX_HP);
 pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   if (key === shown) return;
   shown = key;
@@ -58,7 +67,12 @@ function hud() {
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
   $('round').textContent = g.round ? `Round ${g.round}` : '';
   $('scrip').textContent = `${g.scrip} scrip`;
-  $('btn-use').hidden = !at;
+  $('btn-use').hidden = !at && !block;
+  if (block) {
+    const { verb = 'Clear', name } = BARRIERS[block.kind];
+    $('btn-use').textContent = `${verb} the ${name}: ${block.price} scrip`;
+    $('btn-use').classList.toggle('poor', g.scrip < block.price);
+  }
   if (at) {
     const price = g.shop.price(at.id), full = at.id === 'aid' && g.healthy;
     $('btn-use').textContent = full ? `${STATIONS[at.id].name}: not hurt` : `${STATIONS[at.id].name}: ${price} scrip`;
@@ -92,6 +106,14 @@ function banner(text: string) {
 // --- loop: fixed 60 Hz simulation, drawn once per screen refresh ---
 const STEP = 1 / 60;
 let last = 0, owed = 0;
+/** Names each place quietly as you walk into it. */
+function arrive() {
+  const p = game.player, here = game.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry));
+  if (!here || here.id === place) return;
+  place = here.id;
+  $('place').textContent = here.name;
+  pulse('place');
+}
 function step() {
   if (view.freeze > 0) { view.freeze -= STEP; return; }
   const l = input.left.value, r = input.right.value;
@@ -99,6 +121,7 @@ function step() {
   wantSwap = wantDodge = false;
   game.view = { hw: gfx.width / 2, hh: gfx.height / 2 };
   if (!game.over) game.update(STEP, c);
+  arrive();
   const events = game.events.splice(0);
   view.react(events);
   view.update(STEP, r.mag > 0);
@@ -141,6 +164,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
+  $('btn-map-new').hidden = paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
   $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   $('menu').hidden = false;
@@ -157,14 +181,23 @@ function ended() {
   menu('You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
   game.over = true;
 }
+const showMap = (on: boolean) => {
+  $('map').hidden = !on;
+  if (on) drawMap($<HTMLCanvasElement>('map-view'), game.arena.map, game.player);
+};
 const tap = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
 tap('btn-play', () => {
   sound.start();
-  if (game.over || game.time === 0) newRun();
+  if (game.over) newRun();
+  // The map was made ahead of time, so any round or upgrades picked since are added now.
+  else if (game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
   $('menu').hidden = true;
   $('controls').hidden = false;
   playing = true;
 });
+tap('btn-map', () => showMap(true));
+tap('btn-map-done', () => showMap(false));
+tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
 const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
 tap('btn-pause', pause);
@@ -172,7 +205,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);
-$('btn-use').addEventListener('pointerdown', () => shopUi.use());
+$('btn-use').addEventListener('pointerdown', () => { if (game.near) shopUi.use(); else if (!game.unblock()) sound.deny(); });
 $('btn-swap').addEventListener('pointerdown', () => { wantSwap = true; });
 $('btn-dodge').addEventListener('pointerdown', () => { wantDodge = true; });
 for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEventListener('click', () => {
@@ -181,6 +214,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Upgrade test', `Spend scrip at the lamps: the workbench changes your rifle, the grindstone your hatchet. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Map test', `A new camp every run. Pay to clear the ways out, and find the workbench for your rifle and the grindstone for your hatchet. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 requestAnimationFrame((t) => { last = t; frame(t); });

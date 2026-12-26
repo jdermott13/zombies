@@ -1,0 +1,53 @@
+import type { StationId } from '../game/shop';
+
+export interface Pt { x: number; y: number }
+/**
+ * Anything solid: a box turned by `a` with its corners rounded by `r`. With no box it is a circle.
+ * `low` things stop bodies but not bullets, light or sight.
+ */
+export interface Block extends Pt { kind: string; r: number; hw: number; hh: number; a?: number; low?: boolean; gate?: Gate; /** Remembered sine and cosine of `a`, since this is asked millions of times. */ spin?: { a: number; c: number; s: number } }
+export interface Station extends Pt { id: StationId; a?: number }
+/** A paid blockage. Infected climb over or push through it, unless it is `shut` to them too. */
+export interface Gate extends Pt { kind: string; a: number; span: number; price: number; blocks: Block[]; shut?: boolean }
+/** Paint on the ground: floorboards, planks, stains. */
+export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean }
+/** Scenery that is only ever looked at. */
+export interface Decor extends Pt { kind: string; r: number; a: number }
+export interface Lamp extends Pt { radius: number; r: number; g: number; b: number; /** Sweeps in a circle this wide. */ sweep?: number }
+export interface Place extends Pt { id: string; name: string; rx: number; ry: number; fog: number }
+
+export const FIELD = 10;
+/** The shape of the land, sampled every FIELD pixels. */
+export interface Terrain {
+  cols: number;
+  rows: number;
+  /** Distance to where the player can't walk; negative inside woods, water and rock. */
+  walk: Float32Array;
+  /** Distance to where nothing can walk. Infected push through undergrowth, but not through a creek or a cliff. */
+  hard: Float32Array;
+  /** How deep the water is, 0 to 1. */
+  wet: Float32Array;
+  /** For drawing: worn earth, water, undergrowth, rock. */
+  pixels: Uint8Array;
+}
+export interface WorldMap {
+  w: number;
+  h: number;
+  start: Pt;
+  blocks: Block[];
+  stations: Station[];
+  gates: Gate[];
+  decor: Decor[];
+  paint: Paint[];
+  lamps: Lamp[];
+  places: Place[];
+  terrain?: Terrain;
+}
+
+/** Distance from a point to a block's surface; negative inside. */
+export function blockDistance(b: Block, x: number, y: number) {
+  let dx = x - b.x, dy = y - b.y;
+  if (b.a) { if (b.spin?.a !== b.a) b.spin = { a: b.a, c: Math.cos(b.a), s: Math.sin(b.a) }; const { c, s } = b.spin, t = dx * c + dy * s; dy = dy * c - dx * s; dx = t; }
+  const ox = Math.abs(dx) - b.hw, oy = Math.abs(dy) - b.hh;
+  return Math.hypot(Math.max(0, ox), Math.max(0, oy)) + Math.min(0, Math.max(ox, oy)) - b.r;
+}

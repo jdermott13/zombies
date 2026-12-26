@@ -26,7 +26,7 @@ export interface InfectedDef {
 
 const chase = (f: Foe, g: Game) => {
   const p = g.player;
-  return g.arena.clear(f.x, f.y, p.x, p.y) ? Math.atan2(p.y - f.y, p.x - f.x) : g.arena.heading(f.x, f.y);
+  return g.arena.path(f.x, f.y, p.x, p.y) ? Math.atan2(p.y - f.y, p.x - f.x) : g.arena.heading(f.x, f.y);
 };
 const away = (f: Foe, g: Game) => Math.hypot(g.player.x - f.x, g.player.y - f.y);
 
@@ -80,7 +80,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
       if (f.mode === 1) {
         const d = Math.hypot(f.tx - f.x, f.ty - f.y);
         if (d < 18 || f.clock <= 0) { f.mode = 0; f.clock = 0; }
-        return { a: g.arena.clear(f.x, f.y, f.tx, f.ty) ? Math.atan2(f.ty - f.y, f.tx - f.x) : g.arena.heading(f.x, f.y), speed: this.speed };
+        return { a: g.arena.path(f.x, f.y, f.tx, f.ty) ? Math.atan2(f.ty - f.y, f.tx - f.x) : g.arena.heading(f.x, f.y), speed: this.speed };
       }
       return { a: chase(f, g) + Math.sin(f.step * 0.4 + f.trait * 9) * 1.1, speed: 26 };
     },
@@ -91,7 +91,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
 export function canStart(f: Foe, g: Game) {
   const p = g.player;
   return away(f, g) < INFECTED[f.kind].trigger * (f.crawling ? 0.6 : 1) && Math.abs(angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x))) < 1.1
-    && g.arena.clear(f.x, f.y, p.x, p.y);
+    && g.arena.clear(f.x, f.y, p.x, p.y) && g.arena.path(f.x, f.y, p.x, p.y);
 }
 /** Whether a blow under way touches the player. */
 export function connects(f: Foe, g: Game) {

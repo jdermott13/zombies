@@ -33,7 +33,7 @@ function hold(owned: UpgradeId[], weapon: WeaponId, seconds = 2.5, spots = [[40,
   const base = g.foes[0], crowd = spots.map(([x, y]) => ({ ...base, kind: 'shambler' as const, x: p.x + x, y: p.y + y, hp: 1e6, stagger: 1e9 }));
   g.toSpawn = 0;
   g.foes = [...crowd];
-  g.arena.blocks.length = 0;
+  g.arena.setBlocks([]);
   g.weapon = weapon;
   for (const id of owned) g.arsenal.add(id);
   for (let i = 0; i < seconds * 60; i++) {

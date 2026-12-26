@@ -28,15 +28,16 @@
   <button id="btn-use" hidden></button>
   <div id="gain"></div>
   <div id="banner"></div>
+  <div id="place"></div>
 </div>
 <section id="menu" class="sheet"><div>
-  <h1 id="menu-title">Upgrade test</h1>
+  <h1 id="menu-title">Map test</h1>
   <p id="menu-note"></p>
   <p id="menu-rounds">Start at round
     <button data-round="1" class="on">1</button> <button data-round="3">3</button>
     <button data-round="5">5</button> <button data-round="8">8</button></p>
   <p id="menu-lab"><button id="btn-lab">Try any upgrades</button> <span id="lab-note"></span></p>
-  <p><button id="btn-play" class="big">Start</button> <button id="btn-quit" hidden>End run</button></p>
+  <p><button id="btn-play" class="big">Start</button> <button id="btn-map">See the whole map</button> <button id="btn-quit" hidden>End run</button></p>
   <div id="menu-owned"></div>
 </div></section>
 <section id="shop" class="sheet" hidden><div>
@@ -51,6 +52,10 @@
   <p><button id="btn-lab-done" class="big">Done</button> <button id="btn-lab-clear">Clear all</button></p>
   <p id="lab-sets"></p>
   <div id="lab-chips"></div>
+</div></section>
+<section id="map" class="sheet" hidden><div>
+  <canvas id="map-view"></canvas>
+  <p><button id="btn-map-done" class="big">Back</button> <button id="btn-map-new">Make another</button></p>
 </div></section>
 <div id="rotate"><p>Turn your phone sideways</p></div>
 <script type="module" src="/src/main.ts"></script>

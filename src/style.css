@@ -50,7 +50,7 @@ p { margin: 10px 0; }
 .big { background: #8d2018; border-color: #b8463c; font-weight: 600; }
 #rotate { position: absolute; inset: 0; display: none; place-items: center; background: #0a0d0c; font-size: 20px; }
 @media (orientation: portrait) { #rotate { display: grid; } }
-#btn-use { position: absolute; pointer-events: auto; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); min-width: 150px; border-color: #d9b25c; color: #f0d79a; background: #1b1a14ee; }
+#btn-use { position: absolute; pointer-events: auto; left: 43%; transform: translateX(-50%); white-space: nowrap; bottom: calc(26px + env(safe-area-inset-bottom)); min-width: 150px; border-color: #d9b25c; color: #f0d79a; background: #1b1a14ee; }
 #btn-use.poor { border-color: #4a5750; color: #9a988c; }
 #shop > div, #lab > div { max-width: 760px; }
 #shop-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -66,3 +66,9 @@ p { margin: 10px 0; }
 .chip { padding: 8px 6px; font-size: 14px; border-left: 4px solid var(--tint); }
 #menu-owned { font-size: 13px; color: #b9b7aa; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; }
 #lab { background: #0a0d0c; }
+#place { position: absolute; bottom: 92px; width: 100%; text-align: center; font-size: 16px; letter-spacing: .14em; color: #b9b7aa; text-shadow: 0 1px 6px #000; opacity: 0; }
+#place.on { animation: place 3s ease-in-out; }
+@keyframes place { 20%, 65% { opacity: .85; } }
+#map { background: #0a0d0c; }
+#map > div { max-width: none; width: auto; text-align: center; }
+#map-view { max-width: 100%; max-height: calc(100vh - 90px); border-radius: 6px; }

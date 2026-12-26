@@ -23,7 +23,7 @@ const shards = (o: UpgradeId[], seed: number) => {
   while (!g.foes.length) g.update(STEP, idle());
   const base = g.foes[0], p = g.player;
   g.toSpawn = 0;
-  g.arena.blocks.length = 0;
+  g.arena.setBlocks([]);
   for (const id of o) g.arsenal.add(id);
   const ring = Array.from({ length: 12 }, (_, i) => ({ ...base, kind: 'shambler' as const, hp: 1e5, stagger: 1e9, x: p.x + 200 + Math.cos(i * 0.52) * 60, y: p.y + Math.sin(i * 0.52) * 60 }));
   for (let i = 0; i < 10; i++) {
@@ -50,7 +50,7 @@ const wideOfAim = (o: UpgradeId[]) => {
   const crowd = at.map(() => ({ ...base, kind: 'shambler' as const, hp: 1e6, stagger: 1e9 }));
   g.toSpawn = 0;
   g.foes = [...crowd];
-  g.arena.blocks.length = 0;
+  g.arena.setBlocks([]);
   for (const id of o) g.arsenal.add(id);
   for (let i = 0; i < 1200; i++) {
     g.arsenal.ammo = 8;
