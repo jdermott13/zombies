@@ -75,6 +75,13 @@ export class Scenery {
         put(0, 0, 0, d.r, d.r * 0.72, 17, [0.085 * k, 0.12 * k, 0.07 * k]);
         put(0, d.r * 0.4, d.r * 0.2, d.r * 0.62, d.r * 0.42, 21, [0.12 * k, 0.16 * k, 0.085 * k], 1);
       } else if (d.kind === 'crag') { put(0, 0, 0, d.r, d.r * 0.8, 40, STONE); put(0, 2, 2, d.r * 0.6, d.r * 0.5, 46, shade(STONE, 1.2), 1); }
+      else if (d.kind === 'bank') { put(0, 0, 0, d.r, d.r * 0.76, 20, shade(STONE, 0.95)); put(0, -1, -1, d.r * 0.55, d.r * 0.42, 25, shade(STONE, 1.45), 1); }
+      else if (d.kind === 'rapid') {
+        // Foam sliding downstream, brightest in the middle of its run.
+        const run = (t * 1.7 + d.x * 0.013) % 1, k = Math.sin(run * Math.PI);
+        put(0, (run - 0.5) * 44, 0, d.r * (0.6 + 0.6 * k), 1.5 * k + 0.2, 0, [0.5 * k + 0.05, 0.56 * k + 0.05, 0.58 * k + 0.05]);
+        put(0, (run - 0.5) * 38 - 9, 6, d.r * 0.5 * k, 1 * k + 0.2, 0, [0.34 * k + 0.04, 0.39 * k + 0.04, 0.41 * k + 0.04]);
+      }
       else if (d.kind === 'straw') for (let i = 0; i < 9; i++) put(1, Math.cos(i * 2.4) * d.r * 0.8, Math.sin(i * 2.4) * d.r * 0.6, 8, 0.8, 1, [0.4, 0.34, 0.18], i * 1.9);
     });
     for (const b of this.map.blocks) {

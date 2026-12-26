@@ -15,6 +15,19 @@ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 describe('camp maps', () => {
   it.each(SEEDS)('seed %i passes every check', (seed) => { expect(audit(make(seed))).toEqual([]); }, 20000);
+  it.each(SEEDS)('water looks the way it behaves: seed %i', (seed) => {
+    const { map } = make(seed), t = map.terrain!, water = { swift: 0, crossable: 0, shallow: 0, blocked: 0 };
+    for (let i = 0; i < t.wet.length; i++) {
+      const look = t.pixels[i * 4 + 1] / 255;
+      if (look > 0.75) { water.swift++; if (t.walk[i] > 0 || t.hard[i] > 0) water.crossable++; }
+      // Away from the very edge, anything drawn as shallow has to be water you can wade.
+      else if (look > 0.3) { water.shallow++; if (t.walk[i] < 0) water.blocked++; }
+    }
+    expect(water.swift).toBeGreaterThan(300);
+    expect(water.shallow).toBeGreaterThan(1000);
+    expect(water.crossable).toBe(0);
+    expect(water.blocked / water.shallow).toBeLessThan(0.01);
+  });
   it('the same seed always gives the same map', () => {
     const plain = (d: Draft) => JSON.stringify([d.map.start, d.map.stations, d.map.gates.map((g) => [g.kind, g.x, g.y, g.price]), d.map.blocks.map((b) => [b.kind, b.x, b.y])]);
     expect(plain(generate(camp, new Rng(3)))).toBe(plain(make(3)));

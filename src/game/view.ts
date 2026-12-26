@@ -186,6 +186,11 @@ export class View {
     gfx.begin();
     this.scenery.draw(gfx, cam, g.time, false);
     for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
+    // Rings spread from anyone wading, so shallow water reads as something to walk through.
+    for (const q of [p, ...g.foes]) if (g.arena.field('wet', q.x, q.y) > 0.15) for (let i = 0; i < 2; i++) {
+      const run = (g.time * 0.9 + i * 0.5 + q.x * 0.001) % 1, r = 13 + run * 17, k = 1 - run;
+      for (let j = 0; j < 22; j++) { const a = j * TAU / 22, d = r * (1 + 0.07 * Math.sin(a * 3 + q.x * 0.05 + g.time * 2)); gfx.shape(0, q.x - cam.x + Math.cos(a) * d, q.y - cam.y + Math.sin(a) * d, d * 0.17, 0.7 * k + 0.2, a + Math.PI / 2, 0, 0.15 + 0.1 * k, 0.19 + 0.11 * k, 0.17 + 0.11 * k); }
+    }
     for (const k of g.corpses) this.body(cam, k.foe, k.x, k.y, k.a, k.rise < 1.4 ? Math.sin(g.time * 40) * 1.2 : 0);
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);

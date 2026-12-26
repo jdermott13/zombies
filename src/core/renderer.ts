@@ -46,11 +46,15 @@ void main(){
   if(brush>0.){ float q=noise(w*.11+3.)*.55+noise(w*.23)*.45; c=mix(c,mix(vec3(.05,.065,.045),vec3(.13,.165,.09),q*q*1.5),brush*.92); z=brush*(5.+15.*q)/128.; amp=mix(amp,4.,brush); }
   vec4 d=texture(uDecals,w/uWorld); c=mix(c,d.rgb/max(d.a,.01),d.a); wetness=d.a*.8;
   vec2 n=vec2(h(w+vec2(1,0))-a,h(w+vec2(0,1))-a)*-amp;
-  float water=smoothstep(.12,.3,g.g);
+  float water=smoothstep(.05,.15,g.g);
   if(water>0.){
-    vec2 f=w*.045+vec2(uTime*.18,uTime*.07); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
-    vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*2.4;
-    c=mix(c,mix(vec3(.10,.12,.10),vec3(.035,.055,.06),g.g),water*(.9-.7*d.a)); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,.75,water);
+    // Shallow: silty and still, with the bottom showing. Swift: black, broken and shining.
+    float swift=smoothstep(.55,.75,g.g), depth=clamp(g.g/.45,0.,1.);
+    vec2 f=w*mix(.045,.085,swift)+vec2(uTime*.18,uTime*.07)*(1.+swift*7.); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
+    vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*mix(1.1,3.,swift);
+    float pebble=smoothstep(.62,.74,noise(w*.16+9.)); vec3 bed=mix(vec3(.24,.255,.195),vec3(.165,.215,.185),depth)*(.75+.4*a)+pebble*vec3(.07,.07,.055);
+    bed+=smoothstep(.86,1.05,r)*vec3(.035,.05,.05);
+    c=mix(c,mix(bed,vec3(.012,.018,.022),swift),water*(.92-.7*d.a*(1.-swift))); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,mix(.35,.95,swift),water);
   }
   surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,1.);
 }`;

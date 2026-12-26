@@ -208,7 +208,7 @@ function oval(o: { x: number; y: number; rx: number; ry: number; a: number }, p:
 // --- the ground itself ---
 function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng, noise: Noise): { map: WorldMap; arena: Arena } {
   const cols = Math.ceil(pack.w / FIELD), rows = Math.ceil(pack.h / FIELD), n = cols * rows;
-  const walk = new Uint8Array(n), hard = new Uint8Array(n).fill(1), wet = new Float32Array(n), worn = new Float32Array(n), rock = new Float32Array(n);
+  const walk = new Uint8Array(n), hard = new Uint8Array(n).fill(1), wet = new Float32Array(n), worn = new Float32Array(n), rock = new Float32Array(n), swift = new Uint8Array(n);
   const each = (x: number, y: number, rx: number, ry: number, fn: (i: number, px: number, py: number) => void) => {
     for (let j = Math.max(0, Math.floor((y - ry) / FIELD)); j <= Math.min(rows - 1, (y + ry) / FIELD); j++) for (let i = Math.max(0, Math.floor((x - rx) / FIELD)); i <= Math.min(cols - 1, (x + rx) / FIELD); i++) fn(j * cols + i, (i + 0.5) * FIELD, (j + 0.5) * FIELD);
   };
@@ -218,7 +218,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   // Creeks and drops first, so trails can cut through them.
   for (const s of land.streams) for (let k = 0; k < s.pts.length; k++) {
     const p = s.pts[k], r = s.r + 7 * Math.sin(k * 0.21);
-    each(p.x, p.y, r + 12, r + 12, (i, x, y) => { const d = Math.hypot(x - p.x, y - p.y); if (d < r) hard[i] = 0; if (d < r + 8) wet[i] = Math.max(wet[i], clamp((r + 8 - d) / 16, 0, 1)); });
+    each(p.x, p.y, r + 12, r + 12, (i, x, y) => { const d = Math.hypot(x - p.x, y - p.y); if (d < r) { hard[i] = 0; swift[i] = 1; } if (d < r + 8) wet[i] = Math.max(wet[i], clamp((r + 8 - d) / 16, 0, 1)); });
   }
   for (const o of land.ridges) each(o.x, o.y, o.rx * 1.3, o.rx * 1.3, (i, x, y) => {
     const e = oval(o, { x, y }, noise);
@@ -229,7 +229,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   const marsh = new Uint8Array(n);
   for (const o of land.pools) each(o.x, o.y, o.rx * 1.35, o.rx * 1.35, (i, x, y) => {
     const e = oval(o, { x, y }, noise);
-    if (e < 12) { hard[i] = 1; wet[i] = clamp((12 - e) / 40, 0, 1); walk[i] = 1; marsh[i] = 1; }
+    if (e < 12) { hard[i] = 1; swift[i] = 0; wet[i] = clamp((12 - e) / 40, 0, 1); walk[i] = 1; marsh[i] = 1; }
     else if (e < 66 + bumpy(x, y)) walk[i] = 1;
   });
 
@@ -243,7 +243,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
         || at.clearings.some((o) => Math.hypot(o.x - px, o.y - py) < o.r + bumpy(px, py) * 1.6)) { walk[i] = 1; worn[i] = Math.max(worn[i], 0.3); if (!wet[i]) hard[i] = 1; }
     });
     // Boards keep feet dry.
-    for (const f of at.paint) { const b: Block = { kind: '', x: f.x, y: f.y, hw: f.hw, hh: f.hh, a: f.a, r: 6 }; each(f.x, f.y, f.hw + f.hh, f.hw + f.hh, (i, px, py) => { if (blockDistance(b, px, py) < 0) { wet[i] = 0; hard[i] = 1; } }); }
+    for (const f of at.paint) { const b: Block = { kind: '', x: f.x, y: f.y, hw: f.hw, hh: f.hh, a: f.a, r: 6 }; each(f.x, f.y, f.hw + f.hh, f.hw + f.hh, (i, px, py) => { if (blockDistance(b, px, py) < 0) { wet[i] = 0; swift[i] = 0; hard[i] = 1; } }); }
     blocks.push(...at.blocks); paint.push(...at.paint); lamps.push(...at.lamps); decor.push(...at.decor);
   };
   for (const { s, at, margin } of placed) level(at, margin, s.x, s.y, s.rx, s.ry);
@@ -259,7 +259,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(0, k - 1)], a = Math.atan2(q.y - o.y, q.x - o.x);
     if (land.streams.some((s) => nearest(s.pts, p).d < s.r + 26) && !land.pools.some((l) => oval(l, p, noise) < 20)) {
       paint.push({ x: p.x, y: p.y, hw: 6.2, hh: 47, a, c: [0.24 + rng.range(-0.03, 0.03), 0.18, 0.12] });
-      each(p.x, p.y, 50, 50, (i, x, y) => { if (Math.hypot(x - p.x, y - p.y) < 46) { hard[i] = 1; wet[i] = 0; walk[i] = 1; } });
+      each(p.x, p.y, 50, 50, (i, x, y) => { if (Math.hypot(x - p.x, y - p.y) < 46) { hard[i] = 1; wet[i] = 0; swift[i] = 0; walk[i] = 1; } });
     }
   });
   // Each trail starts exactly where the ground cleared around one place ends, and stops where the next begins.
@@ -285,6 +285,18 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   }
   // The road runs on past the end of the walkable ground, so the way out can be seen.
   land.road.forEach((p) => each(p.x, p.y, 70, 70, (i, x, y) => { worn[i] = Math.max(worn[i], clamp((62 - Math.hypot(x - p.x, y - p.y)) / 44, 0, 1)); }));
+
+  // Quick water shows it: white streaks along the current, and broken rock down both banks and across the pond's mouth.
+  const isSwift = (x: number, y: number) => swift[clamp(Math.floor(y / FIELD), 0, rows - 1) * cols + clamp(Math.floor(x / FIELD), 0, cols - 1)] === 1;
+  for (const s of land.streams) for (let k = 1; k + 1 < s.pts.length; k++) {
+    const p = s.pts[k], a = Math.atan2(s.pts[k + 1].y - s.pts[k - 1].y, s.pts[k + 1].x - s.pts[k - 1].x);
+    if (!isSwift(p.x, p.y)) continue;
+    const at = (o: number) => ({ x: p.x - Math.sin(a) * o, y: p.y + Math.cos(a) * o });
+    if (k % 2 === 0) decor.push({ kind: 'rapid', ...at(rng.range(-0.6, 0.6) * s.r), r: rng.range(9, 17), a });
+    for (const side of [-1, 1]) if (rng.chance(0.5)) { const q = at(side * (s.r + rng.range(5, 13))); if (!isSwift(q.x, q.y)) decor.push({ kind: 'bank', ...q, r: rng.range(6, 12), a: rng.range(0, 6) }); }
+    const mouth = [s.pts[k - 1], s.pts[k + 1]].some((q) => !isSwift(q.x, q.y) && land.pools.some((o) => oval(o, q, noise) < 16));
+    if (mouth) for (let o = -s.r - 6; o <= s.r + 6; o += 9) decor.push({ kind: 'bank', ...at(o), r: rng.range(7, 11), a: rng.range(0, 6) });
+  }
 
   for (let i = 0; i < n; i++) {
     const x = i % cols, y = Math.floor(i / cols);
@@ -319,7 +331,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   map.start = land.road[Math.min(first.i + 4, land.road.length - 1)];
 
   grow(map, rng, noise);
-  drawGround(terrain, wet, worn, rock);
+  drawGround(terrain, wet, swift, worn, rock);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links);
   return { map, arena: new Arena(map) };
 }
@@ -387,10 +399,11 @@ function grow(map: WorldMap, rng: Rng, noise: Noise) {
     if (d < -4 && d > -170 && rng.chance(d > -34 ? 1 : 0.22)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
   }
 }
-function drawGround(t: Terrain, wet: Float32Array, worn: Float32Array, rock: Float32Array) {
+function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Float32Array, rock: Float32Array) {
   for (let i = 0; i < wet.length; i++) {
     t.pixels[i * 4] = worn[i] * 255;
-    t.pixels[i * 4 + 1] = clamp(wet[i], 0, 1) * 255;
+    // Water to wade fills the lower half of the range, and water to stay out of the upper half.
+    t.pixels[i * 4 + 1] = (swift[i] ? 1 : clamp(wet[i], 0, 1) * 0.45) * 255;
     t.pixels[i * 4 + 2] = clamp(0.5 - t.walk[i] / 70, 0, 1) * 255;
     t.pixels[i * 4 + 3] = rock[i] * 255;
   }
@@ -408,6 +421,7 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
   };
   for (const list of [map.blocks, map.stations, map.gates, map.decor, map.paint, map.lamps, map.places, [map.start]]) for (const o of list) turn(o);
   for (const g of map.gates) g.blocks.forEach((b) => turn(b));
+  if (fx) for (const d of map.decor) d.a += Math.PI;
   for (const l of links) l.pts = l.pts.map((p) => ({ x: fx ? map.w - p.x : p.x, y: fy ? map.h - p.y : p.y }));
   for (const s of sites) turn(s);
   const t = map.terrain!, flip = <A extends Float32Array | Uint8Array>(f: A, wide: number) => {

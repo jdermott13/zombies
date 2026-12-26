@@ -9,7 +9,7 @@ export function drawMap(canvas: HTMLCanvasElement, map: WorldMap, you?: { x: num
     const land = document.createElement('canvas'), q = land.getContext('2d')!, img = q.createImageData(land.width = t.cols, land.height = t.rows);
     for (let i = 0; i < t.cols * t.rows; i++) {
       const [worn, wet, brush, rock] = t.pixels.subarray(i * 4, i * 4 + 4);
-      const c = wet > 50 ? [48, 78, 98] : brush > 128 ? rock > 200 ? [84, 84, 80] : rock > 90 ? [50, 60, 48] : [36, 50, 36] : worn > 130 ? [140, 118, 86] : [104, 92, 68];
+      const c = wet > 150 ? [16, 30, 44] : wet > 14 ? [92, 128, 124] : brush > 128 ? rock > 200 ? [84, 84, 80] : rock > 90 ? [50, 60, 48] : [36, 50, 36] : worn > 130 ? [140, 118, 86] : [104, 92, 68];
       img.data.set([...c, 255], i * 4);
     }
     q.putImageData(img, 0, 0);
