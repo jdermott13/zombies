@@ -50,7 +50,7 @@ void main(){
   if(water>0.){
     vec2 f=w*.045+vec2(uTime*.18,uTime*.07); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
     vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*2.4;
-    c=mix(c,mix(vec3(.10,.12,.10),vec3(.035,.055,.06),g.g),water*.9); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,.75,water);
+    c=mix(c,mix(vec3(.10,.12,.10),vec3(.035,.055,.06),g.g),water*(.9-.7*d.a)); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,.75,water);
   }
   surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,1.);
 }`;

@@ -81,8 +81,8 @@ export class Arena {
     return (this.field('wet', x, y) > 0.15 ? WADING : 1) * (foe && this.field('walk', x, y) < 0 ? PUSHING : 1);
   }
 
-  /** Moves a round body out of anything solid to it. */
-  push(o: { x: number; y: number }, r: number, foe = false) {
+  /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low. */
+  push(o: { x: number; y: number }, r: number, foe = false, climbing = false) {
     if (this.map.terrain) {
       const name = foe ? 'hard' : 'walk';
       for (let i = 0; i < 3; i++) {
@@ -95,7 +95,7 @@ export class Arena {
       }
     }
     for (const b of this.around(o.x, o.y)) {
-      if (foe && b.gate && !b.gate.shut) continue;
+      if (foe && (b.gate ? !b.gate.shut : climbing && b.low)) continue;
       const [c, s] = this.spin.get(b)!, wx = o.x - b.x, wy = o.y - b.y, lx = wx * c + wy * s, ly = wy * c - wx * s;
       const nx = clamp(lx, -b.hw, b.hw), ny = clamp(ly, -b.hh, b.hh), min = r + b.r;
       let dx = lx - nx, dy = ly - ny;
@@ -168,6 +168,15 @@ export class Arena {
     }
     return true;
   }
+  /** Whether something too tall to climb stands between two nearby points. */
+  private walled(x: number, y: number, tx: number, ty: number) {
+    const n = Math.ceil(Math.hypot(tx - x, ty - y) / 6);
+    for (let i = 1; i <= n; i++) {
+      const px = x + (tx - x) * i / n, py = y + (ty - y) * i / n;
+      if (this.field('hard', px, py) < 0 || this.around(px, py).some((b) => !b.low && !b.gate && blockDistance(b, px, py) < 0)) return true;
+    }
+    return false;
+  }
   private blocked(x: number, y: number) {
     return this.field('hard', x, y) < 0 || this.around(x, y).some((b) => (!b.gate || b.gate.shut) && blockDistance(b, x, y) < 0);
   }
@@ -202,11 +211,28 @@ export class Arena {
   }
   reachable(x: number, y: number) { return this.dist[this.cell(x, y)] !== FAR; }
   /** Steps left to walk to the flooded target. */
-  steps(x: number, y: number) { return this.dist[this.cell(x, y)]; }
+  steps(x: number, y: number) {
+    const c = this.cell(x, y);
+    if (this.cost[c]) return this.dist[c];
+    // A body squeezed against a tree or a wall can be standing in a cell that counts as solid, so ask the ones around it.
+    let best = FAR;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) best = Math.min(best, this.dist[this.cell(x + ox * CELL, y + oy * CELL)]);
+    return best;
+  }
   /** Direction to walk from here to reach the flooded target. */
   heading(x: number, y: number) {
     const cx = clamp(Math.floor(x / CELL), 0, this.cols - 1), cy = clamp(Math.floor(y / CELL), 0, this.rows - 1);
     let best = FAR, a = 0;
+    // Wedged somewhere tight: make for the best open cell nearby that isn't on the far side of a wall.
+    if (!this.cost[cy * this.cols + cx]) {
+      for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
+        const tx = (cx + ox + 0.5) * CELL, ty = (cy + oy + 0.5) * CELL, d = this.dist[this.cell(tx, ty)];
+        if (d >= best || this.walled(x, y, tx, ty)) continue;
+        best = d;
+        a = Math.atan2(ty - y, tx - x);
+      }
+      if (best < FAR) return a;
+    }
     for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
       const nx = cx + ox, ny = cy + oy;
       if ((!ox && !oy) || nx < 0 || ny < 0 || nx >= this.cols || ny >= this.rows) continue;

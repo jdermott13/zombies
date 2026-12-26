@@ -66,7 +66,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
   listener: {
     name: 'Listener', hp: 6, radius: 13, speed: 185, reach: 32, trigger: 70, lunge: 56, windup: 0.52, damage: 2, limit: 3,
     weight: (r) => r < 6 ? 0 : 3,
-    // Blind. It creeps until it hears something, then charges the place the sound came from.
+    // Blind. It walks until it is close, then creeps until it hears something and charges the place the sound came from.
     move(f, g, dt) {
       const n = g.noise;
       if (n.age < 0.1 && Math.hypot(n.x - f.x, n.y - f.y) < n.loud) {
@@ -82,7 +82,9 @@ export const INFECTED: Record<Kind, InfectedDef> = {
         if (d < 18 || f.clock <= 0) { f.mode = 0; f.clock = 0; }
         return { a: g.arena.path(f.x, f.y, f.tx, f.ty) ? Math.atan2(f.ty - f.y, f.tx - f.x) : g.arena.heading(f.x, f.y), speed: this.speed };
       }
-      return { a: chase(f, g) + Math.sin(f.step * 0.4 + f.trait * 9) * 1.1, speed: 26 };
+      if (!g.seen(f)) return { a: chase(f, g), speed: 95 };
+      // Alone, it searches with more purpose.
+      return { a: chase(f, g) + Math.sin(f.step * 0.4 + f.trait * 9) * (g.ending ? 0.6 : 1.1), speed: g.ending ? 58 : 26 };
     },
   },
 };

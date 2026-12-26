@@ -33,6 +33,8 @@ export interface Foe {
   /** Lasting effects, in seconds or stacks. Either weapon can add them and the other can use them. */
   burn: number; heat: number; scorch: number; bleed: number; barbs: number; rot: number; hooked: number; ache: number;
   mode: number; clock: number; tx: number; ty: number;
+  /** Where it last made headway, and how long ago. */
+  sx: number; sy: number; stuck: number;
 }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
 export interface Hit {
@@ -54,6 +56,7 @@ const LUNGE = 0.18, RECOVER = 0.45;
 const BACKPEDAL = 0.68, SWINGING = 0.5;
 const SCRIP = { kill: 60, clear: 100 };
 const REST = 10;
+const HURRY = 210;
 /** How often something drops a bandage. */
 const BANDAGE = 0.03;
 
@@ -340,7 +343,9 @@ export class Game {
       }
       return;
     }
-    const speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.6, this.round * 0.03));
+    let speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.6, this.round * 0.03));
+    // The last of a round hurry until they come into view, so nobody has to go looking for them.
+    if (want.speed && this.ending && !this.seen(f)) speed = Math.max(speed, HURRY);
     const k = Math.min(1, dt * 7);
     f.vx += (Math.cos(want.a) * speed - f.vx) * k;
     f.vy += (Math.sin(want.a) * speed - f.vy) * k;
@@ -350,7 +355,9 @@ export class Game {
     if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
     else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
-    this.arena.push(f, def.radius, true);
+    // Going nowhere for a while means it is wedged behind something, so it clambers over.
+    if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || Math.hypot(f.x - p.x, f.y - p.y) < 90) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
+    this.arena.push(f, def.radius, true, f.stuck > 2.5);
   }
   private separate() {
     for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {
@@ -411,29 +418,35 @@ export class Game {
     if (at) {
       this.foes.push({
         kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, ...CLEAN,
+        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
       });
       this.toSpawn--;
     }
   }
-  /** A spot out of view that an infected can walk from, reasonably close. */
-  private hidden(radius: number) {
-    const { rng, arena, player: p, view } = this;
-    // Allowing for the camera stopping at the edge of the world.
-    const cx = clamp(p.x, view.hw, arena.w - view.hw), cy = clamp(p.y, view.hh, arena.h - view.hh);
-    const seen = (q: { x: number; y: number }) => Math.abs(q.x - cx) < view.hw + 60 && Math.abs(q.y - cy) < view.hh + 60;
+  /** Whether a spot is on screen or just off its edge, allowing for the camera stopping at the edge of the world. */
+  seen(q: { x: number; y: number }) {
+    const { arena, player: p, view } = this;
+    return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, view.hh, arena.h - view.hh)) < view.hh + 60;
+  }
+  /** A spot out of view, no more than so many steps' walk away. */
+  private hidden(radius: number, steps = 110) {
+    const { rng, arena, player: p } = this;
     for (let i = 0; i < 60; i++) {
       const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(arena.h - 24, p.y + 780)) };
-      if (seen(at) || Math.hypot(at.x - p.x, at.y - p.y) > 780 || arena.steps(at.x, at.y) > 110) continue;
+      if (this.seen(at) || Math.hypot(at.x - p.x, at.y - p.y) > 780 || arena.steps(at.x, at.y) > steps) continue;
       arena.push(at, radius, true);
-      if (!seen(at)) return at;
+      if (!this.seen(at)) return at;
     }
     return undefined;
   }
-  /** Anything left far behind finds another way round, so running across the map never empties a round. */
+  /** Once these are all that is left of a round, they stop dawdling. */
+  get ending() { return this.toSpawn === 0 && this.foes.length <= 4; }
+  /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
-    if (this.arena.steps(f.x, f.y) < 130 && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
-    const at = this.hidden(INFECTED[f.kind].radius);
-    if (at) Object.assign(f, at, { vx: 0, vy: 0 });
+    if (this.seen(f)) return;
+    const far = this.arena.steps(f.x, f.y);
+    if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
+    const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);
+    if (at) Object.assign(f, at, { vx: 0, vy: 0, stuck: 0 });
   }
 }

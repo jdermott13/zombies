@@ -79,6 +79,28 @@ describe('playing on the camp', () => {
       expect(near, `at ${Math.round(spot.x)},${Math.round(spot.y)}`).toBeGreaterThanOrEqual(4);
     }
   }, 90000);
+  it.each([3, 5, 8])('nothing vanishes in view, and the last of a round come to the player: seed %i', (seed) => {
+    const g = run(seed, 6), p = g.player, rng = new Rng(seed), waits: number[] = [];
+    let a = 0, wait = 0;
+    for (const q of [...g.arena.gates]) if (rng.chance(0.5)) g.arena.open(q);
+    for (let i = 0; i < 60 * 260; i++) {
+      if (i % 90 === 0) a = rng.range(0, 6.28);
+      const was = g.foes.map((f) => ({ f, x: f.x, y: f.y }));
+      p.hp = 5;
+      g.update(STEP, { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: rng.chance(0.5) ? 1 : 0.3 });
+      for (const w of was) {
+        const moved = !g.foes.includes(w.f) || Math.hypot(w.f.x - w.x, w.f.y - w.y) > 40;
+        expect(moved && Math.abs(w.x - p.x) < 437 && Math.abs(w.y - p.y) < 201, `${w.f.kind} vanished`).toBe(false);
+      }
+      for (const f of [...g.foes]) if (Math.hypot(f.x - p.x, f.y - p.y) < 90) g.damage(f, { n: 99, a: 0, zone: 'head', side: 1, blade: false });
+      g.corpses.length = 0;
+      g.events.length = 0;
+      if (g.toSpawn === 0 && g.foes.length && g.foes.length <= 3) wait += STEP;
+      else if (wait) { waits.push(wait); wait = 0; }
+    }
+    expect(waits.length).toBeGreaterThan(3);
+    expect(Math.max(...waits)).toBeLessThan(30);
+  }, 60000);
   it('rounds keep moving when the player only runs', () => {
     const g = run(7), p = g.player, rng = new Rng(4);
     let a = 0;
