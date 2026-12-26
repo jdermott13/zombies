@@ -8,6 +8,18 @@ export const names = (ids: readonly UpgradeId[]) => [...new Set(ids)].map((id) =
   const n = ids.filter((o) => o === id).length;
   return UPGRADES[id].name + (n > 1 ? ` x${n}` : '');
 }).join(', ');
+/** One line for each upgrade owned, saying what the stack does now. */
+export const effects = (ids: readonly UpgradeId[]) => [...new Set(ids)].map((id) => {
+  const n = ids.filter((o) => o === id).length;
+  return `${UPGRADES[id].name}${n > 1 ? ` x${n}` : ''}: ${UPGRADES[id].level(n)}`;
+});
+/** How a second form changes the first instead of replacing it. */
+const JOINS: Partial<Record<UpgradeId, [UpgradeId, string]>> = {
+  arcLamp: ['sporeLung', 'Your clouds stay: one grows wherever the beam lands'],
+  sporeLung: ['arcLamp', 'Your beam stays: each cloud burns whoever is nearest'],
+  chainsaw: ['headlong', 'Headlong stays: the saw hauls you forward and bites harder'],
+  headlong: ['chainsaw', 'The saw stays: it grinds everything you charge past'],
+};
 const tint = (id: UpgradeId) => `rgb(${UPGRADES[id].tint.map((v) => Math.round(60 + v * 195)).join()})`;
 
 function button(text: string, cls: string, onTap?: () => void) {
@@ -15,10 +27,10 @@ function button(text: string, cls: string, onTap?: () => void) {
   if (onTap) b.addEventListener('click', onTap);
   return b;
 }
-function card(id: UpgradeId, foot: string, onTap?: () => void) {
+function card(id: UpgradeId, feet: string[], onTap?: () => void) {
   const e = button('', 'card', onTap);
   e.style.setProperty('--tint', tint(id));
-  for (const [tag, text] of [['b', UPGRADES[id].name], ['span', UPGRADES[id].text], ['em', foot]]) e.append(Object.assign(document.createElement(tag), { textContent: text }));
+  for (const [tag, text] of [['b', UPGRADES[id].name], ['span', UPGRADES[id].text], ...feet.map((f) => ['em', f])]) e.append(Object.assign(document.createElement(tag), { textContent: text }));
   return e;
 }
 
@@ -38,7 +50,9 @@ export class ShopUi {
     const g = this.game(), { shop } = g, price = shop.price(id), poor = g.scrip < price;
     this.show(STATIONS[id].name, `${poor ? 'You need' : 'Break one off for'} ${price} scrip. You have ${g.scrip}.`, shop.offers(id).map((u) => {
       const own = g.arsenal.owned.filter((o) => o === u).length;
-      const c = card(u, own ? `You have ${own}. Another makes it stronger.` : UPGRADES[u].layer === 'form' ? 'Changes the whole weapon' : 'New', () => {
+      const { level } = UPGRADES[u], join = JOINS[u];
+      const feet = own ? [`Now: ${level(own)}`, `With ${own + 1}: ${level(own + 1)}`] : join && g.arsenal.owned.includes(join[0]) ? [join[1]] : [level(1)];
+      const c = card(u, feet, () => {
         if (!shop.buy(id, u)) return this.sound.deny();
         this.sound.graft();
         this.leave();

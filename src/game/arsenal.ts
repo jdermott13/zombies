@@ -119,7 +119,7 @@ export class Arsenal {
   }
   private spit() {
     const { g, gun } = this, p = g.player;
-    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power });
+    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power * gun.bite });
   }
   private breathe(x: number, y: number, a: number, speed: number, power: number) {
     const { gun } = this;
@@ -193,7 +193,7 @@ export class Arsenal {
   private shot(f: Foe, n: number, a: number, zone: Limb | 'body', side: number, hot: boolean, push = 190, soak = 1) {
     const { gun } = this;
     if (gun.pitch) this.splash(f.x, f.y);
-    if (gun.barbs) f.barbs = Math.min(12, f.barbs + gun.barbs * (hot || soak < 1 ? 0.34 : 1));
+    if (gun.barbs) f.barbs = Math.min(6 + 6 * gun.barbs, f.barbs + gun.barbs * (hot || soak < 1 ? 0.34 : 1));
     if (hot) { f.burn = Math.max(f.burn, 0.5); f.heat = Math.max(f.heat, 0.4); }
     this.g.damage(f, { n, a, zone, side, blade: false, push });
   }
@@ -234,7 +234,7 @@ export class Arsenal {
   }
   private soak(f: Foe) {
     if (this.gun.pitch) this.splash(f.x, f.y);
-    if (this.gun.barbs) f.barbs = Math.min(12, f.barbs + 0.12 * this.gun.barbs);
+    if (this.gun.barbs) f.barbs = Math.min(6 + 6 * this.gun.barbs, f.barbs + 0.12 * this.gun.barbs);
   }
 
   // --- hatchet ---
@@ -250,7 +250,7 @@ export class Arsenal {
   }
   private follow(a: number, round: boolean, power: number) {
     const { blade } = this;
-    for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: 0.15 * i, a, round, power: power * 0.6 });
+    for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: 0.15 * i, a, round, power: power * blade.echoPower });
   }
   private drag(t: number) { if (this.harvest <= 0) this.g.player.drag = t; }
 
@@ -275,7 +275,7 @@ export class Arsenal {
     if (blade.rush) { p.tow = 0.16; p.towSpeed = 60 + 40 * blade.rush; }
     this.drag(0.2);
     const whole = ++this.grind % 4 === 0, round = whole && this.count();
-    const hit = this.cut(p.a, round, round ? 1 : 0.5, round ? undefined : 0.75);
+    const hit = this.cut(p.a, round, round ? 1 : 0.5 * (1 + 0.15 * blade.rush), round ? undefined : 0.75);
     if (whole) {
       this.follow(p.a, round, 1);
     }
@@ -331,7 +331,7 @@ export class Arsenal {
       }
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
-      this.slash(f, power, round ? Math.atan2(f.y - p.y, f.x - p.x) : a);
+      this.slash(f, power * (round ? blade.turnPower : 1), round ? Math.atan2(f.y - p.y, f.x - p.x) : a);
     }
     if (g.chopBodies((x, y) => inside(x, y, 0), a)) hit = true;
     return hit;
@@ -339,6 +339,7 @@ export class Arsenal {
   private pull(f: Foe, k: number) {
     const p = this.g.player, d = Math.hypot(p.x - f.x, p.y - f.y);
     this.tally.pulls++;
+    f.hooked = 1;
     if (d < 34 || f.lunge > 0) return;
     if (f.windup <= 0) f.stagger = Math.max(f.stagger, 0.2);
     const v = Math.min(d * 5, 120 + 70 * this.blade.hook) * k;
@@ -348,12 +349,12 @@ export class Arsenal {
   /** Anything from the hatchet touching a body goes through here, so on-hit upgrades apply to every form. */
   private slash(f: Foe, power: number, a: number, spray = false) {
     const { g, blade } = this, roll = g.rng.next(), s = blade.sever * Math.min(1, power + 0.1);
-    const zone: Limb | 'body' = roll > s ? 'body' : f.kind === 'hound' ? 'leg' : roll < s * 0.22 ? 'head' : roll < s * 0.65 ? 'arm' : 'leg';
-    if (blade.bleed) f.bleed = Math.min(10, f.bleed + blade.bleed * Math.max(0.3, power));
+    const zone: Limb | 'body' = roll > s ? 'body' : f.kind === 'hound' ? 'leg' : roll < s * (blade.maim ? 0.28 : 0.22) ? 'head' : roll < s * 0.65 ? 'arm' : 'leg';
+    if (blade.bleed) f.bleed = Math.min(10 * blade.bleed, f.bleed + blade.bleed * Math.max(0.3, power));
     if (blade.spark) this.scorch(f, 2);
     if (!spray) this.tally.touches++;
     const { x, y } = f;
-    g.damage(f, { n: zone === 'head' && power >= 0.5 ? 99 : (HATCHET.damage + blade.add) * blade.power * power, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power) });
+    g.damage(f, { n: zone === 'head' && power >= 0.5 ? 99 : (HATCHET.damage + blade.add) * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power) });
     if (blade.hook && !spray) this.pull(f, 0.8);
     if (blade.spray && !spray) this.spurt(f, x, y, a, power);
   }
@@ -394,6 +395,7 @@ export class Arsenal {
     const { g, blade } = this;
     for (const f of [...g.foes]) {
       f.rot = Math.max(0, f.rot - dt);
+      f.hooked = Math.max(0, f.hooked - dt);
       f.bleed = Math.max(0, f.bleed - dt * 0.7);
       f.burn = Math.max(0, f.burn - dt);
       f.scorch = Math.max(0, f.scorch - dt);
@@ -401,7 +403,7 @@ export class Arsenal {
       if (f.burn + f.scorch + f.bleed + f.barbs <= 0 || (f.ache -= dt) > 0) continue;
       f.ache = 0.25;
       if (f.scorch > 0.7) for (const o of g.foes) if (o !== f && o.scorch <= 0 && Math.hypot(o.x - f.x, o.y - f.y) < 34) this.scorch(o, f.scorch - 0.5);
-      const gun = f.heat * 0.25 + f.barbs * 0.04, cut = f.bleed * 0.17 + (f.scorch > 0 ? 0.2 + 0.12 * blade.spark : 0);
+      const gun = f.heat * 0.25 + f.barbs * 0.04, cut = f.bleed * 0.17 + (f.scorch > 0 ? 0.2 + 0.15 * blade.spark : 0);
       const hurt = (n: number, byBlade: boolean) => { if (n > 0) g.damage(f, { n, a: g.rng.range(0, TAU), zone: 'body', side: 0, blade: byBlade, dot: true }); };
       hurt(gun, false);
       hurt(cut, true);
@@ -433,8 +435,8 @@ export class Arsenal {
     const { g, gun } = this;
     for (const b of this.bursts.splice(0)) {
       this.depth = b.depth;
-      const n = Math.min(12, gun.shards), turnBy = g.rng.range(0, TAU);
-      for (let i = 0; i < n; i++) this.trace(b.x, b.y, turnBy + i * TAU / n, { kind: 'shard', range: 130, damage: (0.9 + gun.add * 0.3) * gun.power * Math.max(1, gun.shards / 12), push: 90 });
+      const n = gun.shards, turnBy = g.rng.range(0, TAU);
+      for (let i = 0; i < n; i++) this.trace(b.x, b.y, turnBy + i * TAU / n, { kind: 'shard', range: 130, damage: (0.9 + gun.add * 0.3) * gun.power * gun.shardPower, push: 90 });
       g.emit({ t: 'fx', name: 'shatter', x: b.x, y: b.y });
     }
     this.depth = 0;

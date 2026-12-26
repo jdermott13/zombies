@@ -6,7 +6,7 @@ import { RIFLE } from './game/arsenal';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { STATIONS } from './game/shop';
 import { View } from './game/view';
-import { Lab, ShopUi, names } from './shopui';
+import { Lab, ShopUi, effects } from './shopui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -142,7 +142,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
-  $('menu-owned').textContent = paused && game.arsenal.owned.length ? `Upgrades: ${names(game.arsenal.owned)}` : '';
+  $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   $('menu').hidden = false;
   $('controls').hidden = true;
 }

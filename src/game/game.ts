@@ -28,10 +28,10 @@ export interface Foe {
   kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
   arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; lunge: number; swipe: number; cool: number; risen: boolean;
   /** Lasting effects, in seconds or stacks. Either weapon can add them and the other can use them. */
-  burn: number; heat: number; scorch: number; bleed: number; barbs: number; rot: number; ache: number;
+  burn: number; heat: number; scorch: number; bleed: number; barbs: number; rot: number; hooked: number; ache: number;
   mode: number; clock: number; tx: number; ty: number;
 }
-const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, ache: 0 };
+const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
 export interface Hit {
   n: number; a: number; zone: Limb | 'body'; side: number; blade: boolean; push?: number;
   /** Damage over time: it never staggers, shoves or stops an attack. */
