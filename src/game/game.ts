@@ -3,8 +3,8 @@ import { Arena } from './arena';
 import { INFECTED, canStrike, type Kind } from './infected';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
-export interface Commands { mx: number; my: number; move: number; ax: number; ay: number; aim: number; swap: boolean; dodge: boolean }
-export const idle = (): Commands => ({ mx: 0, my: 0, move: 0, ax: 0, ay: 0, aim: 0, swap: false, dodge: false });
+export interface Commands { mx: number; my: number; move: number; ax: number; ay: number; aim: number; fire: boolean; swap: boolean; dodge: boolean }
+export const idle = (): Commands => ({ mx: 0, my: 0, move: 0, ax: 0, ay: 0, aim: 0, fire: false, swap: false, dodge: false });
 
 export type Limb = 'head' | 'arm' | 'leg';
 /** Things that happened, for sound and visuals to react to. The rules never touch either directly. */
@@ -17,12 +17,13 @@ export type Event =
   | { t: 'kill'; x: number; y: number; a: number; blade: boolean; head: boolean }
   | { t: 'ammo'; n: number }
   | { t: 'hurt'; a: number }
+  | { t: 'strike'; x: number; y: number; a: number; hit: boolean }
   | { t: 'round'; n: number }
   | { t: 'voice' | 'windup' | 'rise'; x: number; y: number; kind: Kind };
 
 export interface Foe {
   kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
-  arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; cool: number; risen: boolean;
+  arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; swipe: number; cool: number; risen: boolean;
   mode: number; clock: number; tx: number; ty: number;
 }
 export interface Corpse { foe: Foe; x: number; y: number; a: number; head: boolean; whole: boolean; rise: number }
@@ -124,7 +125,7 @@ export class Game {
 
     if (c.aim) p.a = turn(p.a, this.assist(Math.atan2(c.ay, c.ax)), dt * 16);
     else if (c.move) p.a = turn(p.a, Math.atan2(c.my, c.mx), dt * 7);
-    if (c.aim > 0.85 && this.cool <= 0 && p.dodge <= 0) this.weapon === 'rifle' ? this.shoot() : this.chop();
+    if (c.fire && this.cool <= 0 && p.dodge <= 0) this.weapon === 'rifle' ? this.shoot() : this.chop();
   }
   private makeNoise(loud: number) {
     const n = this.noise;
@@ -229,7 +230,7 @@ export class Game {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
     this.corpses.splice(this.corpses.indexOf(k), 1);
     const def = INFECTED[k.foe.kind];
-    this.foes.push({ ...k.foe, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], risen: true, stagger: 0.7, windup: 0, cool: 0.5, flash: 0 });
+    this.foes.push({ ...k.foe, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], risen: true, stagger: 0.7, windup: 0, swipe: 0, cool: 0.5, flash: 0 });
     this.emit({ t: 'rise', x: k.x, y: k.y, kind: k.foe.kind });
   }
 
@@ -238,16 +239,28 @@ export class Game {
     const def = INFECTED[f.kind], p = this.player;
     f.flash = Math.max(0, f.flash - dt);
     f.cool = Math.max(0, f.cool - dt);
+    f.swipe = Math.max(0, f.swipe - dt);
     let want = { a: f.a, speed: 0 };
     if (f.stagger > 0) f.stagger -= dt;
     else if (f.windup > 0) {
       if ((f.windup -= dt) <= 0) {
         f.cool = 0.8;
-        if (canStrike(f, this)) this.hurt(def.damage, Math.atan2(p.y - f.y, p.x - f.x));
-      }
+        f.swipe = 0.16;
+        const a = Math.atan2(p.y - f.y, p.x - f.x), hit = canStrike(f, this, true) && p.safe <= 0;
+        this.emit({ t: 'strike', x: f.x, y: f.y, a: f.a, hit });
+        if (hit) this.hurt(def.damage, a);
+      } else if (Math.hypot(p.x - f.x, p.y - f.y) > def.radius + 13) want = { a: Math.atan2(p.y - f.y, p.x - f.x), speed: 20 };
     } else {
       want = def.move(f, this, dt);
-      if (f.cool <= 0 && canStrike(f, this)) { f.windup = def.windup; this.emit({ t: 'windup', x: f.x, y: f.y, kind: f.kind }); }
+      // Nothing starts a blow that would land while the player is still protected: every blow that connects counts.
+      if (f.cool <= 0 && p.safe < def.windup && canStrike(f, this)) {
+        f.windup = def.windup;
+        // Plants its feet, so the warning is a real chance to step away.
+        f.vx *= 0.25;
+        f.vy *= 0.25;
+        want = { a: want.a, speed: 0 };
+        this.emit({ t: 'windup', x: f.x, y: f.y, kind: f.kind });
+      }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
     const speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.35, this.round * 0.012));
@@ -278,6 +291,16 @@ export class Game {
     p.vx += Math.cos(a) * 260;
     p.vy += Math.sin(a) * 260;
     this.emit({ t: 'hurt', a });
+    // A hit throws everything close back a step, which leaves one clear moment to get away.
+    for (const f of this.foes) {
+      const d = Math.hypot(f.x - p.x, f.y - p.y);
+      if (d > 75) continue;
+      const out = Math.atan2(f.y - p.y, f.x - p.x);
+      f.windup = 0;
+      f.stagger = Math.max(f.stagger, 0.35);
+      f.vx += Math.cos(out) * 170;
+      f.vy += Math.sin(out) * 170;
+    }
     if (p.hp === 0) { this.over = true; this.emit({ t: 'death' }); }
   }
 
@@ -316,7 +339,7 @@ export class Game {
       arena.push(at, def.radius);
       this.foes.push({
         kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0,
+        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0,
       });
       this.toSpawn--;
       return;

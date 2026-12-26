@@ -69,7 +69,7 @@ let last = 0, owed = 0;
 function step() {
   if (view.freeze > 0) { view.freeze -= STEP; return; }
   const l = input.left.value, r = input.right.value;
-  const c: Commands = { mx: l.x, my: l.y, move: l.mag, ax: r.x, ay: r.y, aim: r.mag, swap: wantSwap, dodge: wantDodge };
+  const c: Commands = { mx: l.x, my: l.y, move: l.mag, ax: r.x, ay: r.y, aim: r.mag, fire: r.fire, swap: wantSwap, dodge: wantDodge };
   wantSwap = wantDodge = false;
   game.view = { hw: gfx.width / 2, hh: gfx.height / 2 };
   if (!game.over) game.update(STEP, c);
@@ -80,6 +80,11 @@ function step() {
     if (e.t === 'round') banner(`Round ${e.n}`);
     else if (e.t === 'clear') banner('Quiet');
     else if (e.t === 'empty') banner('Empty');
+    else if (e.t === 'hurt') {
+      // Shift the clear middle away from the attacker, so the reddest side is where the hit came from.
+      $('pain').style.setProperty('--px', `${50 + Math.cos(e.a) * 28}%`);
+      $('pain').style.setProperty('--py', `${50 + Math.sin(e.a) * 28}%`);
+    }
     else if (e.t === 'death') setTimeout(ended, 1200);
   }
 }
@@ -139,6 +144,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Combat test', `Blade kills reload your rifle. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Combat test', `The white line on the aiming circle is the trigger: inside it only aims, past it attacks. Infected flush red before they strike: hit them, step back or dodge. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 requestAnimationFrame((t) => { last = t; frame(t); });

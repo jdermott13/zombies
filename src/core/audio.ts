@@ -125,6 +125,7 @@ export class Sound {
   /** Rounds clicking into the rifle after a blade kill. */
   load(n: number) { for (let i = 0; i < n; i++) this.burst('bandpass', 1700 + i * 160, 0.05, 0.4, 0, 1500 + i * 160, 0.1 + i * 0.075); }
   lunge(pan: number) { this.burst('bandpass', 900, 0.16, 0.3, pan, 420); }
+  miss(pan: number) { this.burst('bandpass', 700, 0.14, 0.4, pan, 1500); }
   whistle() {
     this.tone('triangle', 520, 505, 1.7, 0.16, -0.2, 2400);
     this.tone('triangle', 655, 632, 1.7, 0.12, 0.2, 2400);

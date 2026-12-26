@@ -3,7 +3,7 @@ import type { Light, Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
 import { TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
-import type { Kind } from './infected';
+import { INFECTED, type Kind } from './infected';
 
 type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb }
@@ -73,6 +73,7 @@ export class View {
       case 'hurt': this.pain = 1; this.freeze = 0.07; camera.kick(e.a, 7); sound.hurt(); break;
       case 'round': sound.whistle(); break;
       case 'voice': case 'rise': sound.voice(e.kind, pan(e.x), dist(e)); break;
+      case 'strike': if (!e.hit) sound.miss(pan(e.x)); break;
       case 'windup': sound.lunge(pan(e.x)); break;
       case 'death': sound.voice('listener', 0, 0); break;
     }
@@ -144,6 +145,8 @@ export class View {
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     if (this.muzzle > 0) lights.push({ ...at(44), radius: 280, r: 3, g: 2.1, b: 1.1 });
     if (this.root > 0) lights.push({ ...at(10), radius: 70, r: 1.6 * this.root * 2, g: 0.1, b: 0.1 });
+    // The warning glow has to read outside the flashlight too, since attacks also come from behind.
+    for (const f of g.foes) if (f.windup > 0 && lights.length < 8) lights.push({ x: f.x - cam.x, y: f.y - cam.y, radius: 58, r: 0.6 + 1.6 * this.rage(f), g: 0.12, b: 0.08 });
     if (this.tracer.life > 0) {
       const t = this.tracer, from = Math.min(42, t.len), m = (from + t.len) / 2;
       gfx.shape(1, t.x - cam.x + Math.cos(t.a) * m, t.y - cam.y + Math.sin(t.a) * m, Math.max(1, (t.len - from) / 2), 0.8, t.a, 0, 3, 2.4, 1.4);
@@ -165,11 +168,13 @@ export class View {
     put(0, 13, 0, 6.5, 6, 9, look.skin);
     put(0, 12, -2, 4, 4, 10, look.growth);
   }
+  /** 0 to 1 as a strike gets closer to landing. */
+  private rage(f: Foe) { return f.windup > 0 ? 1 - 0.6 * f.windup / INFECTED[f.kind].windup : 0; }
   private foe(cam: { x: number; y: number }, f: Foe) {
-    const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind];
-    const c = (q: Rgb): Rgb => [q[0] * lit, q[1] * lit, q[2] * lit];
+    const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], rage = this.rage(f);
+    const c = (q: Rgb): Rgb => [q[0] * lit + rage * 0.7, q[1] * lit * (1 - rage * 0.6), q[2] * lit * (1 - rage * 0.6)];
     const put = this.parts(cam, f.x, f.y, f.a), s = Math.sin(f.step * 1.6);
-    const strike = f.windup > 0 ? 1 : 0;
+    const strike = f.windup > 0 ? 1 : f.swipe > 0 ? -1 : 0;
     if (f.kind === 'hound') {
       for (const [fx, fy, k] of [[9, -5, 1], [9, 5, -1], [-9, -5, -1], [-9, 5, 1]] as const) if (!f.crawling || fx > 0) put(0, fx + s * 5 * k, fy, 5, 2, 6, c(look.skin));
       put(0, -1, 0, 14, 6.5, 16, c(look.coat));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Camera } from '../src/core/camera';
-import { Game, MAX_ALIVE, RIFLE, idle, type Commands, type Event } from '../src/game/game';
-import { INFECTED } from '../src/game/infected';
+import { Game, MAX_ALIVE, RIFLE, idle, type Commands, type Event, type Foe } from '../src/game/game';
+import { INFECTED, type Kind } from '../src/game/infected';
 
 const STEP = 1 / 60;
 
@@ -14,19 +14,20 @@ function bot(g: Game): Commands {
   const want = g.ammo === 0 || d < 55 ? 'hatchet' : 'rifle';
   c.swap = g.weapon !== want;
   c.ax = dx / d; c.ay = dy / d;
-  c.aim = d < (g.weapon === 'rifle' ? 400 : 70) ? 1 : 0.5;
+  c.aim = 1;
+  c.fire = d < (g.weapon === 'rifle' ? 400 : 70);
   const back = near.windup > 0 || (g.weapon === 'rifle' && d < 140) ? -1 : 1;
   c.mx = dx / d * back; c.my = dy / d * back;
   c.move = d > 45 || back < 0 ? 1 : 0;
   c.dodge = near.windup > 0 && near.windup < 0.12;
   return c;
 }
-function play(seed: number, seconds: number, immortal: boolean, start = 1) {
+function play(seed: number, seconds: number, immortal: boolean, start = 1, player = bot) {
   const g = new Game(seed, start), log: Event[] = [];
   for (let i = 0; i < seconds * 60 && !g.over; i++) {
     if (immortal) g.player.hp = 5;
     const before = new Set(g.foes);
-    g.update(STEP, bot(g));
+    g.update(STEP, player(g));
     for (const f of g.foes) {
       if (!before.has(f) && !f.risen) {
         const cx = Math.max(437, Math.min(1163, g.player.x)), cy = Math.max(201, Math.min(799, g.player.y));
@@ -69,7 +70,7 @@ describe('combat', () => {
     g.player.a = 0;
     return { g, f };
   };
-  const attack = { ...idle(), ax: 1, aim: 1 };
+  const attack = { ...idle(), ax: 1, aim: 1, fire: true };
   it('blade kills load the rifle and rifle kills do not', () => {
     const blade = duel('hatchet').g;
     blade.ammo = 1;
@@ -112,6 +113,47 @@ describe('combat', () => {
       for (let i = 0; i < 5; i++) g.update(STEP, idle());
       expect(g.player.hp).toBe(dodge ? 5 : 4);
     }
+  });
+});
+
+describe('infected attacks', () => {
+  /** One infected of each kind walks up to the player and attacks. */
+  const face = (kind: Kind, act: (g: Game, f: Foe) => Commands) => {
+    let hurt = 0, strikes = 0, windups = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+      const g = new Game(seed);
+      while (!g.foes.length) g.update(STEP, idle());
+      const f = g.foes[0], a = seed;
+      g.toSpawn = 0;
+      g.foes = [f];
+      Object.assign(f, { kind, hp: 99, a: a + Math.PI, x: g.player.x + Math.cos(a) * 34, y: g.player.y + Math.sin(a) * 34, mode: 1, clock: 1, tx: g.player.x, ty: g.player.y });
+      g.events = [];
+      for (let i = 0; i < 180 && !strikes_(g); i++) g.update(STEP, act(g, f));
+      windups += g.events.filter((e) => e.t === 'windup').length ? 1 : 0;
+      strikes += strikes_(g);
+      hurt += g.events.filter((e) => e.t === 'hurt').length;
+    }
+    return { hurt, strikes, windups };
+  };
+  const strikes_ = (g: Game) => g.events.filter((e) => e.t === 'strike').length;
+  const kinds = Object.keys(INFECTED) as Kind[];
+
+  it.each(kinds)('%s: every blow lands on a player who stands still', (kind) => {
+    expect(face(kind, idle)).toEqual({ hurt: 25, strikes: 25, windups: 25 });
+  });
+  it.each(kinds)('%s: stepping back within 0.2 s of the warning always avoids it', (kind) => {
+    const r = face(kind, (g, f) => {
+      const a = Math.atan2(g.player.y - f.y, g.player.x - f.x);
+      return f.windup > 0 && f.windup < INFECTED[kind].windup - 0.2 ? { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1 } : idle();
+    });
+    expect(r.strikes).toBeGreaterThan(0);
+    expect(r.hurt).toBe(0);
+  });
+  it('a blow that connects is never swallowed by the moment of safety after a hit', () => {
+    const { log } = play(3, 60, true, 8, idle);
+    const hits = log.filter((e) => e.t === 'strike' && e.hit).length;
+    expect(hits).toBeGreaterThan(0);
+    expect(log.filter((e) => e.t === 'hurt').length).toBe(hits);
   });
 });
 

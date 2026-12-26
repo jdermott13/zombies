@@ -8,12 +8,18 @@ html, body { margin: 0; position: fixed; inset: 0; overflow: hidden; background:
 .stick { position: absolute; width: 116px; height: 116px; margin: -58px 0 0 -58px; border: 2px solid #d8d6c844;
   border-radius: 50%; opacity: .55; }
 .stick.on { opacity: 1; }
+/* Aiming circle: the dark middle only aims, the red outer band fires. */
+#stick-r { width: 184px; height: 184px; margin: -92px 0 0 -92px; opacity: .6; border-color: #c8483c88;
+  background: radial-gradient(circle, #0a0d0c40 0 60px, #e9e4d0cc 60px 62px, #b3302452 62px); }
+#stick-r.on { opacity: .85; }
+#stick-r.fire { opacity: 1; border-color: #ff6a58; background: radial-gradient(circle, transparent 0 60px, #ff8a78 60px 62px, #d8382a8c 62px); }
+#stick-r.fire i { background: #ff7a66cc; }
 .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: #d8d6c855; }
 button { font: inherit; color: inherit; background: #1b2320; border: 1px solid #4a5750; border-radius: 8px; padding: 9px 14px; }
 button:active, button.on { background: #37463f; }
 .act { position: absolute; pointer-events: auto; width: 68px; height: 68px; padding: 0; border-radius: 50%; font-size: 14px; opacity: .8; }
 #btn-swap { right: calc(236px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); }
-#btn-dodge { right: calc(26px + env(safe-area-inset-right)); bottom: calc(168px + env(safe-area-inset-bottom)); }
+#btn-dodge { right: calc(26px + env(safe-area-inset-right)); bottom: calc(180px + env(safe-area-inset-bottom)); }
 #btn-pause { position: absolute; pointer-events: auto; top: 12px; right: calc(16px + env(safe-area-inset-right)); width: 44px; height: 44px; padding: 0; opacity: .7; }
 #hud { position: absolute; top: 14px; left: calc(16px + env(safe-area-inset-left)); }
 #hp, #ammo { display: flex; gap: 5px; margin-bottom: 8px; }
@@ -26,7 +32,7 @@ button:active, button.on { background: #37463f; }
 #score span { color: #d9b25c; }
 #banner { position: absolute; top: 24%; width: 100%; text-align: center; font-size: 26px; font-weight: 700; color: #c33a2e; text-shadow: 0 2px 8px #000; opacity: 0; transition: opacity .5s; }
 #banner.on { opacity: 1; transition: none; }
-#pain { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, #8a0f0acc); }
+#pain { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at var(--px, 50%) var(--py, 50%), transparent 45%, #8a0f0acc); }
 .sheet { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; background: #0a0d0ce6; touch-action: pan-y;
   padding: 14px calc(20px + env(safe-area-inset-right)) 14px calc(20px + env(safe-area-inset-left)); }
 .sheet > div { max-width: 620px; width: 100%; }
