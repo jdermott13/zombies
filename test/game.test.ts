@@ -194,6 +194,33 @@ describe('melee risk', () => {
     const threat = g.foes.some((o) => o.windup > 0 || o.lunge > 0);
     return { ...c, swap: g.weapon !== want, fire: want === 'rifle' ? d < 260 : c.fire, move: want === 'rifle' && !threat && d > 150 ? 0 : c.move };
   };
+  /** Hatchet only: backs out of a wave of attacks, then steps in and swings until the next one starts. */
+  const rhythm = (g: Game): Commands => {
+    const f = nearest(g), c = careful(g);
+    if (!f || g.foes.some((o) => o.lunge > 0 || (o.windup > 0 && o.windup < INFECTED[o.kind].windup - 0.2))) return c;
+    const p = g.player, d = Math.hypot(f.x - p.x, f.y - p.y), attacked = g.foes.some((o) => o.windup > 0);
+    return { ...c, fire: d < 50 && !attacked, mx: c.ax, my: c.ay, move: d > 38 && !attacked ? 1 : 0, dodge: false };
+  };
+  it('a horde can be beaten with an empty rifle', () => {
+    let hits = 0, kills = 0, time = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = new Game(seed, 4);
+      while (!g.foes.length) g.update(STEP, idle());
+      const base = g.foes[0];
+      g.toSpawn = 0;
+      g.ammo = 0;
+      g.foes = Array.from({ length: 8 }, (_, i) => ({ ...base, kind: 'shambler' as Kind, hp: INFECTED.shambler.hp, trait: i / 8, arms: [true, true] as [boolean, boolean],
+        x: g.player.x + Math.cos(i * 0.4) * (90 + (i % 3) * 25), y: g.player.y + Math.sin(i * 0.4) * (90 + (i % 3) * 25) }));
+      g.events = [];
+      let i = 0;
+      for (; i < 60 * 40 && g.kills < 8; i++) { g.player.hp = 5; g.update(STEP, rhythm(g)); }
+      time += i / 60;
+      kills += g.kills;
+      hits += g.events.filter((e) => e.t === 'hurt').length;
+    }
+    expect(kills).toBe(96);
+    expect(hits / 12).toBeLessThan(1.5);
+  });
   it('a sensible player outlasts a careless one', () => {
     const last = (player: (g: Game) => Commands) => [1, 2, 3].map((seed) => play(seed, 400, false, 1, player).g.round);
     const a = last(careless), c = last(sensible), mean = (n: number[]) => n.reduce((x, y) => x + y) / n.length;

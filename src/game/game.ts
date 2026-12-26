@@ -32,6 +32,8 @@ export const MAX_HP = 5;
 export const MAX_ALIVE = 24;
 export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 4, loud: 620 };
 export const HATCHET = { damage: 2.5, every: 0.42, reach: 46, arc: 1.05, sever: 0.55, drag: 0.32 };
+/** How long the rest of a group has to join an attack. */
+const JOIN = 0.14;
 /** How long an infected spends springing forward, and how long it is left open afterwards. */
 const LUNGE = 0.18, RECOVER = 0.45;
 /** Walking away from where you face is slower, and so is walking while the hatchet is moving. */
@@ -62,6 +64,9 @@ export class Game {
   /** Half the visible area, so nothing ever appears in view. */
   view = { hw: 437, hh: 201 };
   private spawnClock = 0;
+  /** Time left for others to join the attack that just began, and the pause once it is over. */
+  private wave = 0;
+  private lull = 0;
   private navClock = 0;
   private voiceClock = 2;
 
@@ -82,6 +87,8 @@ export class Game {
     this.movePlayer(dt, c);
     if ((this.navClock -= dt) <= 0) { this.arena.flood(this.player.x, this.player.y); this.navClock = 0.2; }
     this.runRound(dt);
+    this.wave = Math.max(0, this.wave - dt);
+    this.lull = this.attackers() ? Game.lull(this.round) : Math.max(0, this.lull - dt);
     for (const f of this.foes) this.moveFoe(f, dt);
     this.separate();
     for (const k of this.corpses) if (k.whole && k.rise > 0 && (k.rise -= dt) <= 0) this.raise(k);
@@ -233,6 +240,14 @@ export class Game {
       this.ammo += n;
       this.emit({ t: 'ammo', n });
     }
+    // The body goes down into the ones beside it, so a blade kill opens a gap. Attacks already under way still come.
+    if (blade) for (const o of this.foes) {
+      if (Math.hypot(o.x - f.x, o.y - f.y) > 62 || o.windup > 0 || o.lunge > 0) continue;
+      o.stagger = Math.max(o.stagger, 0.4);
+      const out = Math.atan2(o.y - this.player.y, o.x - this.player.x);
+      o.vx += Math.cos(out) * 90;
+      o.vy += Math.sin(out) * 90;
+    }
     const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.risen;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
@@ -247,7 +262,10 @@ export class Game {
 
   // --- infected ---
   /** How many may be attacking at the same moment. This, more than numbers, is what makes later rounds dangerous. */
-  static pressure(round: number) { return Math.min(6, 1 + Math.floor(round / 3)); }
+  static pressure(round: number) { return Math.min(8, 2 + Math.floor(round / 2)); }
+  /** A group attacks together and then hangs back together. The pause is the opening to step in, and it shrinks as rounds go on. */
+  static lull(round: number) { return Math.max(0.5, 1.3 - round * 0.08); }
+  private mayAttack() { return this.wave > 0 ? this.attackers() < Game.pressure(this.round) : this.lull <= 0; }
   private attackers() { return this.foes.reduce((n, f) => n + (f.windup > 0 || f.lunge > 0 ? 1 : 0), 0); }
   private moveFoe(f: Foe, dt: number) {
     const def = INFECTED[f.kind], p = this.player;
@@ -267,8 +285,9 @@ export class Game {
     } else {
       want = def.move(f, this, dt);
       // Nothing starts a blow that would land while the player is still protected: every blow that connects counts.
-      if (f.cool <= 0 && this.attackers() < Game.pressure(this.round) && p.safe < def.windup && canStart(f, this)) {
+      if (f.cool <= 0 && this.mayAttack() && p.safe < def.windup && canStart(f, this)) {
         f.windup = def.windup;
+        if (this.wave <= 0) this.wave = JOIN;
         // Plants its feet, so the warning is a real chance to step away.
         f.vx *= 0.25;
         f.vy *= 0.25;
