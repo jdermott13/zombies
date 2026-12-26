@@ -6,8 +6,8 @@ import type { Foe } from './game';
 
 /** Bodies are drawn a little smaller than they were sculpted. */
 export const SIZE = 0.88;
-/** The two bones of each limb, shoulder to elbow to palm and hip to knee to ankle. */
-const ARM = [17, 17.8] as const, LEG = [19.5, 19.5] as const;
+/** The two bones of an arm, shoulder to elbow to palm. */
+const ARM = [17, 17.8] as const;
 
 /** Draws parts in a body's own frame: +x is forward and +y is its right hand. */
 class Frame {
@@ -163,32 +163,33 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
 // --- the dead, however they fall ---
 /** How a body came to rest: which way its head points, whether it is on its back, and which of the poses it took. */
 export interface Lay { a: number; up: boolean; pose: number }
-/** Hands and feet of people lying dead, taken from how bodies really come to rest. Right side first; +x is toward the head. */
-const POSES: readonly { hands: readonly [Pt, Pt]; feet: readonly [Pt, Pt]; nod: number }[] = [
-  { hands: [{ x: 27, y: 25 }, { x: 24, y: -26 }], feet: [{ x: -62, y: 12 }, { x: -63, y: -9 }], nod: 0.35 },
-  { hands: [{ x: 38, y: 19 }, { x: -20, y: -21 }], feet: [{ x: -63, y: 7 }, { x: -52, y: -17 }], nod: -0.5 },
-  { hands: [{ x: -19, y: 23 }, { x: 14, y: -44 }], feet: [{ x: -57, y: 15 }, { x: -63, y: -7 }], nod: 0.6 },
-  { hands: [{ x: -8, y: 41 }, { x: 28, y: -23 }], feet: [{ x: -49, y: 14 }, { x: -63, y: -11 }], nod: -0.3 },
-  { hands: [{ x: -21, y: 20 }, { x: -20, y: -23 }], feet: [{ x: -63, y: 10 }, { x: -61, y: -13 }], nod: 0.15 },
+/** Hands of people lying dead, taken from how bodies really come to rest. Right side first; +x is toward the head. */
+const POSES: readonly { hands: readonly [Pt, Pt]; nod: number }[] = [
+  { hands: [{ x: 27, y: 25 }, { x: 24, y: -26 }], nod: 0.35 },
+  { hands: [{ x: 38, y: 19 }, { x: -20, y: -21 }], nod: -0.5 },
+  { hands: [{ x: -19, y: 23 }, { x: 14, y: -44 }], nod: 0.6 },
+  { hands: [{ x: -8, y: 41 }, { x: 28, y: -23 }], nod: -0.3 },
+  { hands: [{ x: -21, y: 20 }, { x: -20, y: -23 }], nod: 0.15 },
 ];
 /** Bends a joint away from the middle of the body, which is the only way it can lie. */
 const outward = (s: Pt, h: Pt, bones: readonly [number, number], side: number) => { const p = joint(s, h, ...bones, 1), q = joint(s, h, ...bones, -1); return p.y * side > q.y * side ? p : q; };
-export interface Parts { arms: readonly [boolean, boolean]; legs: boolean; head: boolean }
+/** Hips and legs lying on the ground, one drawing so no joint shows. `left` and `right` say which legs are still there, seen from above with the head forward. */
+function lower(f: Frame, x: number, y: number, z: number, left: boolean, right: boolean, pose: number, sx: number, sy: number, rot = 0) {
+  const both = left && right, bent = pose % 2 as 0 | 1;
+  f.put(both ? (['legs0', 'legs1', 'legs2'] as const)[pose % 3] : left || right ? (['oneLeg0', 'oneLeg1'] as const)[bent] : 'noLegs', x, y, z, { sx, sy, rot, flip: both ? pose % 5 > 2 : left });
+}
+export interface Parts { arms: readonly [boolean, boolean]; legs: readonly [boolean, boolean]; head: boolean }
 /** `flat` runs from 0, still folding up, to 1, at rest. */
 export function drawLying(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
   const k = mix(0.5, 1, ease(flat)), late = ease(flat * 1.15 - 0.15), z = (1 - ease(flat)) * 9, pose = POSES[lay.pose % POSES.length];
   // Feet stay about where they stood, and the body lengthens away from them.
   const f = new Frame(gfx, x + Math.cos(lay.a) * 13, y + Math.sin(lay.a) * 13, lay.a, tint), px = (v: number) => (v + 48) * k - 48;
-  for (const i of [0, 1] as const) {
-    const side = i ? -1 : 1, hip = { x: px(-21), y: side * 5.5 };
-    if (!has.legs) { f.put('stub', hip.x - 3, hip.y, 1, { rot: Math.PI - side * 0.15, sx: 1.1 }); continue; }
-    const to = pose.feet[i], foot = { x: px(to.x), y: mix(side * 8, to.y, late) };
-    f.limb('shLeg', hip, outward(hip, foot, LEG, side), foot, [-20, 19], 0.5, side > 0);
-  }
-  f.put('shHips', px(-18), 0, 1 + z * 0.5, { sx: k, sy: 1 });
+  // Someone on their back has their left hand where their right would be face down.
+  const own = (side: number) => (side > 0) !== lay.up ? 1 : 0;
+  lower(f, px(-42), 0, 0.6 + z * 0.4, has.legs[own(-1)], has.legs[own(1)], lay.pose, k, mix(0.65, 1, late));
   for (const i of [0, 1] as const) {
     const side = i ? -1 : 1, s = { x: px(6), y: side * 12.5 }, to = pose.hands[i], h = { x: mix(px(4), to.x, late), y: mix(side * 24, to.y, late) };
-    if (!has.arms[i ? 0 : 1]) { f.put('stub', s.x, side * 17, 2, { rot: side * 1.3, sx: 1.15 }); continue; }
+    if (!has.arms[own(side)]) { f.put('stub', s.x, side * 17, 2, { rot: side * 1.3, sx: 1.15 }); continue; }
     f.limb('shArm', s, outward(s, h, ARM, side), h, [-21, 15], 0.8 + z, side < 0 !== lay.up);
   }
   if (lay.up) f.put('shChest', px(0), 0, 1.5 + z, { sx: k, sy: 1 }); else f.put('shBody', px(2), 0, 1 + z, { sx: k, sy: 1, tall: 0.8 });
@@ -237,9 +238,9 @@ export class ShamblerRig {
 }
 /** `sink` runs from 0, standing, to 1, knees gone and about to hit the ground, toward `toward` in the body's own frame. */
 export function drawShambler(gfx: Renderer, x: number, y: number, f: Foe, rig: ShamblerRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
-  const crawl = !has.legs, root = new Frame(gfx, x, y, f.a, tint), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1);
+  const crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1);
   if (!crawl) legs(root, rig.walk, f.x, f.y, f.a, 'shThigh', 'shBoot', [0.42, 0.14], 0);
-  else { root.put('shHips', -16, 0, 1); for (const s of [-1, 1]) root.put('stub', -27, s * 5.6, 1, { rot: Math.PI - s * 0.1, sx: 1.05 }); }
+  else { const drag = Math.sin(f.step * 1.6) * 0.05; lower(root, -38, drag * 38, 1, has.legs[0], has.legs[1], Math.floor(f.trait * 997), 0.95, 1, drag); }
   const g = root.turned(rig.twist.x, rig.sway.x + Math.cos(toward) * sink * 9, rig.sway.y + Math.sin(toward) * sink * 9, 1 - 0.05 * w - 0.08 * sink);
   for (const i of [0, 1] as const) {
     const side = i ? 1 : -1, s = { x: 3 - w * 2 + up * 4, y: side * 14 };
@@ -297,7 +298,7 @@ export function drawHound(gfx: Renderer, x: number, y: number, f: Foe, rig: Houn
   const mid = { x: (chest.x + rump.x) / 2, y: -rig.curve.x * 0.9 + rig.reel.x * 5 }, high = 9 - w * 4 + run * Math.max(0, Math.sin(turn + 2.4)) * 3 + up * 4;
   PAWS.forEach((home, i) => {
     const fore = i < 2, side = i % 2 ? 1 : -1, hip = fore ? { x: chest.x - 1, y: chest.y + side * 6 } : { x: rump.x + 2, y: rump.y + side * 6 };
-    if (f.crawling && !fore) { root.put('stub', hip.x - 2, hip.y, 3, { rot: Math.PI, sx: 0.6 }); return; }
+    if (!(fore ? f.arms : f.legs)[i % 2]) { root.put('stub', hip.x - (fore ? -2 : 2), hip.y + side, 3, { rot: fore ? side * 0.9 : Math.PI, sx: 0.65 }); return; }
     const p = rig.walk.local(i, f.x, f.y, f.a, SIZE), t = (rig.stride - FALLS[i] + 1) % 1;
     // On the ground a paw is swept back under the body, then it swings forward quickly for the next stride.
     const down = t < 0.34, gx = down ? mix(13, -13, t / 0.34) : mix(-13, 13, ease((t - 0.34) / 0.66)), lift = down ? 0 : Math.sin((t - 0.34) / 0.66 * Math.PI);
@@ -317,18 +318,20 @@ export function drawHound(gfx: Renderer, x: number, y: number, f: Foe, rig: Houn
   if (gape > 0.05) h.put('bloom', 5, 0, high - 1, { sx: 0.16 + 0.27 * ease(gape * 1.2), rot: f.trait * 6 });
   h.put('hdHead', 0, 0, high + 1, { sx: 1.12 });
 }
-/** A dog lies on its side: legs together to one side, back curved, head thrown back. */
+/** A dog lies on its side, seen in profile, with its legs out to one side and its head thrown back. */
 export function drawDeadHound(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
-  const k = ease(flat), s = lay.pose % 2 ? 1 : -1, f = new Frame(gfx, x, y, lay.a, tint), stiff = (lay.pose % 5) * 0.8, z = (1 - k) * 7;
-  const chest = { x: 13, y: -2 * s * k }, rump = { x: -18, y: 0 }, mid = { x: -2, y: -5 * s * k };
-  const leg = (hx: number, tx: number, out: number, back: boolean) => { const hip = { x: hx, y: s * 3 * k }, foot = { x: mix(hx, tx, k), y: s * mix(8, out, k) }; f.limb('hdLeg', hip, { x: (hip.x + foot.x) / 2 + (back ? -4 : 4) * k, y: (hip.y + foot.y) / 2 }, foot, [-14, 12], 0.5, s > 0); };
-  if (has.legs) { leg(-18, -27 - stiff, 23, false); leg(-16, -19 + stiff, 25, false); } else f.put('stub', -23, 0, 1, { rot: Math.PI, sx: 0.7 });
-  leg(11, 21 + stiff, 22, true); leg(12, 12 - stiff, 25, true);
-  f.limb('hdTail', { x: -22, y: 0 }, { x: -31, y: 3 * s }, { x: -38, y: (9 - stiff * 3) * s }, [-12, 11], 0.5, false);
-  f.limb('hdBody', rump, mid, chest, [-19, 13], 1 + z, s < 0);
-  if (!has.head) { f.put('stub', 20, chest.y, 2 + z, { sx: 0.8 }); return; }
-  const h = f.turned(-s * 0.55 * k, 23, chest.y - 2.5 * s * k);
-  for (const q of [-1, 1]) h.put('hdJaw', 6.5, q * (0.8 + (q === s ? 1.6 : 0)), 1 + z, { rot: q * (q === s ? 0.3 : 0.05), flip: q < 0, sx: 0.85, sy: 0.95 });
-  h.put('hdSnout', 7, -s * 0.8, 1.5 + z, { sy: 0.8, sx: 1 });
-  h.put('hdHead', 0, 0, 2 + z, { sx: 1.12 });
+  // `s` is the side its legs fall to. That is also the side left facing up.
+  const k = ease(flat), s = lay.pose % 2 ? 1 : -1, near = s > 0 ? 1 : 0, f = new Frame(gfx, x, y, lay.a, tint), limp = (lay.pose % 5) * 0.07, z = (1 - k) * 7, roll = mix(0.6, 1, k);
+  const leg = (fore: boolean, i: number, hx: number, hy: number, turn: number, high: number) => {
+    const there = (fore ? has.arms : has.legs)[i], long = mix(0.45, 1, k), from = spin({ x: 0, y: -15 * long }, turn), art = fore ? there ? 'hdFore' : 'hdForeCut' : there ? 'hdHind' : 'hdHindCut';
+    f.put(art, hx - from.x, (hy - from.y) * s, high, { rot: turn * s, sy: long, sx: 1, flip: s < 0 });
+  };
+  leg(false, 1 - near, -14, 2, -0.2 + limp, 0.2);
+  leg(true, 1 - near, 14, 2, -0.5 - limp, 0.2);
+  f.limb('hdTail', { x: -23, y: -1 * s }, { x: -32, y: 2 * s }, { x: -39, y: (8 - limp * 30) * s }, [-12, 11], 0.5, false);
+  f.put('hdSide', 0, 0, 1 + z, { sy: roll, sx: 1, flip: s < 0 });
+  leg(false, near, -18, 1, 0.3 - limp, 1.6 + z);
+  leg(true, near, 11, 2, -0.12 + limp, 1.6 + z);
+  if (!has.head) { f.put('stub', 28, -5 * s, 2 + z, { sx: 0.8, rot: -0.3 * s }); return; }
+  f.put('hdProfile', 35, (-7.5 - limp * 4) * s, 2 + z, { rot: (-0.35 - limp) * s * k, flip: s < 0, sy: mix(0.75, 1, k), sx: 1 });
 }

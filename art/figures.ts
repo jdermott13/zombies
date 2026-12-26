@@ -121,7 +121,7 @@ export function fist() {
 export function boot(pants: Rgb, c: Rgb, seed: number, torn = false) {
   const q = new Clay(30, 14), d = new Dice(seed);
   q.limb(-11, 0, 4.9, 0.5, -2.5, 0, 4.2, 0.5, cloth(pants, dim(pants, 1.7)), { id: 1, rough: 0.8 });
-  for (let i = 0; i < 5; i++) q.crease(-11 + i * 2, -5, -10 + i * 2, 5, 0.6, i % 2 ? 0.8 : -0.7, 1);
+  for (const [y, dz] of [[2, 0.5], [-1.6, -0.7]] as const) q.crease(-14, y, -3, y * 0.7, 0.8, dz, 1);
   q.limb(-3, 0, 4.1, 0.2, 5.8, 0, 3.8, -0.4, leather(c), { id: 2, gloss: 0.25, rough: 0.4 });
   q.blob(7.5, 0, 4, 3.9, 0, 3.1, leather(dim(c, 1.15)), { id: 2, gloss: 0.35 });
   q.crease(5, -4, 5, 4, 0.4, -0.7, 2, dim(c, 0.35));
@@ -254,23 +254,61 @@ export function shamblerArm() {
   colony(q, [[1, 2.2, 1.5], [3.6, 2.4, 1.1]], 3, d);
   return q;
 }
-/** A whole leg for the fallen, straight: hip at -20, knee at 0, ankle at 19, toe past 28. */
-export function shamblerLeg() {
-  const q = new Clay(64, 18), d = new Dice(35), pants = hex('24262a'), boot = leather(hex('332417')), wool = cloth(pants, dim(pants, 1.7));
-  q.path([[-22, 0, 6.2, 1], [-10, 0, 5.6, 1], [0, 0, 5, 1.2], [9, 0, 4.7, 1], [15, 0, 4.2, 0.8]], wool, { id: 1, rough: 0.8 });
-  for (let i = 0; i < 9; i++) { const x = (i - 4) * (1.5 + Math.abs(i - 4) * 0.4); q.crease(x, -5.4, x + d.in(-1.5, 1.5), 5.4, 0.6, i % 2 ? 0.7 : -0.7, 1); }
-  q.path([[13, 0, 3.7, 0.6], [20, 0, 3.6, 0.8], [27, 0.5, 3.1, 0.2]], boot, { id: 2, gloss: 0.25 });
-  q.blob(20.5, 0, 3.4, 3.5, 1.4, 3, boot, { id: 2, gloss: 0.25 }); q.crease(24, -4, 24, 4, 0.4, -0.7, 2, hex('130d08'));
-  for (let i = 0; i < 14; i++) { const y = d.in(-4, 4); q.limb(14.6, y, 0.7, 4.4 - Math.abs(y) * 0.5, d.in(16, 18.5), y + d.in(-0.8, 0.8), 0.2, 3.6 - Math.abs(y) * 0.4, dim(pants, d.in(0.7, 1.4)), { id: 1 }); }
-  q.paint((x, y, c) => mix(c, hex('3b2f22'), smooth(0.5, 0.75, fbm(x * 0.35 + 3, y * 0.35)) * 0.6));
+/** A smooth tube through a few points, each x, y, thickness and height, so nothing shows where a limb changes direction. */
+const tube = (q: Clay, pts: readonly Pin[], fill: Fill, s: Stuff) => {
+  const at = (i: number) => pts[clamp(i, 0, pts.length - 1)], out: Pin[] = [];
+  for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < 6; k++) {
+    const t = k / 6, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    out.push([0, 1, 2, 3].map((e) => 0.5 * (2 * b[e] + (c[e] - a[e]) * t + (2 * a[e] - 5 * b[e] + 4 * c[e] - d[e]) * t * t + (3 * b[e] - a[e] - 3 * c[e] + d[e]) * t ** 3)) as unknown as Pin);
+  }
+  return q.path([...out, pts[pts.length - 1]], fill, s);
+};
+type Pin = readonly [number, number, number, number];
+const PANTS = hex('24262a'), WOOL = cloth(PANTS, dim(PANTS, 1.6)), SHOE = leather(hex('332417'));
+/** Raw flesh and bone where a limb was taken off, facing `a`. */
+const raw = (q: Clay, x: number, y: number, r: number, a: number, z: number) => {
+  q.blob(x, y, r * 0.55, r * 0.95, z, r * 0.8, meat, { id: 7, gloss: 0.9, rough: 1.2 }, a);
+  q.blob(x + Math.cos(a) * r * 0.3, y + Math.sin(a) * r * 0.3, r * 0.34, r * 0.34, z + r * 0.6, 1.2, bone, { id: 6, gloss: 0.4 });
+};
+/** One trouser leg and its boot, hanging from a waist it shares with the other. Cloth folds run down it, never around it. */
+const trouserLeg = (q: Clay, d: Dice, hip: Pt, thigh: Pt, knee: Pt, ankle: Pt, out: number, cut: boolean) => {
+  if (cut) {
+    const a = Math.atan2(thigh[1] - hip[1], thigh[0] - hip[0]), end: Pt = [thigh[0] + Math.cos(a) * 5, thigh[1] + Math.sin(a) * 5];
+    tube(q, [[...hip, 7.4, 1], [...thigh, 6.9, 1], [...end, 6.2, 1]], WOOL, { id: 1, rough: 0.5 });
+    raw(q, end[0] + Math.cos(a) * 4, end[1] + Math.sin(a) * 4, 5.4, a, 1.2);
+    for (let i = 0; i < 9; i++) { const y = d.in(-5, 5); q.limb(end[0] + Math.cos(a) * 2 - Math.sin(a) * y, end[1] + Math.sin(a) * 2 + Math.cos(a) * y, 0.9, 6 - Math.abs(y) * 0.5, end[0] + Math.cos(a) * d.in(4, 7.5) - Math.sin(a) * y, end[1] + Math.sin(a) * d.in(4, 7.5) + Math.cos(a) * y, 0.25, 5 - Math.abs(y) * 0.5, dim(PANTS, d.in(0.6, 1.2)), { id: 1 }); }
+    return;
+  }
+  const a = Math.atan2(ankle[1] - knee[1], ankle[0] - knee[0]), b = a + out, foot: Pt = [ankle[0] + Math.cos(b) * 10.5, ankle[1] + Math.sin(b) * 10.5], heel: Pt = [ankle[0] - Math.cos(a) * 2, ankle[1] - Math.sin(a) * 2];
+  q.path([[...heel, 3.7, 0.6], [ankle[0] + Math.cos(b) * 3, ankle[1] + Math.sin(b) * 3, 3.7, 1], [...foot, 3.1, 0.5]], SHOE, { id: 2, gloss: 0.25 });
+  q.crease(foot[0] - Math.cos(b) * 3 - Math.sin(b) * 4, foot[1] - Math.sin(b) * 3 + Math.cos(b) * 4, foot[0] - Math.cos(b) * 3 + Math.sin(b) * 4, foot[1] - Math.sin(b) * 3 - Math.cos(b) * 4, 0.4, -0.7, 2, hex('130d08'));
+  tube(q, [[...hip, 7.4, 1], [...thigh, 6.9, 1.1], [...knee, 5.5, 1.5], [...ankle, 4.6, 1]], WOOL, { id: 1, rough: 0.5 });
+  // Long folds pulled from hip to knee and knee to hem, a little slack gathered at the knee.
+  const along = (from: Pt, to: Pt, off: number, dz: number, u = 0.1, v = 0.9) => { const n = Math.hypot(to[0] - from[0], to[1] - from[1]), nx = -(to[1] - from[1]) / n, ny = (to[0] - from[0]) / n; q.crease(from[0] + (to[0] - from[0]) * u + nx * off, from[1] + (to[1] - from[1]) * u + ny * off, from[0] + (to[0] - from[0]) * v + nx * off * 0.6, from[1] + (to[1] - from[1]) * v + ny * off * 0.6, 0.9, dz, 1); };
+  along(hip, knee, 2.6, 0.6, 0.3); along(hip, knee, -2.4, -0.7, 0.25); along(knee, ankle, 1.8, -0.6); along(knee, ankle, -1.6, 0.5, 0.2);
+  for (const s of [-1, 1]) q.crease(knee[0] + 1.6 * s, knee[1] - 3, knee[0] + 0.4 * s, knee[1] + 1.4, 0.7, -0.5, 1);
+};
+type Pt = readonly [number, number];
+/** Both legs and the seat of someone lying down, cut from one cloth. The waist is at +34 and the feet point toward -x. The left leg, at -y, can be gone, or both. */
+export function lyingLegs(pose: number, gone: 0 | 1 | 2 = 0) {
+  const q = new Clay(80, 52), d = new Dice(35 + pose + gone * 7), o = 42;
+  const [knee, ankle, knee2, ankle2] = ([
+    [[-39, 9.5], [-58, 12], [-39, -7.5], [-59, -9]],
+    [[-39, 8.5], [-59, 8], [-32, -17], [-49, -11]],
+    [[-37, 13], [-55, 17.5], [-39, -6], [-58, -4]],
+  ] as const)[pose].map(([x, y]) => [x + o, y] as Pt);
+  q.limb(-10 + o, -4, 7, 0.8, -10 + o, 4, 7, 0.8, WOOL, { id: 1, rough: 0.5 });
+  trouserLeg(q, d, [-10 + o, -4.4], [-23 + o, -6.2], knee2, ankle2, 0.45, gone > 0);
+  trouserLeg(q, d, [-10 + o, 4.4], [-23 + o, 6.2], knee, ankle, -0.45, gone > 1);
+  q.crease(-9 + o, 0, -27 + o, 0, 0.6, -1.3, 1, hex('0f1012'));
+  for (const s of [-1, 1]) q.crease(-19 + o, s * 1.5, -25 + o, s * 6, 0.8, -0.6, 1);
+  q.paint((x, y, c) => mix(c, hex('3b2f22'), smooth(0.5, 0.75, fbm(x * 0.2 + 3 + pose, y * 0.2)) * 0.55));
   return q;
 }
-/** Waist and seat of the trousers, which only show on a body lying down. The head is toward +x. */
-export function shamblerHips() {
-  const q = new Clay(32, 32), pants = hex('24262a'), wool = cloth(pants, dim(pants, 1.7)), d = new Dice(37);
-  q.blob(1, 0, 13, 11, 1, 6, wool, { id: 1, rough: 0.9 }); for (const s of [-1, 1]) q.limb(-3, s * 5.4, 6.3, 1.5, -9, s * 5.8, 6, 1, wool, { id: 1, rough: 0.8 });
-  for (let i = 0; i < 7; i++) q.crease(d.in(-8, 2), d.in(-9, 9), d.in(-10, 4), d.in(-9, 9), 0.6, i % 2 ? 0.8 : -0.8, 1);
-  q.crease(5, 0, -13, 0, 0.6, -1.6, 1, hex('0f1012')); q.limb(6, -10, 1.3, 4.6, 6, 10, 1.3, 4.6, leather(hex('3a2716')), { id: 2, gloss: 0.3 });
+/** A single leg off someone, thigh at -x, with the raw end showing. */
+export function shamblerLeg() {
+  const q = new Clay(66, 20), d = new Dice(35);
+  trouserLeg(q, d, [-20, 0], [-11, 0], [1, 0.6], [17, 0], 0.1, false); raw(q, -26.5, 0, 6, Math.PI, 1);
   return q;
 }
 /** The front of the torso, for a body on its back. The head is toward +x. */
@@ -320,9 +358,9 @@ export { clamp };
 
 /** A trouser leg seen from above, hip at -14 to ankle at 14. Shows between the coat and the boot as someone walks. */
 export function trouser(c: Rgb, seed: number) {
-  const q = new Clay(34, 14), d = new Dice(seed);
-  q.path([[-15, 0, 5.6, 1], [0, 0, 4.9, 1.2], [15, 0, 4.2, 0.8]], cloth(c, dim(c, 1.7)), { id: 1, rough: 0.8 });
-  for (let i = 0; i < 7; i++) { const x = (i - 3) * (2 + Math.abs(i - 3) * 0.5); q.crease(x, -5, x + d.in(-1.5, 1.5), 5, 0.6, i % 2 ? 0.7 : -0.7, 1); }
+  const q = new Clay(36, 16), d = new Dice(seed);
+  tube(q, [[-16, 0, 6.6, 1], [-5, 0, 6, 1.2], [5, 0, 5.2, 1.2], [15, 0, 4.6, 0.8]], cloth(c, dim(c, 1.6)), { id: 1, rough: 0.5 });
+  for (const [y, dz] of [[2.6, 0.5], [-2.2, -0.7], [0.6, 0.4]] as const) q.crease(d.in(-14, -10), y, d.in(8, 14), y * 0.6, 0.9, dz, 1);
   return q;
 }
 
@@ -374,8 +412,8 @@ export function houndJaw() {
 }
 /** Hip at -14, paw at 12. */
 export function houndLeg() {
-  const q = new Clay(38, 12), d = new Dice(57);
-  q.path([[-15, 0, 3.9, 1], [-7, 0, 3, 1], [1, 0, 1.9, 1], [10, 0, 1.6, 0.8]], (x, y, t) => dim(fur(x, y, t), 1.25), { id: 1, rough: 0.5 }); q.blob(12.6, 0, 2.8, 2.3, 0.3, 2, fur, { id: 1 });
+  const q = new Clay(38, 14), d = new Dice(57);
+  q.path([[-14, 0, 5, 1], [-7, 0, 4.2, 1], [1, 0, 2.7, 1], [10, 0, 2.2, 0.8]], (x, y, t) => dim(fur(x, y, t), 1.25), { id: 1, rough: 0.5 }); q.blob(12.6, 0, 3.4, 2.9, 0.3, 2.2, fur, { id: 1 });
   for (let i = 0; i < 3; i++) q.limb(14, -1.3 + i * 1.3, 0.6, 1.2, 16.4, -1.5 + i * 1.5, 0.2, 0.4, hex('17120e'), { gloss: 0.5 });
   q.crease(-9, -1, -2, 1, 0.7, -1, 1, hex('5d1512')); void d;
   return q;
@@ -384,5 +422,56 @@ export function houndTail() {
   const q = new Clay(30, 10), d = new Dice(59);
   q.path([[-12, 0, 1.9, 1.4], [0, 0, 1.5, 1.4], [11, 0, 0.7, 1.2]], fur, { id: 1 });
   for (let i = 0; i < 34; i++) { const x = d.in(-10, 10), s = d.next() < 0.5 ? -1 : 1; q.limb(x, s * 1, 0.4, 1.8, x + d.in(1, 3), s * d.in(1.8, 3), 0.15, 1, dim(hex('3b2f22'), d.in(0.6, 1.3))); }
+  return q;
+}
+
+// A dead dog lies on its side, so it is seen in profile: spine toward -y, legs toward +y, nose toward +x.
+const HAIR = hex('3b2f22');
+/** Bristles along an edge, from one point to another. */
+const bristle = (q: Clay, d: Dice, n: number, x1: number, y1: number, x2: number, y2: number, lean: number) => { for (let i = 0; i < n; i++) { const t = d.next(), x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t; q.limb(x, y, 0.5, 2.6, x - d.in(1.2, 2.6), y + lean * d.in(0.6, 1.8), 0.15, 1.4, dim(HAIR, d.in(0.6, 1.4)), { id: 1 }); } };
+/** Hips at -18, neck at +26. */
+export function houndSide() {
+  const q = new Clay(66, 36), d = new Dice(61);
+  tube(q, [[-20, 0, 6.8, 1], [-9, -1.4, 6, 1], [2, 0, 8.8, 1], [12, -0.6, 8, 1], [20, -3, 5.8, 1], [27, -5, 4.9, 1]], fur, { id: 1, rough: 0.8 });
+  // Starved ribs, curving down from the spine.
+  for (let i = 0; i < 7; i++) { const x = -5 + i * 2.7; q.crease(x + 1.4, -5.6, x - 0.8, 0.5, 0.6, i % 2 ? 0.9 : -1, 1); q.crease(x - 0.8, 0.5, x + 0.8, 6.4, 0.6, i % 2 ? 0.8 : -0.9, 1); }
+  // The split along the back, and a belly that has torn open.
+  q.all((i, x, y) => { if (q.z[i] < 0) return; const n = (fbm(x * 0.6 + 6, y * 0.6) - 0.5) * 0.7, h = Math.min(Math.hypot((x + 1) / 14, (y + 7.6) / 3) + n, Math.hypot((x + 7.5) / 5.4, (y - 3.4) / 3) + n); if (h < 0.88) { q.z[i] -= 1.4 * (1 - h) + 0.4; q.rgb.set(meat(x, y, { along: 0, across: 0, dome: 0.55 - h * 0.3 }), i * 3); q.gloss[i] = 0.85; q.id[i] = 7; } else if (h < 1.35) { const k = (1 - smooth(0.88, 1.35, h)) * 0.8; for (let e = 0; e < 3; e++) q.rgb[i * 3 + e] = q.rgb[i * 3 + e] * (1 - k) + [0.17, 0.03, 0.025][e] * k; } });
+  for (let i = 0; i < 9; i++) q.limb(-12 + i * 2.7, -6.4, 0.9, 4.5, -13.2 + i * 2.7, -8.2 - Math.sin(i * 0.4), 0.4, 3.6, bone, { id: 6, gloss: 0.3 });
+  colony(q, [[8, -4.6, 2.5], [12.5, -5.4, 2], [-13, -4, 1.9]], 6, d); threads(q, 0, -3, 4, 9, 0, d);
+  bristle(q, d, 26, -4, 8, 14, 7, 1); bristle(q, d, 16, 14, -7.4, 27, -9, -1);
+  return q;
+}
+/** Pieces of a leg seen from the side, hip or shoulder at (0, -15). A lost one ends in a stump. */
+const profileLeg = (seed: number, cut: boolean, pts: readonly Pin[], muscle: Pin) => {
+  const q = new Clay(32, 52), d = new Dice(seed), skin: Fill = (x, y, t) => dim(fur(x, y, t), 1.12);
+  if (cut) { tube(q, [pts[0], pts[1]], skin, { id: 1, rough: 0.6 }); q.blob(muscle[0], muscle[1], muscle[2], muscle[3], 1.4, 6, skin, { id: 1, rough: 0.6 }); raw(q, pts[1][0], pts[1][1] + 5, 4.8, Math.PI / 2, 1.6); return q; }
+  const [x, y] = pts[pts.length - 1];
+  q.blob(x + 2.2, y + 0.6, 4, 2.7, 0.4, 2.6, skin, { id: 1, rough: 0.4 }, 0.15);
+  for (let i = 0; i < 3; i++) q.limb(x + 4.6, y - 0.9 + i * 1.3, 0.65, 1.6, x + 7, y - 0.4 + i * 1.4, 0.2, 0.5, hex('17120e'), { gloss: 0.5 });
+  tube(q, pts, skin, { id: 1, rough: 0.6 });
+  q.blob(muscle[0], muscle[1], muscle[2], muscle[3], 1.4, 6, skin, { id: 1, rough: 0.6 });
+  // Tendons stand out down the shin, and the joint is rubbed bare.
+  q.crease(pts[1][0], pts[1][1], pts[2][0], pts[2][1], 0.7, -0.8, 1); q.crease(pts[2][0] + 0.7, pts[2][1], x + 0.7, y - 1, 0.5, 0.6, 1);
+  q.crease(pts[1][0] + 2, pts[1][1] - 3, pts[1][0] - 2, pts[1][1] + 1, 1, -0.7, 1, hex('5d1512'));
+  bristle(q, d, 12, pts[0][0] - 5, pts[0][1] + 3, pts[2][0] - 2, pts[2][1] - 1, 0.6);
+  return q;
+};
+export const houndHind = (cut = false) => profileLeg(63, cut, [[0, -15, 6.6, 1], [4, -5, 5.2, 1.2], [-3.5, 6, 3.1, 1], [-1, 17, 2.7, 0.8]], [0.5, -12, 7.4, 8]);
+export const houndFore = (cut = false) => profileLeg(65, cut, [[0, -15, 5.6, 1], [-3, -5, 4.6, 1.2], [0, 6, 3.1, 1], [1, 16, 2.7, 0.8]], [-0.5, -13, 5.8, 7]);
+/** The head from the side, jaw hanging open. The neck joins at (-9, 0). */
+export function houndProfile() {
+  const q = new Clay(42, 30), d = new Dice(67);
+  q.path([[-2, 4, 2.8, 0.6], [10, 8.6, 1.7, 0.6]], (x, y, t) => dim(fur(x, y, t), 0.85), { id: 1 });
+  q.path([[-1, 2.6, 2.6, 0.4], [9, 5.4, 1.9, 0.4]], hex('3a0d0d'), { id: 7, gloss: 0.7 });
+  q.path([[0, 3.6, 1.6, 1.6], [7, 6.4, 1.5, 1.6], [9, 10, 1.2, 1]], hex('6d2a2a'), { id: 7, gloss: 0.9 });
+  tube(q, [[-11, 0, 5.2, 1], [-4, -0.6, 6.6, 1.2], [3, 0, 4.4, 1.6], [12, 0.4, 2.7, 1.6]], fur, { id: 1, rough: 0.6 });
+  q.blob(13.6, -0.8, 1.9, 1.7, 2.6, 1.5, hex('0f0c0b'), { gloss: 0.8 });
+  for (let i = 0; i < 5; i++) { q.limb(4 + i * 2, 2.6 - i * 0.1, 0.65, 2.6, 4.2 + i * 2, 5 - (i % 3) * 0.6, 0.15, 2, BONE, { gloss: 0.5 }); if (i < 4) q.limb(3 + i * 2, 6 + i * 0.8, 0.55, 2.4, 3.4 + i * 2, 4 + i * 0.8, 0.15, 2, BONE, { gloss: 0.5 }); }
+  q.path([[-5, -3.6, 2.6, 5], [-10, -7.4, 2, 5], [-14, -9, 0.5, 3]], (x, y, t) => dim(fur(x, y, t), 0.7), { id: 2 });
+  q.blob(1.2, -1.8, 1.4, 1, 5, 0.6, hex('0d0a09'), {}); q.blob(1.4, -1.8, 0.8, 0.6, 5.6, 0.5, hex('8d8a6c'), { gloss: 1 });
+  q.crease(-1, -4, 4, -2.6, 0.7, 0.8, 1);
+  colony(q, [[-6, 1.6, 2.2], [-8, 4, 1.7]], 5, d); threads(q, -3, 2, 3, 6, 0, d);
+  bristle(q, d, 10, -14, 4, -6, 5.6, 1);
   return q;
 }

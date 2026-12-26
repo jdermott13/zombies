@@ -248,3 +248,29 @@ describe('camera', () => {
     expect(worst).toBeLessThanOrEqual(1.5);
   });
 });
+
+describe('severed limbs', () => {
+  const fresh = (seed: number) => { const g = new Game(seed); while (!g.foes.some((f) => f.kind === 'shambler')) g.update(1 / 60, { mx: 0, my: 0, move: 0, ax: 1, ay: 0, aim: 0, fire: false, swap: false, dodge: false }); g.events.length = 0; return { g, f: g.foes.find((o) => o.kind === 'shambler')! }; };
+  const left = (f: { arms: boolean[]; legs: boolean[] }) => [...f.arms, ...f.legs].filter(Boolean).length;
+  it('leaves the dead with exactly the limbs that did not come off', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const { g, f } = fresh(seed);
+      f.hp = 9;
+      for (const zone of ['leg', 'arm', 'leg', 'arm', 'arm', 'leg'] as const) g.damage(f, { n: 1, a: 0, zone, side: g.rng.range(-1, 1), blade: true });
+      g.damage(f, { n: 99, a: 0, zone: 'body', side: 0, blade: true });
+      expect(g.events.filter((e) => e.t === 'sever')).toHaveLength(4);
+      expect(left(g.corpses[0].foe)).toBe(0);
+    }
+  });
+  it('takes the limb off a body that is hacked where it lies', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const { g, f } = fresh(seed);
+      g.damage(f, { n: 99, a: 0, zone: 'body', side: 0, blade: false });
+      g.chopBodies(() => true, 0);
+      const e = g.events.filter((o) => o.t === 'sever'), k = g.corpses[0];
+      expect(e).toHaveLength(1);
+      expect(left(k.foe)).toBe(3);
+      if (e[0].t === 'sever') expect((e[0].limb === 'arm' ? k.foe.arms : k.foe.legs).filter(Boolean)).toHaveLength(1);
+    }
+  });
+});

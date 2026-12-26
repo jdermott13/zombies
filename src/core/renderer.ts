@@ -78,7 +78,7 @@ float art4(vec2 q,vec4 r,out vec3 c,out vec3 f,out vec3 e){
 /** Where a point lies along a limb: how far from its root, how far to one side, and which way the limb runs there.
  *  A limb is two straight bones with the joint between them rounded off, so one drawing bends without a seam. */
 vec4 limb(vec2 p,vec2 a,vec2 e,vec2 c){
-  vec2 m=mix(e,a,.62),n=mix(e,c,.62),u=normalize(m-a+1e-4),v=normalize(c-n+1e-4); float l1=length(m-a),l2=(2.*length(n-m)+length(e-m)+length(n-e))/3.;
+  vec2 m=mix(e,a,.42),n=mix(e,c,.42),u=normalize(m-a+1e-4),v=normalize(c-n+1e-4); float l1=length(m-a),l2=(2.*length(n-m)+length(e-m)+length(n-e))/3.;
   float t=min(dot(p-a,u),l1); vec2 o=p-a-u*t; float best=dot(o,o); vec4 g=vec4(t,u.x*o.y-u.y*o.x,u);
   t=max(dot(p-n,v),0.); o=p-n-v*t; float d=dot(o,o); if(d<best){ best=d; g=vec4(l1+l2+t,v.x*o.y-v.y*o.x,v); }
   float k=0.,w=1e9; for(int i=0;i<=8;i++){ float x=float(i)*.125; vec2 b=mix(mix(m,e,x),mix(e,n,x),x)-p; float y=dot(b,b); if(y<w){ w=y; k=x; } }

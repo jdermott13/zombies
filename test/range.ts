@@ -25,7 +25,7 @@ export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4)
     p.hp = MAX_HP;
     // Put back often, so differences come from the upgrades and not from wandering off.
     if (i % 20 === 0) { p.x = 800; p.y = 500; }
-    if (i % 20 === 0) crowd.forEach((f, k) => Object.assign(f, { x: 800 + spots[k][0], y: 500 + spots[k][1], vx: 0, vy: 0, crawling: false, arms: [true, true] }));
+    if (i % 20 === 0) crowd.forEach((f, k) => Object.assign(f, { x: 800 + spots[k][0], y: 500 + spots[k][1], vx: 0, vy: 0, crawling: false, arms: [true, true], legs: [true, true] }));
     // The weak ones come back, so both weapons get kills.
     if (mortal && i % 60 === 0) crowd.forEach((f, k) => { if (k % 3 === 0) { f.hp = 1.2; if (!g.foes.includes(f)) g.foes.push(f); } });
     const before = crowd.map((f) => f.hp);

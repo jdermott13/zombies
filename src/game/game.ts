@@ -29,7 +29,8 @@ export type Event =
 
 export interface Foe {
   kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
-  arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; lunge: number; swipe: number; cool: number; risen: boolean;
+  /** Which limbs are still there, left then right. A Hound's forelegs count as arms. Losing either leg means crawling. */
+  arms: [boolean, boolean]; legs: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; lunge: number; swipe: number; cool: number; risen: boolean;
   /** Lasting effects, in seconds or stacks. Either weapon can add them and the other can use them. */
   burn: number; heat: number; scorch: number; bleed: number; barbs: number; rot: number; hooked: number; ache: number;
   mode: number; clock: number; tx: number; ty: number;
@@ -227,7 +228,9 @@ export class Game {
     for (const k of this.corpses) if (k.whole && inside(k.x, k.y)) {
       hit = true;
       k.whole = false;
-      this.emit({ t: 'sever', x: k.x, y: k.y, a, limb: 'leg', kind: k.foe.kind });
+      const limb = k.foe.trait < 0.5 ? 'arm' : 'leg', side = Math.floor(k.foe.trait * 10) % 2;
+      k.foe[limb === 'arm' ? 'arms' : 'legs'] = [side !== 0, side !== 1];
+      this.emit({ t: 'sever', x: k.x, y: k.y, a, limb, kind: k.foe.kind });
     }
     return hit;
   }
@@ -251,12 +254,14 @@ export class Game {
     if (!dot || f.hp <= 0) this.emit({ t: 'wound', x: f.x, y: f.y, a, heavy: zone === 'head' });
     const cut = blade || rip || f.hp <= 0;
     let headless = false;
-    if (zone === 'arm' && cut) {
-      const i = side < 0 ? 0 : 1, arm = f.arms[i] ? i : f.arms[1 - i] ? 1 - i : -1;
-      if (arm >= 0) { f.arms[arm] = false; this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'arm', kind: f.kind }); }
-    } else if (zone === 'leg' && cut && !f.crawling) {
-      f.crawling = true;
-      this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'leg', kind: f.kind });
+    if ((zone === 'arm' || zone === 'leg') && cut) {
+      // Exactly one limb comes off for each one thrown, and the body keeps the rest.
+      const from = zone === 'arm' ? 'arms' : 'legs', i = side < 0 ? 0 : 1, lost = f[from][i] ? i : f[from][1 - i] ? 1 - i : -1;
+      if (lost >= 0) {
+        f[from] = [f[from][0] && lost !== 0, f[from][1] && lost !== 1];
+        if (zone === 'leg') f.crawling = true;
+        this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: zone, kind: f.kind });
+      }
     } else if (zone === 'head' && f.hp <= 0) {
       headless = true;
       this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'head', kind: f.kind });
@@ -285,7 +290,7 @@ export class Game {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
     this.corpses.splice(this.corpses.indexOf(k), 1);
     const def = INFECTED[k.foe.kind];
-    this.foes.push({ ...k.foe, ...CLEAN, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], risen: true, stagger: 0.7, windup: 0, lunge: 0, swipe: 0, cool: 0.5, flash: 0 });
+    this.foes.push({ ...k.foe, ...CLEAN, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], legs: [true, true], risen: true, stagger: 0.7, windup: 0, lunge: 0, swipe: 0, cool: 0.5, flash: 0 });
     this.emit({ t: 'rise', x: k.x, y: k.y, kind: k.foe.kind });
   }
 
@@ -426,7 +431,7 @@ export class Game {
     if (at) {
       this.foes.push({
         kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
+        arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
       });
       this.toSpawn--;
     }

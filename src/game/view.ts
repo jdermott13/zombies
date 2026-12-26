@@ -235,7 +235,8 @@ export class View {
     }
     const look = LOOK[k.foe.kind], put = (fx: number, fy: number, hw: number, hh: number, c: Rgb, r = 0) =>
       this.drops.push({ x: k.x + Math.cos(k.a) * fx - Math.sin(k.a) * fy, y: k.y + Math.sin(k.a) * fx + Math.cos(k.a) * fy, hw, hh, a: k.a + r, c });
-    if (!k.foe.crawling) { put(-16, -5, 10, 4, [0.1, 0.1, 0.13], 0.2); put(-16, 6, 10, 4, [0.1, 0.1, 0.13], -0.2); }
+    if (k.foe.legs[0]) put(-16, -5, 10, 4, [0.1, 0.1, 0.13], 0.2);
+    if (k.foe.legs[1]) put(-16, 6, 10, 4, [0.1, 0.1, 0.13], -0.2);
     if (k.foe.arms[0]) put(5, -16, 9, 3, look.skin, -0.9);
     if (k.foe.arms[1]) put(5, 16, 9, 3, look.skin, 0.9);
     put(0, 0, 11, 13, look.coat);
@@ -390,11 +391,11 @@ export class View {
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
     const f = k.foe, rig = this.rigs.get(f), x = k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, y = k.y - cam.y;
     // Knees go first, then the body lands.
-    if (rig instanceof ShamblerRig && age < FOLD) drawShambler(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: !f.crawling, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
+    if (rig instanceof ShamblerRig && age < FOLD) drawShambler(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: f.legs, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
     else this.resting(x, y, k, Math.min(1, (age - (rig instanceof ShamblerRig ? FOLD : 0)) / LAND), DEAD);
   }
   private resting(x: number, y: number, k: Corpse, flat: number, tint: Tint) {
-    (k.foe.kind === 'hound' ? drawDeadHound : drawLying)(this.gfx, x, y, this.lay(k), flat, { arms: k.foe.arms, legs: !k.foe.crawling, head: k.head }, tint);
+    (k.foe.kind === 'hound' ? drawDeadHound : drawLying)(this.gfx, x, y, this.lay(k), flat, { arms: k.foe.arms, legs: k.foe.legs, head: k.head }, tint);
   }
   private lay(k: Corpse): Lay {
     let lay = this.lays.get(k);
@@ -429,7 +430,7 @@ export class View {
       if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
       if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
       else {
-        const has = { arms: f.arms, legs: !f.crawling, head: true }, lay = this.risen.get(f.trait);
+        const has = { arms: f.arms, legs: f.legs, head: true }, lay = this.risen.get(f.trait);
         if (wake > 0.45 && lay) drawLying(this.gfx, x, y, lay, (wake - 0.45) / 0.4, has, tint);
         else drawShambler(this.gfx, x, y, f, rig, has, tint, wake / 0.45, lay ? lay.a - f.a : 0);
       }
