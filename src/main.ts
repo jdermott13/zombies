@@ -8,6 +8,8 @@ import { STATIONS } from './game/shop';
 import { BARRIERS } from './map/barriers';
 import { generate } from './map/generate';
 import { camp } from './maps/camp';
+import { sample } from './maps/sample';
+import { artFiles } from './game/art';
 import { drawMap } from './mapview';
 import { View } from './game/view';
 import { Lab, ShopUi, effects } from './shopui';
@@ -33,10 +35,13 @@ let game: Game, view: View;
 let playing = false;
 let wantSwap = false, wantDodge = false;
 let seed = 0;
+/** The art sample: one room, and one Shambler at a time. */
+let sampling = false;
 /** Makes a run ready to play. The same seed gives the same map. */
 const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   seed = from;
-  game = new Game(seed, startRound, (rng) => generate(camp, rng).map);
+  game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, (rng) => generate(camp, rng).map);
+  game.solo = sampling;
   view = new View(game, gfx, sound);
   place = '';
 };
@@ -65,8 +70,8 @@ function hud() {
   [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
   [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= ammo));
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
-  $('round').textContent = g.round ? `Round ${g.round}` : '';
-  $('scrip').textContent = `${g.scrip} scrip`;
+  $('round').textContent = g.round && !g.solo ? `Round ${g.round}` : '';
+  $('scrip').textContent = g.solo ? '' : `${g.scrip} scrip`;
   $('btn-use').hidden = !at && !block;
   if (block) {
     const { verb = 'Clear', name } = BARRIERS[block.kind];
@@ -164,7 +169,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
-  $('btn-map-new').hidden = paused;
+  $('btn-map-new').hidden = $('btn-sample').hidden = paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
   $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   $('menu').hidden = false;
@@ -173,12 +178,13 @@ function menu(title: string, note: string, button: string, paused: boolean) {
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
 function ended() {
   // Runs that skip ahead or start with upgrades are for testing, so they don't set records.
-  if (startRound === 1 && !lab.picked.length) {
+  if (startRound === 1 && !lab.picked.length && !sampling) {
     save.bestRound = Math.max(save.bestRound, game.round);
     save.bestKills = Math.max(save.bestKills, game.kills);
     writeSave(save);
   }
-  menu('You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
+  if (sampling) menu('You died', 'See the art sample again, or go back to the camp.', 'Back to the camp', false);
+  else menu('You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
   game.over = true;
 }
 const showMap = (on: boolean) => {
@@ -186,15 +192,17 @@ const showMap = (on: boolean) => {
   if (on) drawMap($<HTMLCanvasElement>('map-view'), game.arena.map, game.player);
 };
 const tap = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
-tap('btn-play', () => {
+const play = (room: boolean) => {
   sound.start();
-  if (game.over) newRun();
+  if (game.over || sampling !== room) { sampling = room; newRun(); }
   // The map was made ahead of time, so any round or upgrades picked since are added now.
-  else if (game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
+  if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
   $('menu').hidden = true;
   $('controls').hidden = false;
   playing = true;
-});
+};
+tap('btn-play', () => play(sampling && !game.over));
+tap('btn-sample', () => play(true));
 tap('btn-map', () => showMap(true));
 tap('btn-map-done', () => showMap(false));
 tap('btn-map-new', () => { newRun(); showMap(true); });
@@ -214,6 +222,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Map test', `A new camp every run. Pay to clear the ways out, and find the workbench for your rifle and the grindstone for your hatchet. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Art sample', `One room, the player and one kind of infected at final quality. The camp still uses stand-in shapes for everything else. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
-requestAnimationFrame((t) => { last = t; frame(t); });
+void gfx.load(artFiles).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));

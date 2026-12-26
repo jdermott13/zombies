@@ -10,7 +10,7 @@ export interface Station extends Pt { id: StationId; a?: number }
 /** A paid blockage. Infected climb over or push through it, unless it is `shut` to them too. */
 export interface Gate extends Pt { kind: string; a: number; span: number; price: number; blocks: Block[]; shut?: boolean }
 /** Paint on the ground: floorboards, planks, stains. */
-export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean }
+export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; /** Drawn as floorboards, not paint. */ boards?: boolean }
 /** Scenery that is only ever looked at. */
 export interface Decor extends Pt { kind: string; r: number; a: number }
 export interface Lamp extends Pt { radius: number; r: number; g: number; b: number; /** Sweeps in a circle this wide. */ sweep?: number }

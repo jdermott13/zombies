@@ -5,12 +5,16 @@ import { TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED, type Kind } from './infected';
 import { Scenery } from './scenery';
+import { place, print, type Art, type Tint } from './art';
+import { drawPlayer, drawShambler } from './figures';
 
 type Rgb = readonly [number, number, number];
-interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean }
-interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb; box?: boolean }
+interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
+interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb; box?: boolean; art?: Art; size?: number; dark?: number }
+/** Something left lying where it fell. */
+type Remains = { x: number; y: number; body: Corpse; age: number } | { x: number; y: number; art: Art; a: number; size: number }
 
-const BLOOD: Rgb = [0.3, 0.02, 0.02];
+const BLOOD: Rgb = [0.15, 0.012, 0.012];
 const FLESH: Rgb = [0.36, 0.05, 0.05];
 const LOOK: Record<Kind, { coat: Rgb; skin: Rgb; growth: Rgb }> = {
   shambler: { coat: [0.27, 0.15, 0.12], skin: [0.36, 0.36, 0.28], growth: [0.5, 0.38, 0.18] },
@@ -22,7 +26,11 @@ const LOOK: Record<Kind, { coat: Rgb; skin: Rgb; growth: Rgb }> = {
 const plank = (drops: Drop[], x: number, y: number, a: number) => { drops.push({ x, y, hw: 5.6, hh: 28, a, c: [0.24, 0.18, 0.12], box: true }); };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-/** Turns the game's state and events into pictures and sound. Placeholder shapes until the art stage. */
+/** Most bodies and pieces kept as solid things. Older ones, out of sight first, are flattened into the ground. */
+const KEEP = 90;
+const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
+
+/** Turns the game's state and events into pictures and sound. */
 export class View {
   readonly camera = new Camera();
   /** Brief freeze on heavy hits, in seconds. */
@@ -33,6 +41,11 @@ export class View {
   pain = 0;
   private gibs: Gib[] = [];
   private drops: Drop[] = [];
+  private remains: Remains[] = [];
+  /** How long ago each body fell. */
+  private fell = new WeakMap<Corpse, number>();
+  /** Seconds since the last shot, for recoil and the lever. */
+  private sinceShot = 9;
   private jets: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
   /** Spores breathed out by an infected about to attack. */
   private puffs: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
@@ -61,6 +74,7 @@ export class View {
     for (const e of events) switch (e.t) {
       case 'shot':
         this.muzzle = 0.07;
+        this.sinceShot = 0;
         camera.kick(e.a + Math.PI, Math.min(8, 4 + e.kick));
         sound.shot(e.kick);
         break;
@@ -89,14 +103,15 @@ export class View {
         this.spray(e.x, e.y, e.a, 12);
         const c = e.limb === 'arm' ? LOOK[e.kind].coat : e.limb === 'leg' ? [0.1, 0.1, 0.13] as const : LOOK[e.kind].skin;
         const [hw, hh] = e.limb === 'head' ? [6, 5.5] : e.limb === 'arm' ? [9, 3.2] : [10, 4];
-        this.throw(e.x, e.y, e.a, hw, hh, c);
-        for (let i = 0; i < 3; i++) this.throw(e.x, e.y, e.a, rand(1.5, 3.5), rand(1.5, 2.5), FLESH);
+        if (e.kind === 'shambler') this.fling(e.x, e.y, e.a, e.limb === 'arm' ? 'shFore' : e.limb === 'leg' ? 'shBoot' : 'shHead', 0.88);
+        else this.throw(e.x, e.y, e.a, hw, hh, c);
+        for (let i = 0; i < 4; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.45, 1));
         sound.gore();
         break;
       }
       case 'kill':
         this.freeze = e.blade ? 0.05 : e.head ? 0.045 : 0;
-        this.drops.push({ x: e.x, y: e.y, hw: 17, hh: 12, a: e.a, c: [0.24, 0.02, 0.02] });
+        this.drops.push({ x: e.x + Math.cos(e.a) * 30, y: e.y + Math.sin(e.a) * 30, hw: 0, hh: 0, a: e.a, c: BLOOD, art: Math.random() < 0.5 ? 'burst0' : 'burst1', size: rand(0.7, 1.05) });
         break;
       case 'ammo': sound.load(e.n); break;
       case 'hurt': this.pain = 1; this.freeze = 0.07; camera.kick(e.a, 7); sound.hurt(); break;
@@ -120,8 +135,13 @@ export class View {
   private spray(x: number, y: number, a: number, n: number) {
     for (let i = 0; i < n; i++) {
       const s = a + rand(-0.55, 0.55), d = rand(6, 62);
-      this.drops.push({ x: x + Math.cos(s) * d, y: y + Math.sin(s) * d, hw: rand(1.4, 5), hh: rand(1, 2.4), a: s, c: BLOOD });
+      this.drops.push({ x: x + Math.cos(s) * d, y: y + Math.sin(s) * d, hw: rand(1, 4.2), hh: rand(0.7, 1.7), a: s, c: BLOOD });
     }
+  }
+  /** Throws a piece of someone. */
+  private fling(x: number, y: number, a: number, art: Art, size: number) {
+    this.throw(x, y, a, 4, 3, FLESH);
+    Object.assign(this.gibs[this.gibs.length - 1], { art, size });
   }
   private throw(x: number, y: number, a: number, hw: number, hh: number, c: Rgb, dry = false) {
     const s = a + rand(-0.9, 0.9), v = rand(90, 210);
@@ -133,12 +153,16 @@ export class View {
     this.camera.update(dt, p.x, p.y, p.a, aiming);
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
+    this.sinceShot += dt;
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
       if (!b.dry && Math.random() < dt * 24) this.drops.push({ x: b.x, y: b.y, hw: rand(1, 2.4), hh: 1.2, a: b.a, c: BLOOD });
       // Once settled it becomes part of the ground, so gore can pile up all run at no cost.
-      if ((b.life -= dt) <= 0) this.drops.push(...(b.dry ? [] : [{ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] as const }]), { ...b });
+      if ((b.life -= dt) <= 0 && b.art) {
+        this.drops.push({ x: b.x, y: b.y, hw: 0, hh: 0, a: b.a, c: BLOOD, art: 'pool0', size: rand(0.12, 0.26) });
+        this.remains.push({ x: b.x, y: b.y, art: b.art, a: b.a, size: b.size ?? 1 });
+      } else if (b.life <= 0) this.drops.push(...(b.dry ? [] : [{ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] as const }]), { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
     for (const f of this.g.foes) if (f.bleed > 0 && Math.random() < dt * 5) this.drops.push({ x: f.x + rand(-7, 7), y: f.y + rand(-7, 7), hw: rand(1, 2.6), hh: rand(1, 2), a: rand(0, TAU), c: BLOOD });
@@ -161,14 +185,30 @@ export class View {
     this.jets = this.jets.filter((q) => q.life > 0);
     for (const q of this.puffs) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 1.3; }
     this.puffs = this.puffs.filter((q) => q.life > 0);
-    // Bodies that can no longer rise are also painted into the ground.
+    for (const k of this.g.corpses) this.fell.set(k, (this.fell.get(k) ?? 0) + dt);
+    // Bodies that can no longer rise are the view's to keep.
     const spent = this.g.corpses.filter((k) => !k.whole || k.rise <= 0);
     if (spent.length) {
-      for (const k of spent) this.settle(k);
+      for (const k of spent) { if (k.foe.kind === 'shambler') this.remains.push({ x: k.x, y: k.y, body: k, age: this.fell.get(k) ?? 0 }); else this.settle(k); }
       this.g.corpses = this.g.corpses.filter((k) => k.whole && k.rise > 0);
+    }
+    for (const q of this.remains) if ('body' in q) q.age += dt;
+    while (this.remains.length > KEEP) {
+      const far = this.remains.findIndex((q) => !this.g.seen(q)), [q] = this.remains.splice(Math.max(0, far), 1);
+      if ('body' in q) this.settle(q.body); else this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.a, c: BLOOD, art: q.art, size: q.size, dark: 0.8 });
     }
   }
   private settle(k: Corpse) {
+    if (k.foe.kind === 'shambler') {
+      const piece = (art: Art, fx: number, fy: number, turn: number, dark = 0.7) => this.drops.push({ x: k.x + Math.cos(k.a) * fx - Math.sin(k.a) * fy, y: k.y + Math.sin(k.a) * fx + Math.cos(k.a) * fy, hw: 0, hh: 0, a: k.a + turn, c: BLOOD, art, size: 0.88, dark });
+      piece('pool1', 0, 0, k.foe.trait * 6, 1);
+      if (!k.foe.crawling) { piece('shBoot', -19, -9, 0.2); piece('shBoot', -19, 9, -0.2); }
+      if (k.foe.arms[0]) piece('shFore', 12, -20, -0.7);
+      if (k.foe.arms[1]) piece('shFore', 12, 20, 0.7);
+      piece('shBody', 0, 0, 0);
+      if (k.head) piece('shHead', 12, 0, k.foe.trait - 0.5);
+      return;
+    }
     const look = LOOK[k.foe.kind], put = (fx: number, fy: number, hw: number, hh: number, c: Rgb, r = 0) =>
       this.drops.push({ x: k.x + Math.cos(k.a) * fx - Math.sin(k.a) * fy, y: k.y + Math.sin(k.a) * fx + Math.cos(k.a) * fy, hw, hh, a: k.a + r, c });
     if (!k.foe.crawling) { put(-16, -5, 10, 4, [0.1, 0.1, 0.13], 0.2); put(-16, 6, 10, 4, [0.1, 0.1, 0.13], -0.2); }
@@ -181,9 +221,11 @@ export class View {
 
   draw() {
     const { g, gfx } = this, p = g.player;
-    for (const d of this.drops.splice(0)) gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
+    for (const d of this.drops.splice(0)) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
     const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.arena.h);
     gfx.begin();
+    this.scenery.floor(gfx, cam);
+    gfx.marks();
     this.scenery.draw(gfx, cam, g.time, false);
     for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
     // Rings spread from anyone wading, so shallow water reads as something to walk through.
@@ -191,14 +233,19 @@ export class View {
       const run = (g.time * 0.9 + i * 0.5 + q.x * 0.001) % 1, r = 13 + run * 17, k = 1 - run;
       for (let j = 0; j < 22; j++) { const a = j * TAU / 22, d = r * (1 + 0.07 * Math.sin(a * 3 + q.x * 0.05 + g.time * 2)); gfx.shape(0, q.x - cam.x + Math.cos(a) * d, q.y - cam.y + Math.sin(a) * d, d * 0.17, 0.7 * k + 0.2, a + Math.PI / 2, 0, 0.15 + 0.1 * k, 0.19 + 0.11 * k, 0.17 + 0.11 * k); }
     }
-    for (const k of g.corpses) this.body(cam, k.foe, k.x, k.y, k.a, k.rise < 1.4 ? Math.sin(g.time * 40) * 1.2 : 0);
+    // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
+    for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
+    for (const k of g.corpses) if (k.foe.kind === 'shambler') this.bleed(cam, k, this.fell.get(k) ?? 0);
+    for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
+    for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
+    for (const k of g.corpses) if (k.foe.kind === 'shambler') this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0); else this.body(cam, k.foe, k.x, k.y, k.a, k.rise < 1.4 ? Math.sin(g.time * 40) * 1.2 : 0);
     for (const f of g.foes) this.foe(cam, f);
-    for (const b of this.gibs) gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
+    for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.over) this.playerShape(cam);
     this.scenery.draw(gfx, cam, g.time, true);
     const lights: Light[] = [];
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
-    if (this.muzzle > 0) lights.push({ ...at(44), radius: 280, r: 3, g: 2.1, b: 1.1 });
+    if (this.muzzle > 0) lights.push({ ...at(58), radius: 300, r: 3, g: 2.1, b: 1.1, clear: 34 });
     // Foxfire: the opened growth glows faintly, so an attack from outside the flashlight can still be seen coming.
     for (const f of g.foes) {
       const w = this.coil(f);
@@ -213,7 +260,7 @@ export class View {
     g.arena.map.lamps.forEach((q, i) => {
       const f = 0.86 + 0.09 * Math.sin(g.time * 7 + i * 3) + 0.05 * Math.sin(g.time * 23 + i), turn = g.time * 0.35 + i;
       const x = q.x - cam.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - cam.y + Math.sin(turn) * (q.sweep ?? 0);
-      if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f });
+      if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f, clear: 19 });
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
@@ -229,7 +276,7 @@ export class View {
       for (let i = 0; i + 3 < p.pts.length; i += 2) {
         let x = p.pts[i], y = p.pts[i + 1];
         const x2 = p.pts[i + 2], y2 = p.pts[i + 3], len = Math.hypot(x2 - x, y2 - y), a = Math.atan2(y2 - y, x2 - x);
-        const skip = i === 0 && p.kind !== 'shard' ? Math.min(40, len) : 0;
+        const skip = i === 0 && p.kind !== 'shard' ? Math.min(54, len) : 0;
         if (len - skip < 0.5) continue;
         x += Math.cos(a) * skip; y += Math.sin(a) * skip;
         // Long thin shapes are drawn in pieces so none is culled or stretched off screen.
@@ -256,7 +303,7 @@ export class View {
     for (const q of this.jets) gfx.shape(1, q.x - cam.x, q.y - cam.y, 5 * q.life + 2, 1.1, Math.atan2(q.vy, q.vx), 0, 0.85, 0.05, 0.05);
     // A blade in motion always leaves a visible edge, even outside the flashlight.
     const p = g.player, far = 34 + w.blade.reach;
-    const edge = (a: number, d: number, k: number) => gfx.shape(1, p.x - cam.x + Math.cos(a) * d, p.y - cam.y + Math.sin(a) * d, 1 + k, d * 0.13, a, 0, 0.75 * k, 0.8 * k, 0.85 * k);
+    const edge = (a: number, d: number, k: number) => gfx.shape(1, p.x - cam.x + Math.cos(a) * d, p.y - cam.y + Math.sin(a) * d, 0.8 + k, d * 0.13, a, 24, 1.5 * k, 1.6 * k, 1.7 * k);
     if (w.spinning > 0) {
       const head = p.a + (1 - w.spinning / 0.24) * TAU * w.swingSide;
       for (let i = 0; i < 18; i++) edge(head - i * 0.25 * w.swingSide, far, 1 - i / 20);
@@ -310,18 +357,38 @@ export class View {
   }
   /** 0 to 1 as an attack gets closer. The body tells it: it coils back, shudders, and the growth splits open. */
   private coil(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / INFECTED[f.kind].windup : 0; }
+  /** Darkens under a body until the ground around it is soaked. */
+  private bleed(cam: { x: number; y: number }, k: Corpse, age: number) {
+    const size = 0.95 * (1 - Math.exp(-age * 0.9)) + 0.12;
+    place(this.gfx, k.foe.trait > 0.5 ? 'pool0' : 'pool1', k.x - cam.x - Math.cos(k.a) * 4, k.y - cam.y - Math.sin(k.a) * 4, k.foe.trait * 6, 0, { sx: size });
+  }
+  private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
+    const f = k.foe, t = Math.min(1, age / 0.38), shake = stir * Math.sin(this.g.time * 40) * 1.3;
+    drawShambler(this.gfx, { x: k.x - cam.x + shake, y: k.y - cam.y, a: k.a, step: f.step, trait: f.trait, time: 0, tint: [1, 1, 1], arms: f.arms, legs: !f.crawling, head: k.head, coil: 0, leap: 0, reel: 1 - t, down: t * t });
+  }
+  private barbs(cam: { x: number; y: number }, f: Foe) {
+    const put = this.parts(cam, f.x, f.y, f.a);
+    for (let i = 0; i < Math.min(5, f.barbs); i++) put(1, Math.cos(i * 2.2 + f.trait * 6) * 8, Math.sin(i * 2.2 + f.trait * 6) * 9, 5, 0.9, 38, [0.7, 0.62, 0.5], i * 2.2 + f.trait * 6, 0.8);
+  }
   private foe(cam: { x: number; y: number }, f: Foe) {
+    const { g } = this;
     const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], w = this.coil(f), leap = f.lunge > 0 || f.swipe > 0;
     // Rot yellows whatever it has touched.
     const rot = f.rot > 0 ? 0.6 : 0;
     const c = (q: Rgb): Rgb => [(q[0] + rot * (0.36 - q[0])) * lit, (q[1] + rot * (0.38 - q[1])) * lit, (q[2] + rot * (0.12 - q[2])) * lit];
     // The growth pales toward the cold light that rotting wood gives off, and opens like a wound.
     const pale = (q: Rgb): Rgb => [q[0] + (0.75 - q[0]) * w, q[1] + (1 - q[1]) * w, q[2] + (0.72 - q[2]) * w], open = 1 + w * 0.8;
+    if (f.kind === 'shambler') {
+      const tint: Tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v) => v * (f.flash > 0 ? 1.7 : 1)) as unknown as Tint, waking = f.risen && f.stagger > 0 && f.hp >= INFECTED.shambler.hp * 0.6 ? f.stagger / 0.7 : 0;
+      drawShambler(this.gfx, { x: f.x - cam.x, y: f.y - cam.y, a: f.a, step: f.step, trait: f.trait, time: g.time, tint, arms: f.arms, legs: !f.crawling, head: true, coil: f.swipe > 0 && f.lunge <= 0 ? 0.5 : w, leap: leap ? 1 : 0, reel: waking ? 0 : Math.min(1, f.stagger / 0.22), down: waking });
+      this.barbs(cam, f);
+      return;
+    }
     const back = leap ? 5 : -8 * Math.min(1, w * 2.2), shake = leap ? 0 : w * 1.5;
     const jx = rand(-shake, shake), jy = rand(-shake, shake), cos = Math.cos(f.a), sin = Math.sin(f.a);
     // Feet stay planted while everything above them draws back.
     const feet = this.parts(cam, f.x, f.y, f.a), put = this.parts(cam, f.x + cos * back + jx, f.y + sin * back + jy, f.a), s = Math.sin(f.step * 1.6);
-    for (let i = 0; i < Math.min(5, f.barbs); i++) put(1, Math.cos(i * 2.2 + f.trait * 6) * 8, Math.sin(i * 2.2 + f.trait * 6) * 9, 5, 0.9, 38, [0.7, 0.62, 0.5], i * 2.2 + f.trait * 6, 0.8);
+    this.barbs(cam, f);
     if (f.kind === 'hound') {
       const gape = leap ? 1 : w;
       for (const [fx, fy, k] of [[9, -5, 1], [9, 5, -1], [-9, -5, -1], [-9, 5, 1]] as const) if (!f.crawling || fx > 0) feet(0, fx + s * 5 * k * (1 - w) + (leap ? Math.sign(fx) * 5 : 0), fy * (1 + w * 0.5), 5, 2, 6, c(look.skin));
@@ -351,42 +418,39 @@ export class View {
     else { put(0, 0, -3 * open, 4 * open, 5, 34 * low, pale(look.growth)); put(0, -3, 2 * open, 4 * open, 4, 34 * low, pale(look.growth)); }
   }
   private playerShape(cam: { x: number; y: number }) {
-    const { g } = this, p = g.player, s = Math.sin(p.step) * 7, put = this.parts(cam, p.x, p.y, p.a);
-    const coat: Rgb = [0.2, 0.25, 0.2], blink: number = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? 2 : 1;
-    const c = (q: Rgb): Rgb => [q[0] * blink, q[1] * blink, q[2] * blink];
-    put(0, s, -5, 8, 4, 6, [0.1, 0.1, 0.12]);
-    put(0, -s, 5, 8, 4, 6, [0.1, 0.1, 0.12]);
-    put(0, 0, 0, 8, 14, 22, c(coat));
-    put(0, 10, -8, 9, 4, 25, c(coat), 0.5);
-    put(0, 8, 8, 8, 4, 25, c(coat), -0.5);
-    const w = g.arsenal, tints = w.tints(g.weapon);
-    // Every upgrade leaves its own growth on the weapon.
-    const grow = (from: number, to: number, side: number, at = 1, turnBy = 0) => tints.forEach((t, i) => {
+    const { g, gfx } = this, p = g.player, w = g.arsenal, rifle = g.weapon === 'rifle';
+    const blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? 1.7 : 1, full = w.spinning > 0, long = w.blade.reach * 0.7;
+    const swing = full ? (1 - w.spinning / 0.24) * TAU * w.swingSide : w.sawing > 0 ? rand(-0.06, 0.06) : w.swing > 0 ? (0.5 - w.swing / 0.18) * 2.6 * w.swingSide : w.swingSide * 1.1;
+    drawPlayer(gfx, {
+      x: p.x - cam.x, y: p.y - cam.y, a: p.a, step: p.step, time: g.time, tint: [blink, blink, blink], rifle, swing, side: w.swingSide, long, swinging: full || w.swing > 0 || w.sawing > 0,
+      recoil: Math.max(0, 1 - this.sinceShot / 0.16), lever: (this.sinceShot - 0.17) / 0.33, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0,
+    }, () => this.growths(cam, swing, long));
+    if (this.muzzle > 0.02 && rifle) place(gfx, 'flash', p.x - cam.x + Math.cos(p.a) * 70, p.y - cam.y + Math.sin(p.a) * 70, p.a, 24, { sx: 0.75 + Math.random() * 0.3, flip: Math.random() < 0.5 });
+  }
+  /** What the upgrades have grown on the weapon. Plain shapes until the full set of art is drawn. */
+  private growths(cam: { x: number; y: number }, sw: number, long: number) {
+    const { g } = this, p = g.player, w = g.arsenal, tints = w.tints(g.weapon), put = this.parts(cam, p.x, p.y, p.a), cx = Math.cos(sw), sy = Math.sin(sw);
+    const grow = (from: number, to: number, side: number, at: number, turnBy = 0) => tints.forEach((t, i) => {
       const d = from + (to - from) * ((i * 0.618) % 1), o = (i % 2 ? 1 : -1) * side, cs = Math.cos(turnBy), sn = Math.sin(turnBy);
       put(0, 6 + cs * d - sn * o, at + sn * d + cs * o, 2.6, 2.1, 30, t, i, 0.6);
     });
     if (g.weapon === 'rifle') {
       const n = w.gun.pellets, lung = w.gun.form === 'lung', lamp = w.gun.form === 'lamp';
-      for (let i = 0; i < n; i++) put(1, 24, 1 + (i - (n - 1) / 2) * 3.2, 16, lung ? 2.6 : 1.5, 28, lamp ? [0.75, 0.55, 0.25] : [0.3, 0.3, 0.32], (i - (n - 1) / 2) * 0.05, 0.8);
-      put(1, 11, 1, 6, 2.6, 28, [0.3, 0.18, 0.1]);
-      if (lung) put(0, 16, 1, 8 + Math.sin(g.time * 3) * 1.2, 6 + Math.sin(g.time * 3), 29, [0.45, 0.4, 0.24], 0, 0.6);
-      if (lamp) put(0, 40, 1, 3.5, 3.5, 30, [1.6, 1.2, 0.6]);
-      for (let i = 0; i < w.gun.teeth; i++) { put(0, 25 + i * 4, i % 2 ? -5 : 7, 4, 3, 30, [0.5, 0.1, 0.1], 0, 1); put(1, 28 + i * 4, i % 2 ? -5 : 7, 1.4, 2.4, 31, [0.8, 0.76, 0.62]); }
-      grow(8, 34, 3);
+      if (n > 1 || lung || lamp) for (let i = 0; i < n; i++) put(1, 38, 4 + (i - (n - 1) / 2) * 3.2, 12, lung ? 2.6 : 1.3, 28, lamp ? [0.75, 0.55, 0.25] : [0.3, 0.3, 0.32], (i - (n - 1) / 2) * 0.05, 0.8);
+      if (lung) put(0, 24, 4, 8 + Math.sin(g.time * 3) * 1.2, 6 + Math.sin(g.time * 3), 29, [0.45, 0.4, 0.24], 0, 0.6);
+      if (lamp) put(0, 50, 4, 3.5, 3.5, 30, [1.6, 1.2, 0.6]);
+      for (let i = 0; i < w.gun.teeth; i++) { put(0, 33 + i * 4, i % 2 ? -2 : 10, 4, 3, 30, [0.5, 0.1, 0.1], 0, 1); put(1, 36 + i * 4, i % 2 ? -2 : 10, 1.4, 2.4, 31, [0.8, 0.76, 0.62]); }
+      grow(12, 42, 3, 4);
     } else {
-      const full = w.spinning > 0, long = w.blade.reach * 0.7;
-      const sw = full ? (1 - w.spinning / 0.24) * TAU * w.swingSide : w.sawing > 0 ? rand(-0.06, 0.06) : w.swing > 0 ? (0.5 - w.swing / 0.18) * 2.6 * w.swingSide : w.swingSide * 1.1;
-      const cx = Math.cos(sw), sy = Math.sin(sw);
-      put(1, 6 + (16 + long / 2) * cx, (16 + long / 2) * sy, 12 + long / 2, 1.8, 28, [0.4, 0.28, 0.16], sw);
+      const far = long + 8;
       if (w.blade.form === 'saw') {
-        put(1, 6 + (26 + long) * cx, (26 + long) * sy, 11, 3.4, 30, [0.55, 0.56, 0.58], sw, 1);
-        for (let i = 0; i < 7; i++) { const d = 16 + long + ((i * 3.2 + g.time * (w.sawing > 0 ? 90 : 0)) % 22); put(1, 6 + d * cx - 3.8 * sy, d * sy + 3.8 * cx, 1, 1.4, 31, [0.8, 0.8, 0.82], sw, 1); }
+        put(1, 6 + (26 + far) * cx, 4 + (26 + far) * sy, 11, 3.4, 30, [0.55, 0.56, 0.58], sw, 1);
+        for (let i = 0; i < 7; i++) { const d = 16 + far + ((i * 3.2 + g.time * (w.sawing > 0 ? 90 : 0)) % 22); put(1, 6 + d * cx - 3.8 * sy, 4 + d * sy + 3.8 * cx, 1, 1.4, 31, [0.8, 0.8, 0.82], sw, 1); }
       } else {
-        put(1, 6 + (27 + long) * cx, (27 + long) * sy, 4, 6.5, 30, w.harvest > 0 ? [0.8, 0.12, 0.1] : [0.6, 0.62, 0.65], sw, 1);
-        if (w.blade.echo) put(1, 6 + (22 + long) * cx, (22 + long) * sy, 2.5, 5, 30, [0.5, 0.52, 0.55], sw, 1);
+        if (w.harvest > 0) put(0, 6 + (28 + far) * cx, 4 + (28 + far) * sy, 4, 6, 30, [0.8, 0.12, 0.1], sw, 1);
+        if (w.blade.echo) put(1, 6 + (20 + far) * cx, 4 + (20 + far) * sy, 2.5, 5, 30, [0.5, 0.52, 0.55], sw, 1);
       }
-      grow(6, 22 + long, 2.5, 0, sw);
+      grow(12, 26 + far, 2.5, 3, sw);
     }
-    put(0, 2, 0, 7, 6.5, 32, c([0.26, 0.15, 0.1]));
   }
 }

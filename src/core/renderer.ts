@@ -1,19 +1,20 @@
 /**
  * WebGL2 renderer. Three passes at low internal resolution, then a pixel-exact upscale:
- *   1. surfaces: colour + height, and normals (sprites today are shapes; later, pixel art)
- *   2. light:    flashlight with ray-marched shadows, point lights, moonlight, layered fog
+ *   1. surfaces: colour + height, and facing + gloss + glow. Ground, then floors, then marks such as blood, then
+ *                everything standing. Art comes from one baked sheet; plain shapes fill in for what isn't drawn yet
+ *   2. light:    flashlight and lamps with ray-marched shadows, moonlight, layered fog
  *   3. present:  nearest-neighbour upscale to the screen
  */
-export interface Light { x: number; y: number; radius: number; r: number; g: number; b: number }
+export interface Light { x: number; y: number; radius: number; r: number; g: number; b: number; /** Throws shadows from everything further from it than this. */ clear?: number }
 /** A map as the renderer needs it: its size, what is painted on the ground, and what the ground is made of. */
 export interface Ground {
   w: number; h: number;
-  paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean }[];
+  paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean }[];
   land?: { cols: number; rows: number; pixels: Uint8Array };
 }
 export interface Flashlight { x: number; y: number; angle: number }
 
-const FLOATS = 12;
+const FLOATS = 16;
 const MAX_SHAPES = 4000;
 export const MAX_LIGHTS = 12;
 /** Most pixels the permanent layer of marks may hold. Bigger maps get a slightly coarser one. */
@@ -31,7 +32,7 @@ float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uDecals,uLand;
+uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uLand;
 ${NOISE}
 float h(vec2 w){ return noise(w*.09)*.6+noise(w*.31)*.4; }
 void main(){
@@ -44,7 +45,6 @@ void main(){
   float z=0., amp=2.2, wetness=0.;
   float brush=smoothstep(.44,.6,g.b);
   if(brush>0.){ float q=noise(w*.11+3.)*.55+noise(w*.23)*.45; c=mix(c,mix(vec3(.05,.065,.045),vec3(.13,.165,.09),q*q*1.5),brush*.92); z=brush*(5.+15.*q)/128.; amp=mix(amp,4.,brush); }
-  vec4 d=texture(uDecals,w/uWorld); c=mix(c,d.rgb/max(d.a,.01),d.a); wetness=d.a*.8;
   vec2 n=vec2(h(w+vec2(1,0))-a,h(w+vec2(0,1))-a)*-amp;
   float water=smoothstep(.05,.15,g.g);
   if(water>0.){
@@ -54,75 +54,112 @@ void main(){
     vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*mix(1.1,3.,swift);
     float pebble=smoothstep(.62,.74,noise(w*.16+9.)); vec3 bed=mix(vec3(.24,.255,.195),vec3(.165,.215,.185),depth)*(.75+.4*a)+pebble*vec3(.07,.07,.055);
     bed+=smoothstep(.86,1.05,r)*vec3(.035,.05,.05);
-    c=mix(c,mix(bed,vec3(.012,.018,.022),swift),water*(.92-.7*d.a*(1.-swift))); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,mix(.35,.95,swift),water);
+    c=mix(c,mix(bed,vec3(.012,.018,.022),swift),water*.92); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,mix(.35,.95,swift),water);
   }
-  surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,1.);
+  surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,0.);
 }`;
 
 const VS_SHAPE = `#version 300 es
-layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMisc; layout(location=2) in vec4 aCol;
-uniform vec2 uRes; out vec2 q; out vec4 col; flat out vec4 misc;
+layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMisc; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aArt;
+uniform vec2 uRes; out vec2 q; out vec4 col; flat out vec4 misc; flat out vec4 art; flat out vec2 mirror;
 void main(){
-  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; q=c; col=aCol; misc=aMisc;
+  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; q=c; col=aCol; misc=aMisc; art=aArt; mirror=sign(aPos.zw);
   float s=sin(aMisc.x),k=cos(aMisc.x); vec2 p=c*aPos.zw; p=vec2(p.x*k-p.y*s,p.x*s+p.y*k)+aPos.xy;
   gl_Position=vec4(p.x/uRes.x*2.-1.,1.-p.y/uRes.y*2.,0,1);
 }`;
 
+/** Reads a piece of baked art. Four samples a pixel keep edges crisp at any angle. */
+const SHEET = `
+uniform sampler2D uColor,uForm,uExtra;
+float art4(vec2 q,vec4 r,out vec3 c,out vec3 f,out vec3 e){
+  vec2 u=mix(r.xy,r.zw,q*.5+.5),dx=dFdx(u)*.25,dy=dFdy(u)*.25; c=f=e=vec3(0.); float n=0.;
+  for(int i=0;i<4;i++){ vec2 p=u+dx*(i<2?-1.:1.)+dy*((i&1)==0?-1.:1.); vec3 x=textureLod(uExtra,p,1.).rgb; n+=x.b; c+=textureLod(uColor,p,1.).rgb*x.b; f+=textureLod(uForm,p,1.).rgb*x.b; e+=x*x.b; }
+  if(n>0.){ c/=n; f/=n; e/=n; } return n*.25; }`;
+
 const FS_SHAPE = `#version 300 es
-precision highp float; in vec2 q; in vec4 col; flat in vec4 misc;
+precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 art; flat in vec2 mirror;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
+${SHEET}
 void main(){
-  vec2 n; float e;
+  vec2 n; float e; float s=sin(misc.x),k=cos(misc.x);
+  if(misc.y>1.5){
+    vec3 c,f,x; if(art4(q,art,c,f,x)<.5) discard;
+    n=(f.xy*2.-1.)*mirror; n=vec2(n.x*k-n.y*s,n.x*s+n.y*k);
+    surf=vec4(c*col.rgb,misc.z+f.z*.5*misc.w); norm=vec4(n*.5+.5,x.r*col.a,x.g); return;
+  }
   if(misc.y<.5){ float r=length(q); if(r>1.) discard; n=q*r; e=r; }
   else { vec2 a=abs(q); n=sign(q)*smoothstep(.7,1.,a); e=max(a.x,a.y); }
-  float s=sin(misc.x),k=cos(misc.x); n=vec2(n.x*k-n.y*s,n.x*s+n.y*k)*.9;
-  float g=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9,78.2)))*43758.5);
-  surf=vec4(col.rgb*(.88+.2*g)*(e>.88?.55:1.),misc.z); norm=vec4(n*.5+.5,col.a,1.);
+  n=vec2(n.x*k-n.y*s,n.x*s+n.y*k)*.9;
+  float g=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9,78.2)))*43758.5), hot=max(1.,max(col.r,max(col.g,col.b)));
+  surf=vec4(col.rgb/hot*(.88+.2*g)*(e>.88?.55:1.),misc.z); norm=vec4(n*.5+.5,col.a,min(1.,(hot-1.)*.5));
 }`;
 
 const FS_DECAL = `#version 300 es
-precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; out vec4 o;
-void main(){ if(misc.y<.5&&length(q)>1.) discard; o=vec4(col.rgb*.85,.85); }`;
+precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 art; out vec4 o;
+${SHEET}
+void main(){
+  if(misc.y>1.5){ vec3 c,f,x; if(art4(q,art,c,f,x)<.5) discard; o=vec4(c*col.rgb*.92,.92); return; }
+  if(misc.y<.5&&length(q)>1.) discard; o=vec4(col.rgb*.85,.85);
+}`;
+
+/** Lays the marks over the ground and floors, leaving their height alone. Fresh blood shines, and water thins it. */
+const FS_MARKS = `#version 300 es
+precision highp float; in vec2 uv; layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
+uniform vec2 uRes,uCam,uWorld; uniform sampler2D uDecals,uLand;
+void main(){
+  vec2 w=floor(uCam+vec2(uv.x,1.-uv.y)*uRes)+.5; vec4 d=texture(uDecals,w/uWorld); if(d.a<.02) discard;
+  float g=texture(uLand,w/uWorld).g, a=d.a*(1.-.35*smoothstep(.05,.15,g))*(1.-.9*smoothstep(.55,.75,g)); vec3 c=d.rgb/d.a;
+  surf=vec4(c,a); norm=vec4(.5,.5,c.r>c.g*2.2?.85:.15,a*.75);
+}`;
 
 const FS_LIGHT = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
 uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog;
 uniform int uCount; uniform vec4 uL[${MAX_LIGHTS}]; uniform vec3 uLC[${MAX_LIGHTS}];
 ${NOISE}
+float high(vec2 p){ return texture(uSurf,vec2(p.x/uRes.x,1.-p.y/uRes.y)).a*128.; }
+/** How much of a light reaches a point past everything standing between them. */
+float reach(vec2 p,float h,vec2 to,float lz,float clear,int n,float j){
+  vec2 d=to-p; float l=length(d),hid=0.;
+  for(int i=0;i<n;i++){ float k=(float(i)+j)/float(n); if(l*(1.-k)<clear) break; if(l*k>2.5) hid=max(hid,(high(p+d*k)-mix(h,lz,k)-1.5)*.17); }
+  return 1.-min(1.,hid);
+}
 void main(){
   vec2 p=vec2(uv.x,1.-uv.y)*uRes; p=floor(p)+.5;
-  vec4 s=texture(uSurf,uv); vec3 nm=texture(uNorm,uv).xyz; float h=s.a*128.;
+  vec4 s=texture(uSurf,uv), nm=texture(uNorm,uv); float h=s.a*128.;
   vec3 N=vec3(nm.xy*2.-1.,0.); N.z=sqrt(max(.05,1.-dot(N.xy,N.xy)));
-  vec2 w=p+uCam; float t=uTime;
+  vec2 w=p+uCam; float t=uTime, j=fract(52.98*fract(dot(floor(w),vec2(.0671,.00584))));
   float fog=noise(w*.007+vec2(t*.05,t*.02))*.6+noise(w*.021-vec2(t*.07,0))*.4; fog=min(1.35,smoothstep(.28,.8,fog)*uFog+max(0.,uFog-1.)*.35);
-  vec3 c=s.rgb*vec3(.22,.31,.40)*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
+  // Anything standing close by darkens what lies at its foot.
+  float near=0.; for(int i=0;i<8;i++){ float a=float(i)*.785+j; near+=clamp((high(p+vec2(cos(a),sin(a))*(3.+4.*fract(j*7.+float(i)*.37)))-h-1.)*.055,0.,1.); }
+  float open=1.-.62*min(1.,near*.24);
+  vec3 c=s.rgb*vec3(.22,.31,.40)*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
   // flashlight
   vec2 d=uFlash.xy-p; float dist=length(d)+.001; vec2 dir=d/dist;
   float off=acos(clamp(dot(-dir,vec2(cos(uFlash.z),sin(uFlash.z))),-1.,1.));
-  float cone=smoothstep(.52,.34,off)*smoothstep(560.,60.,dist);
-  float lit=0., air=0.;
+  float cone=smoothstep(.52,.34,off)*smoothstep(580.,90.,dist), air=0.;
   if(cone>.002){
-    lit=1.; air=1.; const float LZ=34.;
-    float j=hash(p)*.8;
-    for(int i=0;i<30;i++){
-      float k=(float(i)+j)/30.; if(dist*(1.-k)<22.) break;
-      vec2 sp=p+d*k; float oh=texture(uSurf,vec2(sp.x/uRes.x,1.-sp.y/uRes.y)).a*128.;
-      if(dist*k>5. && oh>mix(h,LZ,k)+3.) lit=min(lit,.0);
-      if(oh>30.) air=min(air,.15);
-    }
-    float nl=max(0.,dot(N,normalize(vec3(d,30.))));
+    float lit=reach(p,h,uFlash.xy,34.,22.,34,j); air=1.;
+    for(int i=0;i<8;i++) if(high(p+d*(float(i)+j)*.125*max(0.,1.-22./dist))>42.) air=min(air,.15);
+    float nl=max(0.,dot(N,normalize(vec3(d,30.+dist*.12))));
     float spec=pow(max(0.,dot(N,normalize(vec3(dir,1.6)))),30.)*nm.z;
-    c+=cone*lit*(s.rgb*nl*4.2+spec*.7)*vec3(1.,.88,.66);
+    c+=cone*lit*open*(s.rgb*nl*3.3*mix(.5,1.,smoothstep(20.,130.,dist))+spec*.55)*vec3(1.,.88,.66);
   }
-  float spill=exp(-dist*dist/2600.); c+=s.rgb*spill*.9*vec3(1.,.85,.65);
+  float spill=exp(-dist*dist/2600.); c+=s.rgb*spill*open*(.12+1.35*pow(max(0.,dot(N,normalize(vec3(d,26.)))),1.5))*vec3(1.,.85,.65);
   for(int i=0;i<uCount;i++){
-    vec2 e=uL[i].xy-p; float a=max(0.,1.-length(e)/uL[i].z); 
-    c+=s.rgb*a*a*max(0.,dot(N,normalize(vec3(e,40.))))*uLC[i]*2.4+uLC[i]*a*a*fog*.10;
+    vec2 e=uL[i].xy-p; float l=length(e),a=max(0.,1.-l/uL[i].z); if(a<=0.) continue; a*=a;
+    float lit=uL[i].w>0.?reach(p,h,uL[i].xy,46.,uL[i].w,18,j):1.;
+    vec3 L=normalize(vec3(e,40.)); float spec=pow(max(0.,dot(N,normalize(L+vec3(0,0,1)))),28.)*nm.z;
+    c+=a*lit*open*(s.rgb*max(0.,dot(N,L))*1.75+spec*.45)*uLC[i]+uLC[i]*a*fog*.10;
   }
+  c+=s.rgb*nm.a*2.2;
   c=c*(1.-.35*min(fog,1.2))+fog*vec3(.026,.034,.040);
   c+=cone*air*(.03+.13*fog)*vec3(1.,.92,.76);
-  c=c/(c+.62)*1.5; c=pow(max(c,0.),vec3(.78));
-  float v=length((uv-.5)*vec2(1.,.8)); o=vec4(c*(1.-v*v*.9),1.);
+  c=c/(c+.62)*1.5; c=pow(max(c,0.),vec3(.86));
+  float v=length((uv-.5)*vec2(1.,.8)); c*=1.-v*v*.9;
+  // A limited number of shades with a trace of dithering, so light falls in steps the way the art is drawn.
+  ivec2 b=ivec2(p)&3; float dither=float(((b.x^b.y)&1)*8+(b.y&1)*4+(((b.x^b.y)>>1)&1)*2+((b.y>>1)&1))/16.-.47;
+  o=vec4(floor(c*48.+.5+dither*.6)/48.,1.);
 }`;
 
 const FS_COPY = `#version 300 es
@@ -136,9 +173,13 @@ export class Renderer {
   private markScale = 1;
   private land!: WebGLTexture;
   private gl: WebGL2RenderingContext;
-  private prog!: Record<'ground' | 'shape' | 'decal' | 'light' | 'copy', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
+  private prog!: Record<'ground' | 'shape' | 'decal' | 'marks' | 'light' | 'copy', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
   private data = new Float32Array(MAX_SHAPES * FLOATS);
   private count = 0;
+  /** Everything queued before this lies flat, under the marks. */
+  private flat = 0;
+  private sheet: ImageBitmap[] = [];
+  private art: WebGLTexture[] = [];
   private stamps: number[] = [];
   private buf!: WebGLBuffer;
   private vaoShapes!: WebGLVertexArrayObject;
@@ -180,7 +221,7 @@ export class Renderer {
       return { p, u: (n: string) => { if (!cache.has(n)) cache.set(n, gl.getUniformLocation(p, n)); return cache.get(n)!; } };
     };
     this.prog = {
-      ground: make(VS_FULL, FS_GROUND), shape: make(VS_SHAPE, FS_SHAPE), decal: make(VS_SHAPE, FS_DECAL),
+      ground: make(VS_FULL, FS_GROUND), shape: make(VS_SHAPE, FS_SHAPE), decal: make(VS_SHAPE, FS_DECAL), marks: make(VS_FULL, FS_MARKS),
       light: make(VS_FULL, FS_LIGHT), copy: make(VS_FULL, FS_COPY),
     };
     this.vaoEmpty = gl.createVertexArray()!;
@@ -189,12 +230,39 @@ export class Renderer {
     gl.bindVertexArray(this.vaoShapes);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
       gl.vertexAttribDivisor(i, 1);
     }
+    this.from(0);
+    this.hang();
     this.ground();
+  }
+  /** Points the shape attributes at the nth queued shape. */
+  private from(n: number) {
+    const gl = this.gl;
+    for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, n * FLOATS * 4 + i * 16);
+  }
+  /** Loads the baked art: colour; facing and height; gloss, glow and coverage. */
+  async load(urls: string[]) {
+    this.sheet = await Promise.all(urls.map(async (u) => {
+      const got = await fetch(u);
+      if (!got.ok) throw new Error(`missing art: ${u}`);
+      return createImageBitmap(await got.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    }));
+    this.hang();
+  }
+  private hang() {
+    const gl = this.gl;
+    for (const t of this.art) gl.deleteTexture(t);
+    this.art = (this.sheet.length ? this.sheet : [null, null, null]).map((img) => {
+      const t = this.texture(img?.width ?? 1, img?.height ?? 1, gl.LINEAR, img ? 3 : 1);
+      if (!img) return t;
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+      return t;
+    });
   }
   /** Loads a map, with the ground clean of any earlier run. */
   setGround(world: Ground) {
@@ -215,12 +283,12 @@ export class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
     this.land = this.texture(land?.cols ?? 1, land?.rows ?? 1, gl.LINEAR);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, land?.cols ?? 1, land?.rows ?? 1, gl.RGBA, gl.UNSIGNED_BYTE, land?.pixels ?? new Uint8Array(4));
-    for (const p of paint) this.stamp(p.x, p.y, p.hw, p.hh, p.a, p.c[0], p.c[1], p.c[2], p.round ? 0 : 1);
+    for (const p of paint) if (!p.boards) this.stamp(p.x, p.y, p.hw, p.hh, p.a, p.c[0], p.c[1], p.c[2], p.round ? 0 : 1);
   }
-  private texture(w: number, h: number, filter: number) {
+  private texture(w: number, h: number, filter: number, levels = 1) {
     const gl = this.gl, t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -256,17 +324,30 @@ export class Renderer {
     this.fbLit = this.target(this.lit);
   }
 
-  begin() { this.count = 0; }
+  begin() { this.count = this.flat = 0; }
+  /** Marks go on top of everything queued so far, and under everything queued after. */
+  marks() { this.flat = this.count; }
+  /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
+  sprite(r: readonly [number, number, number, number], x: number, y: number, hw: number, hh: number, rot: number, z: number, red = 1, green = 1, blue = 1, gloss = 1, tall = 1) {
+    const m = Math.max(Math.abs(hw), Math.abs(hh)) * 1.5;
+    if (this.count >= MAX_SHAPES || x < -m || y < -m || x > this.width + m || y > this.height + m) return;
+    this.data.set([x, y, hw, hh, rot, 2, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3]], this.count++ * FLOATS);
+  }
   /** Queue a shape in screen space. kind 0 = ellipse, 1 = box. z is its height, which decides the shadow it throws. */
   shape(kind: 0 | 1, x: number, y: number, hw: number, hh: number, rot: number, z: number, r: number, g: number, b: number, gloss = 0) {
     const m = Math.max(hw, hh);
     if (this.count >= MAX_SHAPES || x < -m * 1.5 || y < -m * 1.5 || x > this.width + m * 1.5 || y > this.height + m * 1.5) return;
-    this.data.set([x, y, hw, hh, rot, kind, z / 128, 0, r, g, b, gloss], this.count++ * FLOATS);
+    this.data.set([x, y, hw, hh, rot, kind, z / 128, 0, r, g, b, gloss, 0, 0, 0, 0], this.count++ * FLOATS);
   }
   /** Paint a permanent mark on the ground, in world space. */
   stamp(x: number, y: number, hw: number, hh: number, rot: number, r: number, g: number, b: number, kind: 0 | 1 = 0) {
-    this.stamps.push(x, this.world.h - y, hw, hh, -rot, kind, 0, 0, r, g, b, 0);
+    this.stamps.push(x, this.world.h - y, hw, hh, -rot, kind, 0, 0, r, g, b, 0, 0, 0, 0, 0);
   }
+  /** The same with a piece of baked art. */
+  print(a: readonly [number, number, number, number], x: number, y: number, hw: number, hh: number, rot: number, r = 1, g = r, b = r) {
+    this.stamps.push(x, this.world.h - y, hw, -hh, -rot, 2, 0, 0, r, g, b, 0, a[0], a[1], a[2], a[3]);
+  }
+  private pin(u: (n: string) => WebGLUniformLocation | null) { ['uColor', 'uForm', 'uExtra'].forEach((n, i) => this.bind(2 + i, this.art[i], u(n))); }
 
   /** `fog` is how thick it hangs here, where 1 is usual. */
   draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[], fog = 1) {
@@ -281,6 +362,7 @@ export class Renderer {
       gl.viewport(0, 0, Math.floor(this.world.w * this.markScale), Math.floor(this.world.h * this.markScale));
       gl.useProgram(this.prog.decal.p);
       gl.uniform2f(this.prog.decal.u('uRes'), this.world.w, this.world.h);
+      this.pin(this.prog.decal.u);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch);
       gl.bindVertexArray(this.vaoShapes);
       gl.enable(gl.BLEND);
@@ -297,15 +379,24 @@ export class Renderer {
     gl.uniform2f(g.u('uCam'), camX, camY);
     gl.uniform2f(g.u('uWorld'), this.world.w, this.world.h);
     gl.uniform1f(g.u('uTime'), time % 3600);
-    this.bind(0, this.decals, g.u('uDecals'));
     this.bind(1, this.land, g.u('uLand'));
     gl.bindVertexArray(this.vaoEmpty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.useProgram(this.prog.shape.p);
-    gl.uniform2f(this.prog.shape.u('uRes'), this.width, this.height);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * FLOATS);
-    gl.bindVertexArray(this.vaoShapes);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
+    this.batch(0, this.flat);
+    const m = this.prog.marks;
+    gl.useProgram(m.p);
+    gl.uniform2f(m.u('uRes'), this.width, this.height);
+    gl.uniform2f(m.u('uCam'), camX, camY);
+    gl.uniform2f(m.u('uWorld'), this.world.w, this.world.h);
+    this.bind(0, this.decals, m.u('uDecals'));
+    this.bind(1, this.land, m.u('uLand'));
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.bindVertexArray(this.vaoEmpty);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+    this.batch(this.flat, this.count);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbLit);
     const l = this.prog.light;
@@ -320,7 +411,7 @@ export class Renderer {
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {
       const q = lights[i];
-      this.lp.set([q.x, q.y, q.radius, 0], i * 4);
+      this.lp.set([q.x, q.y, q.radius, q.clear ?? 0], i * 4);
       this.lc.set([q.r, q.g, q.b], i * 3);
     }
     gl.uniform1i(l.u('uCount'), n);
@@ -334,6 +425,18 @@ export class Renderer {
     gl.useProgram(this.prog.copy.p);
     this.bind(0, this.lit, this.prog.copy.u('uSurf'));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  /** Draws a run of the queued shapes. */
+  private batch(from: number, to: number) {
+    const gl = this.gl, { p, u } = this.prog.shape;
+    if (to <= from) return;
+    gl.useProgram(p);
+    gl.uniform2f(u('uRes'), this.width, this.height);
+    this.pin(u);
+    gl.bindVertexArray(this.vaoShapes);
+    this.from(from);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, to - from);
+    this.from(0);
   }
   private bind(unit: number, tex: WebGLTexture, loc: WebGLUniformLocation | null) {
     const gl = this.gl;

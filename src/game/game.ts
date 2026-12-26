@@ -74,6 +74,8 @@ export class Game {
   toSpawn = 0;
   rest = 2;
   over = false;
+  /** Sends a single infected at a time instead of rounds. */
+  solo = false;
   time = 0;
   foes: Foe[] = [];
   corpses: Corpse[] = [];
@@ -392,6 +394,12 @@ export class Game {
   // --- rounds ---
   static size(round: number) { return Math.round(5 + round * 2.6); }
   private runRound(dt: number) {
+    // One at a time, with a breather between.
+    if (this.solo) {
+      if (this.foes.length) this.rest = 2.5;
+      else if ((this.rest -= dt) <= 0) this.spawn();
+      return;
+    }
     if (this.rest > 0) {
       if ((this.rest -= dt) > 0) return;
       this.round++;

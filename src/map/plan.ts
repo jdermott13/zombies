@@ -46,7 +46,7 @@ export class Plan {
     const n = Math.max(1, Math.round(h / 13)), cos = Math.cos(a), sin = Math.sin(a);
     for (let i = 0; i < n; i++) {
       const o = (i + 0.5) / n * h - h / 2, k = this.rng.range(0.8, 1.15), trim = this.rng.range(0, 5);
-      this.paint.push({ x: x - sin * o, y: y + cos * o, hw: w / 2 - trim, hh: h / n / 2 - 0.8, a, c: [c[0] * k, c[1] * k, c[2] * k] });
+      this.paint.push({ x: x - sin * o, y: y + cos * o, hw: w / 2 - trim, hh: h / n / 2 - 0.8, a, c: [c[0] * k, c[1] * k, c[2] * k], boards: true });
     }
     return this;
   }
