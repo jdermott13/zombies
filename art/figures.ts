@@ -97,23 +97,25 @@ export function playerHead() {
   q.crease(-4, -3.5, 0, -4.6, 0.35, -0.6, 1, hex('161a17')); for (let i = 0; i < 4; i++) q.limb(-3.7 + i * 1.1, -2.9 - i * 0.3, 0.22, 7.4, -3.4 + i * 1.1, -4.7 - i * 0.2, 0.22, 6.6, hex('b8a878'));
   return q;
 }
-/** Sleeve from the shoulder at the left to the elbow at the right. */
-export function playerUpper() {
-  const q = new Clay(24, 16), d = new Dice(6), coat = cloth(COAT, COATWORN);
-  q.limb(-6, 0, 4.7, 1, 6.5, 0, 3.8, 1, coat, { id: 1, rough: 0.7 });
-  for (let i = 0; i < 6; i++) q.crease(-5 + i * 2.3, -5, -4 + i * 2.3 + d.in(-1, 1), 5, 0.6, i % 2 ? 0.8 : -0.8, 1);
-  q.path([[-9, 0.5, 0.65, 6.2], [-4, -1.2, 0.7, 6.4], [1, 0.9, 0.7, 6], [7, -0.4, 0.6, 5.4]], hex('5c1715'), { gloss: 0.8, id: 8 });
+/** A whole arm, straight: shoulder at -21, elbow about -4, palm at 14. The game bends it. */
+export function playerArm() {
+  const q = new Clay(58, 16), d = new Dice(6), coat = cloth(COAT, COATWORN), glove = leather(hex('4a3420'));
+  q.path([[-23, 0, 5.6, 1], [-12, 0, 5, 1], [-3, 0.1, 4.8, 1], [7.5, 0, 3.7, 1.2]], coat, { id: 1, rough: 0.6 });
+  // Creases crowd where the elbow bends and thin out either side.
+  for (let i = 0; i < 9; i++) { const x = -4 + (i - 4) * (1.3 + Math.abs(i - 4) * 0.35); q.crease(x + d.in(-0.6, 0.6), -5.2, x + d.in(-1.2, 1.2), 5.2, 0.5, (i % 2 ? 0.55 : -0.6) * (1.2 - Math.abs(i - 4) * 0.13), 1); }
+  q.limb(7.8, -3, 1, 2.1, 7.8, 3, 1, 2.1, dim(COATWORN, 0.62), { id: 1 });
+  // A closed hand: the back of the glove, with the fingers curling under.
+  q.blob(12.6, 0, 4.7, 3.7, 1.2, 3.4, glove, { id: 3, gloss: 0.2 });
+  for (let i = 0; i < 4; i++) q.limb(14.4, -2.5 + i * 1.65, 1, 2.8, 17.2 - Math.abs(i - 1.3) * 0.5, -2.2 + i * 1.45, 0.95, 1.5, glove, { id: 3, gloss: 0.2 });
+  q.limb(11, -2.8, 1.2, 2, 15.6, -3.9, 1, 1.6, glove, { id: 3, gloss: 0.2 });
+  for (let i = 0; i < 4; i++) q.blob(14.5, -2.4 + i * 1.6, 0.75, 0.65, 3.9, 0.5, hex('6d5233'), { id: 3 });
+  q.path([[-22, 0.8, 0.6, 6.2], [-15, -1.3, 0.65, 6], [-8, 1, 0.65, 5.9], [-1, -0.8, 0.6, 5.8], [6, 0.7, 0.5, 5]], hex('5c1715'), { gloss: 0.8, id: 8 });
   return q;
 }
-export function playerFore() {
-  const q = new Clay(26, 16), d = new Dice(7), coat = cloth(COAT, COATWORN), glove = leather(hex('5c4128'));
-  q.limb(-8, 0, 3.9, 1, 2, 0, 3.4, 1, coat, { id: 1, rough: 0.6 });
-  for (let i = 0; i < 4; i++) q.crease(-7 + i * 2.6, -4.5, -6 + i * 2.6 + d.in(-1, 1), 4.5, 0.55, i % 2 ? 0.7 : -0.7, 1);
-  q.limb(2.3, -3.4, 1.2, 2, 2.3, 3.4, 1.2, 2, dim(COATWORN, 0.75), { id: 2 });
-  q.blob(6.4, 0, 3.9, 3.7, 1, 3.6, glove, { id: 3, gloss: 0.2 });
-  for (let i = 0; i < 4; i++) q.path([[7.4, -2.7 + i * 1.75, 1, 2.9], [9.7, -2.6 + i * 1.7, 0.95, 2.5], [10.6, -1.8 + i * 1.3, 0.85, 0.8]], glove, { id: 4, gloss: 0.2 });
-  q.limb(4.6, 3, 1.2, 2, 8, 4.4, 1, 1.5, glove, { id: 4, gloss: 0.2 });
-  for (let i = 0; i < 4; i++) q.blob(7.3, -2.6 + i * 1.75, 0.8, 0.7, 3.9, 0.6, hex('8a6a44'), { id: 5 });
+/** Fingers closed over a handle, drawn on top of whatever is held. */
+export function fist() {
+  const q = new Clay(12, 12), glove = leather(hex('4a3420'));
+  for (let i = 0; i < 4; i++) q.path([[-2.7 + i * 1.7, 2.6, 0.95, 0.6], [-2.6 + i * 1.7, 0, 1, 1.6], [-2.6 + i * 1.7, -2.4, 0.9, 0.8]], glove, { id: 1, gloss: 0.2 });
   return q;
 }
 export function boot(pants: Rgb, c: Rgb, seed: number, torn = false) {
@@ -236,25 +238,68 @@ export function shamblerHead() {
   threads(q, 1, 2, 5, 7, 0, d, hex('4c2b2a'), 0.3);
   return q;
 }
-export function shamblerUpper() {
-  const q = new Clay(26, 16), d = new Dice(31);
-  q.limb(-7, 0, 5, 1, 6.5, 0.2, 3.4, 1, deadSkin, { id: 5, gloss: 0.12, rough: 0.7 });
-  q.limb(-7, 0, 5.6, 1, 1.8, 0, 5, 1, (x, y, t) => mix(PLAID(x, y, t), hex('2a211a'), smooth(0.5, 0.75, fbm(x * 0.3, y * 0.3 + 9)) * 0.6), { id: 1, rough: 1 });
-  for (let i = 0; i < 5; i++) q.crease(-6 + i * 1.9, -5.5, -5.5 + i * 1.9 + d.in(-1, 1), 5.5, 0.6, i % 2 ? 0.9 : -0.9, 1);
-  for (let i = 0; i < 16; i++) { const y = d.in(-4.8, 4.8); q.limb(1.4, y, 0.8, 4.6 - Math.abs(y) * 0.5, d.in(3, 6.5), y * 0.8 + d.in(-0.6, 0.6), 0.25, 3.6 - Math.abs(y) * 0.4, PLAID, { id: 1 }); }
+/** A whole arm, straight: shoulder at -21, elbow about -4, palm at 15. */
+export function shamblerArm() {
+  const q = new Clay(66, 22), d = new Dice(31), shirt: Fill = (x, y, t) => mix(PLAID(x, y, t), hex('2a211a'), smooth(0.5, 0.75, fbm(x * 0.3, y * 0.3 + 9)) * 0.6);
+  q.path([[-22, 0, 5, 1], [-12, 0, 4.4, 1], [-4, 0.2, 3.7, 1], [2, 0.2, 3.3, 1], [11, -0.1, 2.3, 1]], deadSkin, { id: 5, gloss: 0.13, rough: 0.6 });
+  q.path([[-23, 0, 5.6, 1], [-14, 0, 5.1, 1], [-7.5, 0.1, 4.7, 1]], shirt, { id: 1, rough: 0.9 });
+  for (let i = 0; i < 6; i++) q.crease(-20 + i * 2.4, -5.5, -20 + i * 2.4 + d.in(-1, 1), 5.5, 0.6, i % 2 ? 0.7 : -0.7, 1);
+  for (let i = 0; i < 18; i++) { const y = d.in(-4.5, 4.5); q.limb(-8, y, 0.8, 4.8 - Math.abs(y) * 0.5, d.in(-6, -2.5), y * 0.82 + d.in(-0.6, 0.6), 0.25, 4 - Math.abs(y) * 0.42, PLAID, { id: 1 }); }
+  // Hand: long fingers, slightly hooked, worn through to bone at the tips.
+  q.blob(14, 0, 3.7, 3.3, 0.8, 2.6, deadSkin, { id: 5, gloss: 0.14 });
+  for (let i = 0; i < 4; i++) { const y = -2.4 + i * 1.6, s = (i - 1.5) * 0.55, l = 6 - Math.abs(i - 1.4) * 0.9; q.path([[15.6, y, 1.05, 2.2], [16 + l * 0.55, y + s, 0.9, 2.9], [16 + l, y + s * 0.9, 0.68, 1.5]], deadSkin, { id: 5, gloss: 0.14 }); q.limb(16 + l, y + s * 0.9, 0.6, 1.6, 17.7 + l, y + s * 0.8, 0.2, 0.7, bone, { id: 6, gloss: 0.4 }); }
+  q.path([[12.6, -2.4, 1.15, 2], [15.4, -4.6, 0.9, 1.8], [18, -4.9, 0.45, 0.9]], deadSkin, { id: 5 });
+  q.paint((x, y, c) => { const k = smooth(5, 15, x + (fbm(x * 0.6, y * 0.6) - 0.5) * 9); return k > 0 ? mix(c, hex('3a0c0b'), k * 0.85) : undefined; });
+  q.crease(0, -0.8, 6.5, 0.9, 0.9, -1.5, 5, hex('5d1512'), 1);
+  colony(q, [[1, 2.2, 1.5], [3.6, 2.4, 1.1]], 3, d);
   return q;
 }
-export function shamblerFore() {
-  const q = new Clay(34, 18), d = new Dice(33);
-  q.path([[-13, 0, 3.4, 1], [-6, 0.3, 3.3, 1], [2.5, -0.2, 2.3, 1]], deadSkin, { id: 5, gloss: 0.14, rough: 0.7 });
-  q.blob(5, 0, 3.5, 3.4, 0.8, 2.7, deadSkin, { id: 5, gloss: 0.14 });
-  // Long fingers, worn through to bone at the tips.
-  for (let i = 0; i < 4; i++) { const y = -2.6 + i * 1.75, s = (i - 1.5) * 0.85, l = 5.4 - Math.abs(i - 1.4) * 0.9; q.path([[6.6, y, 1, 2.2], [6.8 + l * 0.55, y + s, 0.85, 3], [6.8 + l, y + s * 1.3, 0.62, 1.6]], deadSkin, { id: 5, gloss: 0.14 }); q.limb(6.8 + l, y + s * 1.3, 0.58, 1.7, 8.6 + l, y + s * 1.35, 0.18, 0.7, bone, { id: 6, gloss: 0.4 }); q.blob(6.8 + l * 0.55, y + s, 0.85, 0.7, 3.3, 0.6, hex('6d3a30')); }
-  q.path([[3.6, 2.6, 1.1, 2], [6.4, 5, 0.85, 1.8], [8.6, 5.7, 0.4, 0.9]], deadSkin, { id: 5 });
-  // Dried blood to the wrist, and a gash that shows the grain inside.
-  q.paint((x, y, c) => { const k = smooth(0, 7, x + (fbm(x * 0.6, y * 0.6) - 0.5) * 9); return k > 0 ? mix(c, hex('3a0c0b'), k * 0.85) : undefined; });
-  q.crease(-10, -0.8, -3.5, 1, 1, -1.8, 5, hex('5d1512'), 1); q.crease(-9.4, -0.6, -4.5, 0.9, 0.3, 0.7, 5, hex('c2a56a'), 0.9);
-  colony(q, [[-9.5, 2.4, 1.6], [-6.8, 2.7, 1.2]], 3, d);
+/** A whole leg for the fallen, straight: hip at -20, knee at 0, ankle at 19, toe past 28. */
+export function shamblerLeg() {
+  const q = new Clay(64, 18), d = new Dice(35), pants = hex('24262a'), boot = leather(hex('332417')), wool = cloth(pants, dim(pants, 1.7));
+  q.path([[-22, 0, 6.2, 1], [-10, 0, 5.6, 1], [0, 0, 5, 1.2], [9, 0, 4.7, 1], [15, 0, 4.2, 0.8]], wool, { id: 1, rough: 0.8 });
+  for (let i = 0; i < 9; i++) { const x = (i - 4) * (1.5 + Math.abs(i - 4) * 0.4); q.crease(x, -5.4, x + d.in(-1.5, 1.5), 5.4, 0.6, i % 2 ? 0.7 : -0.7, 1); }
+  q.path([[13, 0, 3.7, 0.6], [20, 0, 3.6, 0.8], [27, 0.5, 3.1, 0.2]], boot, { id: 2, gloss: 0.25 });
+  q.blob(20.5, 0, 3.4, 3.5, 1.4, 3, boot, { id: 2, gloss: 0.25 }); q.crease(24, -4, 24, 4, 0.4, -0.7, 2, hex('130d08'));
+  for (let i = 0; i < 14; i++) { const y = d.in(-4, 4); q.limb(14.6, y, 0.7, 4.4 - Math.abs(y) * 0.5, d.in(16, 18.5), y + d.in(-0.8, 0.8), 0.2, 3.6 - Math.abs(y) * 0.4, dim(pants, d.in(0.7, 1.4)), { id: 1 }); }
+  q.paint((x, y, c) => mix(c, hex('3b2f22'), smooth(0.5, 0.75, fbm(x * 0.35 + 3, y * 0.35)) * 0.6));
+  return q;
+}
+/** Waist and seat of the trousers, which only show on a body lying down. The head is toward +x. */
+export function shamblerHips() {
+  const q = new Clay(32, 32), pants = hex('24262a'), wool = cloth(pants, dim(pants, 1.7)), d = new Dice(37);
+  q.blob(1, 0, 13, 11, 1, 6, wool, { id: 1, rough: 0.9 }); for (const s of [-1, 1]) q.limb(-3, s * 5.4, 6.3, 1.5, -9, s * 5.8, 6, 1, wool, { id: 1, rough: 0.8 });
+  for (let i = 0; i < 7; i++) q.crease(d.in(-8, 2), d.in(-9, 9), d.in(-10, 4), d.in(-9, 9), 0.6, i % 2 ? 0.8 : -0.8, 1);
+  q.crease(5, 0, -13, 0, 0.6, -1.6, 1, hex('0f1012')); q.limb(6, -10, 1.3, 4.6, 6, 10, 1.3, 4.6, leather(hex('3a2716')), { id: 2, gloss: 0.3 });
+  return q;
+}
+/** The front of the torso, for a body on its back. The head is toward +x. */
+export function shamblerChest() {
+  const q = new Clay(46, 46), d = new Dice(43), shirt: Fill = (x, y, t) => mix(PLAID(x, y, t), hex('2a211a'), smooth(0.52, 0.76, fbm(x * 0.2 + 15, y * 0.2)) * 0.65);
+  q.path([[-14, 0, 11, -1], [-4, 0, 12.4, -1.5]], shirt, { id: 1, rough: 1, round: 0.72 }); q.limb(7, -10.4, 7.2, 1, 7, 10.4, 7.2, 1, shirt, { id: 1, rough: 0.8 }); q.blob(1, 0, 12.5, 14, 1, 7.4, shirt, { id: 1, rough: 0.8 });
+  // Shirt torn open down the middle over a stained undershirt.
+  q.all((i, x, y) => { if (q.z[i] < 0) return; const w = 2.4 + 2.8 * smooth(-14, 9, x) + (noise(x * 0.8, 3) - 0.5) * 2.4, k = Math.abs(y - 0.6) / w; if (k < 1) { q.z[i] -= 0.9; q.rgb.set(dim(mix(hex('6b6652'), hex('45160f'), smooth(0.36, 0.62, fbm(x * 0.22, y * 0.22 + 4))), 0.8 + noise(x * 3, y * 3) * 0.25), i * 3); q.id[i] = 3; } else if (k < 1.25) q.z[i] += 0.7; });
+  for (const s of [-1, 1]) q.path([[-17, s * 6, 1.1, 5.4], [-4, s * 6.8, 1.1, 8], [7, s * 7.4, 1.1, 8], [12, s * 7.6, 1, 5]], leather(hex('3d2917')), { id: 4, gloss: 0.2 });
+  for (let i = 0; i < 8; i++) q.crease(d.in(-16, 8), d.in(-13, 13), d.in(-16, 8), d.in(-13, 13), 0.7, i % 2 ? 0.9 : -0.9, 1);
+  // Opened under the ribs.
+  q.all((i, x, y) => { if (q.z[i] < 0) return; const h = Math.hypot((x + 7) / 5.6, (y + 5.4) / 4.8) + (fbm(x * 0.6, y * 0.6) - 0.5) * 0.7; if (h < 0.9) { q.z[i] -= 2 * (1 - h) + 0.5; q.rgb.set(meat(x, y, { along: 0, across: 0, dome: 0.55 - h * 0.35 }), i * 3); q.gloss[i] = 0.85; q.id[i] = 7; } else if (h < 1.5) { const k = (1 - smooth(0.9, 1.5, h)) * 0.8; for (let e = 0; e < 3; e++) q.rgb[i * 3 + e] = q.rgb[i * 3 + e] * (1 - k) + [0.16, 0.03, 0.025][e] * k; } });
+  for (let i = 0; i < 3; i++) q.path([[-8.6 + i * 2.7, -1.6, 0.75, 6], [-9 + i * 2.7, -5, 0.8, 6.6], [-8 + i * 2.7, -8.2, 0.5, 5.2]], bone, { id: 6, gloss: 0.3 });
+  q.blob(14, 0, 5.4, 5, 2, 3, deadSkin, { id: 5, gloss: 0.12 });
+  colony(q, [[8, 9.6, 3.9], [4, 12.4, 2.8], [11.5, 6, 2.4]], 6, d); threads(q, 4, 6, 4, 11, 0, d);
+  return q;
+}
+/** Its face, looking straight up. The crown is toward +x. */
+export function shamblerFace() {
+  const q = new Clay(26, 24), d = new Dice(45);
+  for (let i = 0; i < 40; i++) { const a = d.in(-1.7, 1.7), x = 1 + Math.cos(a) * 6.6, y = Math.sin(a) * 6.2, l = d.in(1.5, 3.6); q.limb(x, y, 0.5, 2, x + Math.cos(a) * l, y + Math.sin(a) * l, 0.2, 0.8, dim(mix(hex('1d1812'), hex('55452f'), d.next()), d.in(0.7, 1.1)), { gloss: 0.25 }); }
+  q.blob(1, 0, 8, 6.7, 1, 6.6, deadSkin, { id: 1, gloss: 0.15, rough: 0.5 }); q.limb(-3, 0, 5, 1.2, -6.4, 0, 3.2, 1, deadSkin, { id: 1, gloss: 0.15 });
+  // Sockets, nose, and a jaw dropped open.
+  for (const s of [-1, 1]) { q.paint((x, y, c) => { const e = Math.hypot((x - 1.6) / 1.8, (y - s * 2.7) / 2); return e < 1.2 ? mix(hex('160b0b'), c, smooth(0.6, 1.2, e)) : undefined; }); q.crease(0.8, s * 1.4, 2.2, s * 4.2, 1.5, -2, 1); q.blob(1.6, s * 2.7, 0.95, 0.95, 5, 0.9, hex('a8a27e'), { gloss: 1 }); q.limb(3.5, s * 1.2, 0.8, 6.6, 3.2, s * 4.4, 0.7, 5.4, deadSkin, { id: 1 }); }
+  q.limb(2.2, 0, 0.75, 7, -1, 0, 1.15, 7.2, deadSkin, { id: 1, gloss: 0.15 });
+  q.all((i, x, y) => { if (q.z[i] < 0) return; const e = Math.hypot((x + 4.6) / 2.1, y / 2.3); if (e < 1) { q.z[i] -= 2.6 * (1 - e * e); q.rgb.set(hex('220607'), i * 3); q.gloss[i] = 0.9; q.id[i] = 7; } else if (e < 1.35) q.rgb.set(hex('45211c'), i * 3); });
+  for (let i = 0; i < 5; i++) q.blob(-3.2 + Math.abs(i - 2) * -0.35, -1.5 + i * 0.75, 0.4, 0.34, 4.6, 0.7, BONE, { gloss: 0.4 });
+  colony(q, [[6, 3, 2.7], [4.6, 5.2, 2], [7.6, 0, 1.6]], 4.6, d);
+  q.paint((x, y, c) => mix(c, hex('350a09'), smooth(0.5, 0.72, fbm(x * 0.4 + 2, y * 0.4)) * smooth(2, -6, x) * 0.8));
   return q;
 }
 /** A torn end, for wherever something has come off. */
@@ -272,3 +317,72 @@ export function chunk(seed: number) {
   return q;
 }
 export { clamp };
+
+/** A trouser leg seen from above, hip at -14 to ankle at 14. Shows between the coat and the boot as someone walks. */
+export function trouser(c: Rgb, seed: number) {
+  const q = new Clay(34, 14), d = new Dice(seed);
+  q.path([[-15, 0, 5.6, 1], [0, 0, 4.9, 1.2], [15, 0, 4.2, 0.8]], cloth(c, dim(c, 1.7)), { id: 1, rough: 0.8 });
+  for (let i = 0; i < 7; i++) { const x = (i - 3) * (2 + Math.abs(i - 3) * 0.5); q.crease(x, -5, x + d.in(-1.5, 1.5), 5, 0.6, i % 2 ? 0.7 : -0.7, 1); }
+  return q;
+}
+
+// --- the hound: a yard dog, starved and burst along the back ---
+const fur: Fill = (x, y, t) => {
+  const lie = noise(x * 0.5, y * 2.6) * 0.5 + noise(x * 1.1 + 5, y * 4.5) * 0.5, mange = smooth(0.56, 0.68, fbm(x * 0.2 + 11, y * 0.2));
+  return dim(mix(mix(hex('1f1914'), hex('54442f'), lie), hex('5d4540'), mange * 0.8), 0.8 + t.dome * 0.25);
+};
+/** Rump at -19, chest at 13. The game bends it as the spine flexes. */
+export function houndBody() {
+  const q = new Clay(56, 28), d = new Dice(51);
+  q.path([[-19, 0, 6.6, 2], [-10, 0, 5.4, 3], [-2, 0, 6, 3.2], [8, 0, 8, 3], [15, 0, 7, 3]], fur, { id: 1, rough: 1 });
+  q.path([[14, 0, 6, 4], [21, 0, 4.8, 5]], fur, { id: 1, rough: 0.8 });
+  // Haunches and shoulder blades stand out through the skin.
+  for (const s of [-1, 1]) { q.blob(-16, s * 5, 6.4, 3.9, 3, 5, fur, { id: 1, rough: 0.6 }, s * 0.2); q.blob(9.5, s * 5.6, 5.8, 3.5, 4.5, 4.6, fur, { id: 1, rough: 0.6 }, -s * 0.35); }
+  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) q.crease(-7 + i * 2.6, s * 2, -8.4 + i * 2.6, s * 7.4, 0.55, i % 2 ? 1 : -1.2, 1);
+  // The back has opened from hips to shoulders.
+  q.all((i, x, y) => { if (q.z[i] < 0) return; const h = Math.hypot((x + 1) / 13.5, (y + 0.4) / 3.4) + (fbm(x * 0.6 + 6, y * 0.6) - 0.5) * 0.7; if (h < 0.86) { q.z[i] -= 1.5 * (1 - h) + 0.4; q.rgb.set(meat(x, y, { along: 0, across: 0, dome: 0.55 - h * 0.3 }), i * 3); q.gloss[i] = 0.85; q.id[i] = 7; } else if (h < 1.3) { const k = (1 - smooth(0.86, 1.3, h)) * 0.8; for (let e = 0; e < 3; e++) q.rgb[i * 3 + e] = q.rgb[i * 3 + e] * (1 - k) + [0.17, 0.03, 0.025][e] * k; } });
+  for (let i = 0; i < 9; i++) q.limb(-12 + i * 2.7, -0.3, 0.95, 9.2 + Math.sin(i * 0.5), -13.4 + i * 2.7, 0, 0.45, 11.2 + Math.sin(i * 0.5) * 1.4, bone, { id: 6, gloss: 0.3 });
+  colony(q, [[6, 4.6, 2.5], [10.5, 3.2, 2], [-9, -4.4, 1.9]], 8.6, d); threads(q, 0, 3, 4, 9, 0, d);
+  for (let i = 0; i < 60; i++) { const x = d.in(-24, 18), s = d.next() < 0.5 ? -1 : 1, w = 5.5 + 1.8 * smooth(0, 9, x); q.limb(x, s * w, 0.45, 4, x - d.in(1.5, 3), s * (w + d.in(0.4, 1.4)), 0.15, 2.5, dim(hex('3b2f22'), d.in(0.6, 1.3))); }
+  return q;
+}
+/** The top of the skull, ears back. Its jaws are separate, so they can split. */
+export function houndHead() {
+  const q = new Clay(28, 22), d = new Dice(53);
+  q.blob(-2, 0, 6.6, 5.4, 1, 5.6, fur, { id: 1, rough: 0.6 }); q.limb(-7, 0, 5, 1, -2, 0, 5, 1, fur, { id: 1 });
+  for (const s of [-1, 1]) { q.path([[-4, s * 4, 1.9, 5], [-7.5, s * 6.6, 1.5, 6.5], [-10, s * 7.6, 0.4, 5]], (x, y, t) => dim(fur(x, y, t), 0.7), { id: 2 }); q.blob(2, s * 3.1, 0.9, 0.8, 4.6, 0.8, hex('c9c391'), { gloss: 1, glow: 0.15 }); q.limb(-1, s * 2.4, 1, 5.6, 3, s * 2.2, 0.8, 4.6, fur, { id: 1 }); }
+  colony(q, [[-3.4, 1.2, 2.3], [-6, -1.4, 1.8]], 6, d); threads(q, -1, 0, 4, 5, 0, d);
+  return q;
+}
+/** The closed top of the muzzle, nose at +8. */
+export function houndSnout() {
+  const q = new Clay(24, 12);
+  q.path([[-7, 0, 4.3, 2.4], [0, 0, 3.3, 2.4], [6.5, 0, 2.5, 2.2]], fur, { id: 1, rough: 0.5 });
+  q.limb(-6, 0, 1.2, 5, 5, 0, 0.8, 3.6, (x, y, t) => dim(fur(x, y, t), 1.15), { id: 1 });
+  q.blob(8, 0, 1.7, 2, 3, 1.4, hex('0f0c0b'), { gloss: 0.8 });
+  for (const s of [-1, 1]) q.crease(-4, s * 2.9, 6, s * 2, 0.6, -1, 1, hex('5a1613'));
+  return q;
+}
+/** One side of the muzzle, hinged at -7. The other side is its mirror. */
+export function houndJaw() {
+  const q = new Clay(22, 12), d = new Dice(55);
+  q.path([[-7, 1.6, 2.5, 1], [1, 1.5, 2.2, 1.2], [7, 1.2, 1.7, 1]], (x, y, t) => dim(fur(x, y, t), 0.8), { id: 1, rough: 0.4 });
+  q.limb(-6, -0.6, 1.2, 1.6, 7, -0.2, 0.7, 1.8, hex('6d1f1c'), { gloss: 0.9, id: 7 });
+  q.blob(8, 0.8, 1.3, 1.3, 2, 1.1, hex('120e0d'), { gloss: 0.8 });
+  for (let i = 0; i < 6; i++) q.limb(-4 + i * 2.1, -0.6, 0.55, 2.6, -3.8 + i * 2.1, -2.5 - d.in(0, 0.7), 0.15, 2.4, BONE, { gloss: 0.5 });
+  return q;
+}
+/** Hip at -14, paw at 12. */
+export function houndLeg() {
+  const q = new Clay(38, 12), d = new Dice(57);
+  q.path([[-15, 0, 3.9, 1], [-7, 0, 3, 1], [1, 0, 1.9, 1], [10, 0, 1.6, 0.8]], (x, y, t) => dim(fur(x, y, t), 1.25), { id: 1, rough: 0.5 }); q.blob(12.6, 0, 2.8, 2.3, 0.3, 2, fur, { id: 1 });
+  for (let i = 0; i < 3; i++) q.limb(14, -1.3 + i * 1.3, 0.6, 1.2, 16.4, -1.5 + i * 1.5, 0.2, 0.4, hex('17120e'), { gloss: 0.5 });
+  q.crease(-9, -1, -2, 1, 0.7, -1, 1, hex('5d1512')); void d;
+  return q;
+}
+export function houndTail() {
+  const q = new Clay(30, 10), d = new Dice(59);
+  q.path([[-12, 0, 1.9, 1.4], [0, 0, 1.5, 1.4], [11, 0, 0.7, 1.2]], fur, { id: 1 });
+  for (let i = 0; i < 34; i++) { const x = d.in(-10, 10), s = d.next() < 0.5 ? -1 : 1; q.limb(x, s * 1, 0.4, 1.8, x + d.in(1, 3), s * d.in(1.8, 3), 0.15, 1, dim(hex('3b2f22'), d.in(0.6, 1.3))); }
+  return q;
+}

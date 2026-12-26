@@ -14,9 +14,12 @@ export const place = (gfx: Renderer, art: Art, x: number, y: number, a: number, 
   gfx.sprite(RECT[art], x, y, w * sx, h * sy * (flip ? -1 : 1), a, z, tint[0], tint[1], tint[2], gloss, tall);
 };
 /** Leaves a piece on the ground for the rest of the run. */
-export const print = (gfx: Renderer, art: Art, x: number, y: number, a: number, size = 1, dark = 1, flip = false) => {
+export const print = (gfx: Renderer, art: Art, x: number, y: number, a: number, size = 1, dark = 1) =>
+  gfx.onGround(() => place(gfx, art, x, y, a, 0, { sx: size, tint: [dark, dark, dark] }));
+/** Bends a whole limb through its three joints. `from` and `to` are where the first and last lie along the drawing. */
+export const bend = (gfx: Renderer, art: Art, a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, from: number, to: number, z: number, size: number, tint: Tint, flip: boolean) => {
   const { w, h } = half(art);
-  gfx.print(RECT[art], x, y, w * size, h * size * (flip ? -1 : 1), a, dark);
+  gfx.limb(RECT[art], a.x, a.y, b.x, b.y, c.x, c.y, h * size * (flip ? -1 : 1), (from + w) / (2 * w), (to + w) / (2 * w), z, tint[0], tint[1], tint[2]);
 };
 /** A length cut from the left end of a piece, for floorboards that stop at a wall. */
 export const cut = (gfx: Renderer, art: Art, x: number, y: number, a: number, hw: number, hh: number, share: number, tint: Tint) => {

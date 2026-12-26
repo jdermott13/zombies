@@ -38,11 +38,5 @@ export function scene(w: number, h: number, puts: Put[], zoom: number, light: [n
   }
   return png(out, w * zoom, h * zoom);
 }
-const sh = { t: F.shamblerTorso(), h: F.shamblerHead(), u: F.shamblerUpper(), f: F.shamblerFore(), b: F.boot([0.17, 0.18, 0.2], [0.2, 0.14, 0.09], 3, true) };
-const pl = { t: F.playerTorso(), h: F.playerHead(), u: F.playerUpper(), f: F.playerFore(), b: F.boot([0.2, 0.2, 0.17], [0.25, 0.16, 0.09], 8), r: F.rifle(), k: F.hatchet() };
-const put = (x: number, y: number, a: number, list: [Clay, number, number, number, number, boolean?, number?][]): Put[] => list.map(([c, fx, fy, r, z, flip, sx]) => ({ c, x: x + fx * Math.cos(a) - fy * Math.sin(a), y: y + fx * Math.sin(a) + fy * Math.cos(a), a: a + r, z, flip, sx }));
-const shambler = (x: number, y: number, a: number) => put(x, y, a, [[sh.b, 2, -6, 0, 0], [sh.b, -7, 6, 0, 0, true], [sh.u, 6, -17, 0.25, 12], [sh.f, 22, -13, 0.1, 12], [sh.u, 6, 17, -0.3, 12, true], [sh.f, 21, 11, -0.2, 12, true], [sh.t, 0, 0, 0, 13], [sh.h, 9, 0, 0.12, 20]]);
-const player = (x: number, y: number, a: number) => put(x, y, a, [[pl.b, 6, -6, 0, 0], [pl.b, -5, 6, 0, 0, true], [pl.u, 6, 14, -0.5, 12, true], [pl.f, 13, 9, -0.35, 12, true], [pl.r, 26, 5, 0, 16], [pl.u, 9, -14, 0.3, 12], [pl.f, 21, -5, 0.75, 14], [pl.t, 0, 0, 0, 13], [pl.h, 3, 0, 0, 21]]);
-if (process.argv[1].endsWith("preview.ts")) writeFileSync('/tmp/a1.png', scene(210, 78, [...player(40, 38, 0), ...shambler(112, 38, 0), ...shambler(172, 38, 2.4)], 9, [90, -40, 60]));
-const all: [Clay, number, number][] = [[pl.t, 28, 30], [sh.t, 86, 32], [pl.h, 132, 16], [sh.h, 164, 16], [pl.u, 130, 42], [pl.f, 158, 42], [sh.u, 130, 60], [sh.f, 162, 60], [pl.r, 34, 70], [pl.k, 90, 74], [pl.b, 200, 14], [sh.b, 200, 32], [F.bloom(), 200, 56], [F.stub(), 126, 78], [F.chunk(1), 144, 78], [F.chunk(2), 160, 78]];
-if (process.argv[1].endsWith("preview.ts")) writeFileSync('/tmp/a2.png', scene(220, 88, all.map(([c, x, y]) => ({ c, x, y, a: 0, z: 5 })), 9, [60, -50, 70]));
+const LIST: [Clay, number, number][] = [[F.playerTorso(), 28, 30], [F.shamblerTorso(), 86, 32], [F.playerHead(), 132, 16], [F.shamblerHead(), 164, 16], [F.playerArm(), 140, 42], [F.shamblerArm(), 144, 62], [F.rifle(), 34, 72], [F.hatchet(), 90, 74], [F.shamblerLeg(), 208, 14], [F.shamblerHips(), 196, 40], [F.shamblerChest(), 240, 44], [F.shamblerFace(), 226, 80], [F.trouser([0.15, 0.15, 0.13], 1), 196, 66], [F.fist(), 200, 84], [F.houndBody(), 34, 100], [F.houndHead(), 80, 100], [F.houndJaw(), 104, 98], [F.houndLeg(), 132, 100], [F.houndTail(), 168, 100]];
+if (process.argv[1].endsWith('preview.ts')) writeFileSync('/tmp/a2.png', scene(270, 118, LIST.map(([c, x, y]) => ({ c, x, y, a: 0, z: 5 })), 7, [90, -40, 80]));

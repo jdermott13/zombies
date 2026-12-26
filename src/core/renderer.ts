@@ -14,7 +14,7 @@ export interface Ground {
 }
 export interface Flashlight { x: number; y: number; angle: number }
 
-const FLOATS = 16;
+const FLOATS = 24;
 const MAX_SHAPES = 4000;
 export const MAX_LIGHTS = 12;
 /** Most pixels the permanent layer of marks may hold. Bigger maps get a slightly coarser one. */
@@ -60,11 +60,11 @@ void main(){
 }`;
 
 const VS_SHAPE = `#version 300 es
-layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMisc; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aArt;
-uniform vec2 uRes; out vec2 q; out vec4 col; flat out vec4 misc; flat out vec4 art; flat out vec2 mirror;
+layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMisc; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aArt; layout(location=4) in vec4 aBend; layout(location=5) in vec4 aEnd;
+uniform vec2 uRes; out vec2 q; out vec2 at; out vec4 col; flat out vec4 misc; flat out vec4 art; flat out vec2 mirror; flat out vec4 bend; flat out vec4 end;
 void main(){
-  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; q=c; col=aCol; misc=aMisc; art=aArt; mirror=sign(aPos.zw);
-  float s=sin(aMisc.x),k=cos(aMisc.x); vec2 p=c*aPos.zw; p=vec2(p.x*k-p.y*s,p.x*s+p.y*k)+aPos.xy;
+  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; q=c; col=aCol; misc=aMisc; art=aArt; mirror=sign(aPos.zw); bend=aBend; end=aEnd;
+  float s=aMisc.y>2.5?0.:sin(aMisc.x),k=aMisc.y>2.5?1.:cos(aMisc.x); vec2 p=c*aPos.zw; p=vec2(p.x*k-p.y*s,p.x*s+p.y*k)+aPos.xy; at=p;
   gl_Position=vec4(p.x/uRes.x*2.-1.,1.-p.y/uRes.y*2.,0,1);
 }`;
 
@@ -74,14 +74,37 @@ uniform sampler2D uColor,uForm,uExtra;
 float art4(vec2 q,vec4 r,out vec3 c,out vec3 f,out vec3 e){
   vec2 u=mix(r.xy,r.zw,q*.5+.5),dx=dFdx(u)*.25,dy=dFdy(u)*.25; c=f=e=vec3(0.); float n=0.;
   for(int i=0;i<4;i++){ vec2 p=u+dx*(i<2?-1.:1.)+dy*((i&1)==0?-1.:1.); vec3 x=textureLod(uExtra,p,1.).rgb; n+=x.b; c+=textureLod(uColor,p,1.).rgb*x.b; f+=textureLod(uForm,p,1.).rgb*x.b; e+=x*x.b; }
-  if(n>0.){ c/=n; f/=n; e/=n; } return n*.25; }`;
+  if(n>0.){ c/=n; f/=n; e/=n; } return n*.25; }
+/** Where a point lies along a limb: how far from its root, how far to one side, and which way the limb runs there.
+ *  A limb is two straight bones with the joint between them rounded off, so one drawing bends without a seam. */
+vec4 limb(vec2 p,vec2 a,vec2 e,vec2 c){
+  vec2 m=mix(e,a,.62),n=mix(e,c,.62),u=normalize(m-a+1e-4),v=normalize(c-n+1e-4); float l1=length(m-a),l2=(2.*length(n-m)+length(e-m)+length(n-e))/3.;
+  float t=min(dot(p-a,u),l1); vec2 o=p-a-u*t; float best=dot(o,o); vec4 g=vec4(t,u.x*o.y-u.y*o.x,u);
+  t=max(dot(p-n,v),0.); o=p-n-v*t; float d=dot(o,o); if(d<best){ best=d; g=vec4(l1+l2+t,v.x*o.y-v.y*o.x,v); }
+  float k=0.,w=1e9; for(int i=0;i<=8;i++){ float x=float(i)*.125; vec2 b=mix(mix(m,e,x),mix(e,n,x),x)-p; float y=dot(b,b); if(y<w){ w=y; k=x; } }
+  for(int i=0;i<3;i++){ vec2 b=mix(mix(m,e,k),mix(e,n,k),k)-p,b1=2.*mix(e-m,n-e,k),b2=2.*(n-2.*e+m); k=clamp(k-dot(b,b1)/max(.01,dot(b1,b1)+max(0.,dot(b,b2))),0.,1.); }
+  vec2 h=normalize(mix(e-m,n-e,k)+1e-4); o=p-mix(mix(m,e,k),mix(e,n,k),k); d=dot(o,o); if(d<best) g=vec4(l1+k*l2,h.x*o.y-h.y*o.x,h);
+  g.x/=l1+l2+length(c-n); return g; }
+/** The same as art4, for a drawing bent along a limb. end holds the far joint, half the width, and nothing else;
+ *  span says where the two joints lie across the drawing, as fractions. */
+float bent(vec2 p,vec4 b,vec4 end,vec2 span,vec4 r,out vec3 c,out vec3 f,out vec3 e,out vec2 way){
+  c=f=e=vec3(0.); way=vec2(0.); float n=0.;
+  for(int i=0;i<4;i++){
+    vec4 g=limb(p+vec2(i<2?-.25:.25,(i&1)==0?-.25:.25),b.xy,b.zw,end.xy); vec2 q=vec2(mix(span.x,span.y,g.x),g.y/end.z*.5+.5); if(q.x<0.||q.x>1.||q.y<0.||q.y>1.) continue;
+    q=mix(r.xy,r.zw,q); vec3 x=textureLod(uExtra,q,1.).rgb; n+=x.b; c+=textureLod(uColor,q,1.).rgb*x.b; f+=textureLod(uForm,q,1.).rgb*x.b; e+=x*x.b; way+=g.zw*x.b; }
+  if(n>0.){ c/=n; f/=n; e/=n; way=normalize(way+1e-4); } return n*.25; }`;
 
 const FS_SHAPE = `#version 300 es
 precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 art; flat in vec2 mirror;
-layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
+in vec2 at; flat in vec4 bend; flat in vec4 end; layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
 ${SHEET}
 void main(){
   vec2 n; float e; float s=sin(misc.x),k=cos(misc.x);
+  if(misc.y>2.5){
+    vec3 c,f,x; vec2 w; if(bent(at,bend,end,vec2(misc.x,end.w),art,c,f,x,w)<.5) discard;
+    n=(f.xy*2.-1.)*vec2(1.,sign(end.z)); n=vec2(n.x*w.x-n.y*w.y,n.x*w.y+n.y*w.x);
+    surf=vec4(c*col.rgb,misc.z+f.z*.5*misc.w); norm=vec4(n*.5+.5,x.r*col.a,x.g); return;
+  }
   if(misc.y>1.5){
     vec3 c,f,x; if(art4(q,art,c,f,x)<.5) discard;
     n=(f.xy*2.-1.)*mirror; n=vec2(n.x*k-n.y*s,n.x*s+n.y*k);
@@ -95,9 +118,10 @@ void main(){
 }`;
 
 const FS_DECAL = `#version 300 es
-precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 art; out vec4 o;
+precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 art; out vec4 o; in vec2 at; flat in vec4 bend; flat in vec4 end;
 ${SHEET}
 void main(){
+  if(misc.y>2.5){ vec3 c,f,x; vec2 w; if(bent(at,bend,end,vec2(misc.x,end.w),art,c,f,x,w)<.5) discard; o=vec4(c*col.rgb*.92,.92); return; }
   if(misc.y>1.5){ vec3 c,f,x; if(art4(q,art,c,f,x)<.5) discard; o=vec4(c*col.rgb*.92,.92); return; }
   if(misc.y<.5&&length(q)>1.) discard; o=vec4(col.rgb*.85,.85);
 }`;
@@ -178,6 +202,7 @@ export class Renderer {
   private count = 0;
   /** Everything queued before this lies flat, under the marks. */
   private flat = 0;
+  private painting = false;
   private sheet: ImageBitmap[] = [];
   private art: WebGLTexture[] = [];
   private stamps: number[] = [];
@@ -230,7 +255,7 @@ export class Renderer {
     gl.bindVertexArray(this.vaoShapes);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribDivisor(i, 1);
     }
@@ -241,7 +266,7 @@ export class Renderer {
   /** Points the shape attributes at the nth queued shape. */
   private from(n: number) {
     const gl = this.gl;
-    for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, n * FLOATS * 4 + i * 16);
+    for (let i = 0; i < 6; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, n * FLOATS * 4 + i * 16);
   }
   /** Loads the baked art: colour; facing and height; gloss, glow and coverage. */
   async load(urls: string[]) {
@@ -329,23 +354,39 @@ export class Renderer {
   marks() { this.flat = this.count; }
   /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
   sprite(r: readonly [number, number, number, number], x: number, y: number, hw: number, hh: number, rot: number, z: number, red = 1, green = 1, blue = 1, gloss = 1, tall = 1) {
+    if (this.painting) { this.stamps.push(x, this.world.h - y, hw, -hh, -rot, 2, 0, 0, red, green, blue, 0, r[0], r[1], r[2], r[3], 0, 0, 0, 0, 0, 0, 0, 0); return; }
     const m = Math.max(Math.abs(hw), Math.abs(hh)) * 1.5;
     if (this.count >= MAX_SHAPES || x < -m || y < -m || x > this.width + m || y > this.height + m) return;
-    this.data.set([x, y, hw, hh, rot, 2, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3]], this.count++ * FLOATS);
+    this.data.set([x, y, hw, hh, rot, 2, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3], 0, 0, 0, 0, 0, 0, 0, 0], this.count++ * FLOATS);
+  }
+  /**
+   * Queue a limb: one drawing bent through three joints. `from` and `to` say where the first and last joints lie along
+   * the drawing, as fractions, and a negative half-width mirrors it.
+   */
+  limb(r: readonly [number, number, number, number], ax: number, ay: number, bx: number, by: number, cx: number, cy: number, half: number, from: number, to: number, z: number, red = 1, green = 1, blue = 1, gloss = 1, tall = 1) {
+    if (this.painting) { const h = this.world.h; ay = h - ay; by = h - by; cy = h - cy; half = -half; }
+    // Hands and feet reach past the last joint.
+    const len = Math.hypot(bx - ax, by - ay) + Math.hypot(cx - bx, cy - by), pad = Math.abs(half) + len / (to - from) * Math.max(from, 1 - to);
+    const x0 = Math.min(ax, bx, cx) - pad, x1 = Math.max(ax, bx, cx) + pad, y0 = Math.min(ay, by, cy) - pad, y1 = Math.max(ay, by, cy) + pad;
+    const row = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, from, 3, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3], ax, ay, bx, by, cx, cy, half, to];
+    if (this.painting) this.stamps.push(...row);
+    else if (this.count < MAX_SHAPES && x1 > 0 && y1 > 0 && x0 < this.width && y0 < this.height) this.data.set(row, this.count++ * FLOATS);
   }
   /** Queue a shape in screen space. kind 0 = ellipse, 1 = box. z is its height, which decides the shadow it throws. */
   shape(kind: 0 | 1, x: number, y: number, hw: number, hh: number, rot: number, z: number, r: number, g: number, b: number, gloss = 0) {
     const m = Math.max(hw, hh);
     if (this.count >= MAX_SHAPES || x < -m * 1.5 || y < -m * 1.5 || x > this.width + m * 1.5 || y > this.height + m * 1.5) return;
-    this.data.set([x, y, hw, hh, rot, kind, z / 128, 0, r, g, b, gloss, 0, 0, 0, 0], this.count++ * FLOATS);
+    this.data.set([x, y, hw, hh, rot, kind, z / 128, 0, r, g, b, gloss, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], this.count++ * FLOATS);
   }
   /** Paint a permanent mark on the ground, in world space. */
   stamp(x: number, y: number, hw: number, hh: number, rot: number, r: number, g: number, b: number, kind: 0 | 1 = 0) {
-    this.stamps.push(x, this.world.h - y, hw, hh, -rot, kind, 0, 0, r, g, b, 0, 0, 0, 0, 0);
+    this.stamps.push(x, this.world.h - y, hw, hh, -rot, kind, 0, 0, r, g, b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   }
-  /** The same with a piece of baked art. */
-  print(a: readonly [number, number, number, number], x: number, y: number, hw: number, hh: number, rot: number, r = 1, g = r, b = r) {
-    this.stamps.push(x, this.world.h - y, hw, -hh, -rot, 2, 0, 0, r, g, b, 0, a[0], a[1], a[2], a[3]);
+  /** While this runs, art is painted into the ground for good. Positions are then in the world. */
+  onGround(draw: () => void) {
+    this.painting = true;
+    draw();
+    this.painting = false;
   }
   private pin(u: (n: string) => WebGLUniformLocation | null) { ['uColor', 'uForm', 'uExtra'].forEach((n, i) => this.bind(2 + i, this.art[i], u(n))); }
 

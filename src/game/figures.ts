@@ -1,120 +1,334 @@
 import type { Renderer } from '../core/renderer';
-import { TAU, clamp } from '../core/math';
-import { half, place, type Art, type Look, type Tint } from './art';
+import { TAU, angleTo, clamp } from '../core/math';
+import { bend, place, type Art, type Look, type Tint } from './art';
+import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
+import type { Foe } from './game';
 
-interface Pt { x: number; y: number }
 /** Bodies are drawn a little smaller than they were sculpted. */
-const SIZE = 0.88;
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };
+export const SIZE = 0.88;
+/** The two bones of each limb, shoulder to elbow to palm and hip to knee to ankle. */
+const ARM = [17, 17.8] as const, LEG = [19.5, 19.5] as const;
 
 /** Draws parts in a body's own frame: +x is forward and +y is its right hand. */
 class Frame {
   private c: number;
   private s: number;
-  constructor(private gfx: Renderer, private x: number, private y: number, private a: number, private tint: Tint, private size = SIZE) { this.c = Math.cos(a); this.s = Math.sin(a); }
+  constructor(private gfx: Renderer, private x: number, private y: number, readonly a: number, private tint: Tint, private size = SIZE) { this.c = Math.cos(a); this.s = Math.sin(a); }
+  at(p: Pt): Pt { const k = this.size; return { x: this.x + (p.x * this.c - p.y * this.s) * k, y: this.y + (p.x * this.s + p.y * this.c) * k }; }
   put(art: Art, fx: number, fy: number, z: number, look: Look = {}) {
-    const k = this.size, t = look.tint, tint: Tint = t ? [t[0] * this.tint[0], t[1] * this.tint[1], t[2] * this.tint[2]] : this.tint;
-    place(this.gfx, art, this.x + (fx * this.c - fy * this.s) * k, this.y + (fx * this.s + fy * this.c) * k, this.a + (look.rot ?? 0), z, { ...look, sx: (look.sx ?? 1) * k, sy: (look.sy ?? look.sx ?? 1) * k, tint });
+    const k = this.size, p = this.at({ x: fx, y: fy });
+    place(this.gfx, art, p.x, p.y, this.a + (look.rot ?? 0), z, { ...look, sx: (look.sx ?? 1) * k, sy: (look.sy ?? look.sx ?? 1) * k, tint: this.tint });
   }
-  /** Stretches a piece between two points. `from` and `to` are where its joints lie along its own length. */
-  bone(art: Art, a: Pt, b: Pt, from: number, to: number, z: number, look: Look = {}) {
-    const l = Math.hypot(b.x - a.x, b.y - a.y), turn = Math.atan2(b.y - a.y, b.x - a.x), sx = clamp(l / (to - from), 0.55, 1.2), mid = (from + to) / 2 * sx;
-    this.put(art, (a.x + b.x) / 2 - Math.cos(turn) * mid, (a.y + b.y) / 2 - Math.sin(turn) * mid, z, { ...look, rot: turn, sx, sy: 1 });
+  /** One piece bent through three joints. `span` is where the outer two lie along the drawing. */
+  limb(art: Art, a: Pt, b: Pt, c: Pt, span: readonly [number, number], z: number, flip: boolean, thick = 1) {
+    bend(this.gfx, art, this.at(a), this.at(b), this.at(c), span[0], span[1], z, this.size * thick, this.tint, flip);
   }
+  /** A new frame turned about this one's middle. */
+  turned(by: number, x = 0, y = 0, size = 1) { const p = this.at({ x, y }); return new Frame(this.gfx, p.x, p.y, this.a + by, this.tint, this.size * size); }
 }
-/** Where the elbow goes for a hand to reach a point. `side` picks which way it bends. */
-function elbow(s: Pt, h: Pt, l1: number, l2: number, side: number): Pt {
-  const dx = h.x - s.x, dy = h.y - s.y, d = clamp(Math.hypot(dx, dy), Math.abs(l1 - l2) + 0.5, l1 + l2 - 0.2), a = Math.atan2(dy, dx), b = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1)) * side;
-  return { x: s.x + Math.cos(a + b) * l1, y: s.y + Math.sin(a + b) * l1 };
-}
+const spin = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 
-export interface PlayerPose {
-  x: number; y: number; a: number; step: number; time: number; tint: Tint; rifle: boolean;
-  /** 1 as a shot goes off, fading to 0; then how far through working the lever, 0 to 1. */
-  recoil: number; lever: number;
-  /** Direction of the hatchet from the aim, which side it swings from, and how much longer than usual it reaches. */
-  swing: number; side: number; long: number; swinging: boolean;
-  /** 0 to 1 through a dodge. */
-  roll: number;
-}
-/** Draws the player and returns where the weapon sits, so growths can be added to it. */
-export function drawPlayer(gfx: Renderer, p: PlayerPose, extra: () => void) {
-  const stride = Math.sin(p.step), breath = Math.sin(p.time * 2.1) * 0.35, dip = Math.sin(p.roll * Math.PI);
-  const feet = new Frame(gfx, p.x, p.y, p.a, p.tint), twist = p.rifle ? 0 : clamp(p.swing, -1.6, 1.6) * 0.16;
-  feet.put('boot', 1 + stride * 11, -6.5, 0, { rot: -0.08 });
-  feet.put('boot', 1 - stride * 11, 6.5, 0, { rot: 0.08, flip: true });
-  const f = new Frame(gfx, p.x, p.y, p.a + twist + stride * 0.03, p.tint, SIZE * (1 - dip * 0.12));
-  const arm = (s: Pt, h: Pt, side: number, z: number, flip: boolean) => {
-    const e = elbow(s, h, 13, 15.5, side);
-    f.bone('sleeve', s, e, -6, 6.5, z, { flip });
-    f.bone('glove', e, h, -8, 6.6, z + 1, { flip });
-  };
-  const right = { x: 5, y: 13.5 }, left = { x: 5, y: -13.5 };
-  if (p.rifle) {
-    const kick = p.recoil * 4.5, work = Math.sin(clamp(p.lever, 0, 1) * Math.PI), rx = 31 - kick, ry = 5 + work, turn = -0.03 + work * 0.07;
-    arm(left, { x: rx - 1.5, y: ry - 2 }, -1, 11, false);
-    f.put('rifle', rx, ry, 17, { rot: turn, gloss: 0.4 });
-    arm(right, { x: rx - 14 - work * 5, y: ry + 2.6 + work * 4 }, 1, 11, true);
-  } else {
-    const a = p.swing, out = p.swinging ? 21 : 15, hx = 7 + Math.cos(a) * out, hy = 4 + Math.sin(a) * out;
-    f.put('hatchet', hx + Math.cos(a) * (13 + p.long / 2), hy + Math.sin(a) * (13 + p.long / 2), 17, { rot: a, sx: 1 + p.long / 40, sy: 1, flip: p.side < 0 });
-    arm(right, { x: hx, y: hy }, 1, 13, true);
-    arm(left, p.swinging ? { x: 12, y: -21 } : { x: 21 + stride, y: -10 }, -1, 11, false);
+/** Legs that show under a walking body: cloth from hip to ankle, then the boot, which points between the way it faces and the way it goes. */
+function legs(f: Frame, walk: Walker, x: number, y: number, a: number, leg: Art, boot: Art, turnOut: readonly [number, number], heading: number) {
+  for (const i of [0, 1] as const) {
+    const side = i ? 1 : -1, p = walk.local(i, x, y, a, SIZE), hip = { x: -1, y: side * 5.5 }, knee = { x: (hip.x + p.x) / 2 + 1, y: (hip.y + p.y) / 2 + side * 0.8 };
+    f.limb(leg, hip, knee, { x: p.x - 3, y: p.y }, [-14, 14], 1 + p.lift * 3, side < 0);
+    f.put(boot, p.x + 1, p.y, p.lift * 5, { rot: heading + side * turnOut[i], sx: 0.92 * (1 + p.lift * 0.07), sy: 0.92, flip: side > 0 });
   }
-  f.put('coat', breath * 0.3 - 1, 0, 12);
-  f.put('cap', 4 + breath * 0.4, 0, 21, { rot: -twist * 0.7 });
+}
+/** Feet turn toward the way you walk, but never backward: walking away, they still point ahead. */
+export const footing = (vx: number, vy: number, a: number) => {
+  const pace = Math.hypot(vx, vy);
+  if (pace < 12) return 0;
+  const d = angleTo(a, Math.atan2(vy, vx)), ahead = Math.abs(d) > Math.PI / 2 ? angleTo(0, d + Math.PI) : d;
+  return clamp(ahead, -0.85, 0.85) * Math.min(1, pace / 60);
+};
+
+// --- the player ---
+export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; sawing: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number }
+const READY = { hand: { x: 21, y: 11 }, axe: 0.12, off: { x: 17, y: -15 } };
+/** How a swing is timed: the cut itself, then a hold at full stretch, then back to rest. */
+const CUT = 0.1, HOLD = 0.19, CHAIN = 0.62;
+/** Everything about the player's body that has to move smoothly from one moment to the next. */
+export class PlayerRig {
+  readonly walk = new Walker([{ x: 1, y: -9.5, group: 0 }, { x: 1, y: 9.5, group: 1 }]);
+  readonly hand = new Spring2(READY.hand.x, READY.hand.y);
+  readonly off = new Spring2(READY.off.x, READY.off.y);
+  /** Direction of the hatchet from the aim. */
+  readonly axe = new Spring(READY.axe);
+  /** Which way its edge faces: 1 and -1 are flat on, and between them it is rolling over. */
+  readonly edge = new Spring(-1);
+  readonly twist = new Spring(0);
+  readonly heading = new Spring(0);
+  readonly sway = new Spring2(0, 0);
+  private kick = new Spring(0);
+  private drawn = 1;
+  private rifle = true;
+  private since = 9;
+  private side = -1;
+  private pace = 1;
+  private from = { x: 0, y: 0, axe: 0 };
+  whirl = 0;
+  time = 0;
+  /** Where the hatchet's edge has just been, newest last, from the player's middle. */
+  trail: (Pt & { age: number })[] = [];
+  gun = { x: 34, y: 5, turn: 0 };
+
+  shot(force: number) { this.kick.v = 90 + force * 14; }
+  /** Starts a swing. Chained swings come back the other way; a fresh one always starts from the strong side. */
+  strike(every: number) {
+    this.side = this.since < CHAIN * Math.max(0.6, this.pace) ? -this.side : -1;
+    this.pace = clamp(every / 0.42, 0.35, 1);
+    this.since = 0;
+    this.from = { x: this.hand.x, y: this.hand.y, axe: this.axe.x };
+  }
+  private arc(q: number): Pt & { axe: number } {
+    const at = this.side * mix(-1.15, 1.05, q), r = 20 + 7 * Math.sin(Math.PI * q);
+    // The wrist trails at first and whips past at the end.
+    return { x: 5 + Math.cos(at) * r, y: 5 + Math.sin(at) * r, axe: at * 1.2 + this.side * mix(-0.4, 0.25, q) };
+  }
+  update(dt: number, p: PlayerState, lever: number) {
+    this.time += dt;
+    this.since += dt;
+    this.walk.update(dt, p.x, p.y, p.a, p.vx, p.vy, SIZE);
+    this.heading.to(footing(p.vx, p.vy, p.a), dt, 14);
+    if (p.rifle !== this.rifle) { this.rifle = p.rifle; this.drawn = 0; this.trail.length = 0; }
+    this.drawn = Math.min(1, this.drawn + dt / 0.18);
+    // Weight goes over whichever foot is down, and the shoulders turn against the hips.
+    const l = this.walk.local(0, p.x, p.y, p.a, SIZE), r = this.walk.local(1, p.x, p.y, p.a, SIZE), counter = clamp((l.x - r.x) * 0.005, -0.12, 0.12);
+    this.sway.to({ x: (l.lift + r.lift) * 0.8, y: (l.lift - r.lift) * 1.3 }, dt, 18);
+    const push = this.kick.to(0, dt, 24, 0.8), out = 1 - ease(this.drawn);
+    this.whirl = p.turning > 0 ? (1 - p.turning) * TAU * this.side : 0;
+    if (p.rifle) {
+      const work = Math.sin(clamp(lever, 0, 1) * Math.PI), bob = this.sway;
+      this.twist.to(0.34 + counter - push * 0.02, dt, 20);
+      this.gun = { x: 34 - push - out * 14 + bob.x * 0.4, y: 5 + bob.y * 0.4 + out * 4, turn: -0.045 + work * 0.05 + out * 0.5 };
+      const on = (d: number, o: number) => { const q = spin({ x: d, y: o }, this.gun.turn); return { x: this.gun.x + q.x, y: this.gun.y + q.y }; };
+      this.hand.to(on(-12 + work * 4.5, 0.6 + work * 2.2), dt, 48);
+      this.off.to(on(5, 0), dt, 48);
+      this.axe.set(READY.axe); this.edge.set(-1); this.since = 9;
+      return;
+    }
+    const t = this.since / this.pace, cutting = t < HOLD && !p.sawing;
+    if (cutting || p.turning > 0) {
+      const q = p.turning > 0 ? 0.8 : ease(Math.min(1, t / CUT)), to = this.arc(q), k = p.turning > 0 ? 1 : ease(this.since / 0.03);
+      this.hand.set({ x: mix(this.from.x, to.x, k), y: mix(this.from.y, to.y, k) });
+      this.axe.set(mix(this.from.axe, to.axe, k));
+      this.edge.to(this.side, dt, 90);
+      this.twist.to(this.side * mix(-0.42, 0.45, q), dt, 55);
+      this.off.to({ x: 11 - this.side * mix(-7, 7, q), y: -20 }, dt, 24);
+    } else if (p.sawing) {
+      const shake = Math.sin(this.time * 110) * 0.7;
+      this.hand.to({ x: 25 + shake, y: 7 }, dt, 40); this.off.to({ x: 27 + shake, y: 1 }, dt, 40); this.axe.to(-0.06, dt, 40); this.twist.to(0.1, dt, 20);
+    } else if (p.rushing) {
+      // Carried back over the strong shoulder until the charge ends.
+      this.side = 1; this.since = 0.3;
+      this.hand.to({ x: 7, y: 25 }, dt, 40); this.axe.to(1.7, dt, 40); this.edge.to(-1, dt, 40); this.twist.to(0.4, dt, 30); this.off.to({ x: 26, y: -12 }, dt, 30);
+    } else {
+      const step = (r.x - l.x) * 0.1;
+      this.hand.to({ x: READY.hand.x - step - out * 10, y: READY.hand.y + this.sway.y * 0.5 + out * 6 }, dt, 17, 0.78);
+      this.axe.to(READY.axe + Math.sin(this.time * 2.1) * 0.02 + out * 1.2, dt, 15, 0.72);
+      this.edge.to(-1, dt, 18);
+      this.off.to({ x: READY.off.x + step * 1.6, y: READY.off.y }, dt, 14, 0.85);
+      this.twist.to(-0.06 + counter * 1.6, dt, 15, 0.8);
+    }
+    for (const q of this.trail) q.age += dt;
+    this.trail = this.trail.filter((q) => q.age < 0.075);
+    if (p.turning > 0 || (t < CUT * 1.15 && !p.sawing)) {
+      const dir = p.a + this.whirl + this.axe.x, h = spin(this.hand, p.a + this.whirl), far = (25 + p.long) * SIZE;
+      this.trail.push({ x: h.x * SIZE + Math.cos(dir) * far, y: h.y * SIZE + Math.sin(dir) * far, age: 0 });
+    }
+  }
+}
+export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, rig: PlayerRig, tint: Tint, extra: () => void) {
+  const dip = Math.sin(p.roll * Math.PI), root = new Frame(gfx, x, y, p.a, tint);
+  legs(root, rig.walk, p.x, p.y, p.a, 'leg', 'boot', [0.12, 0.12], rig.heading.x);
+  const breath = Math.sin(rig.time * 2.1) * 0.3, f = root.turned(rig.whirl, rig.sway.x + dip * 4, rig.sway.y, 1 - dip * 0.08), t = rig.twist.x;
+  const right = spin({ x: 3.5, y: 13.5 }, t), left = spin({ x: 3.5, y: -13.5 }, t), hand = { x: rig.hand.x, y: rig.hand.y }, off = { x: rig.off.x, y: rig.off.y };
+  // Both arms go under whatever is held, and the coat covers where they join.
+  const slack = p.rifle || p.sawing ? 1 : 0.8;
+  f.limb('arm', left, joint(left, off, ARM[0] * slack, ARM[1] * slack, -1), off, [-21, 14], 8, true);
+  f.limb('arm', right, joint(right, hand, ...ARM, 1), hand, [-21, 14], 9, false);
+  if (p.rifle) f.put('rifle', rig.gun.x, rig.gun.y, 18, { rot: rig.gun.turn, gloss: 0.4 });
+  else {
+    const a = rig.axe.x, e = rig.edge.x, grip = 13 + p.long / 2;
+    f.put('hatchet', hand.x + Math.cos(a) * grip, hand.y + Math.sin(a) * grip, 16, { rot: a, sx: 1 + p.long / 40, sy: Math.max(0.3, Math.abs(e)), flip: e < 0 });
+    f.put('fist', hand.x + Math.cos(a) * 0.5, hand.y + Math.sin(a) * 0.5, 17, { rot: a, sx: 0.95 });
+  }
+  f.put('coat', breath * 0.3 - 1, 0, 12, { rot: t });
+  f.put('cap', 4 + breath * 0.3, p.rifle ? 1.4 : 0, 21);
   extra();
 }
 
-export interface ShamblerPose {
-  x: number; y: number; a: number; step: number; trait: number; time: number; tint: Tint; arms: readonly [boolean, boolean]; legs: boolean; head: boolean;
-  /** 0 to 1 as an attack gathers, and 0 to 1 while it springs. */
-  coil: number; leap: number;
-  /** 0 to 1 while reeling from a hit. */
-  reel: number;
-  /** 0 standing, 1 flat on the ground. */
-  down: number;
-}
-/** One worker, standing, crawling, reeling, attacking or dead. Every state blends into the next. */
-export function drawShambler(gfx: Renderer, given: ShamblerPose) {
-  // Dead skin and filthy cloth give back little light.
-  const p = { ...given, tint: given.tint.map((v) => v * 0.74) as unknown as Tint };
-  const { coil: w, leap, trait } = p, down = ease(p.down), up = 1 - down, crawl = !p.legs, low = Math.max(down, crawl ? 0.8 : 0);
-  const wild = (n: number) => { const v = Math.sin(trait * 97.3 + n * 41.7) * 43758.5; return v - Math.floor(v) - 0.5; };
-  const s = Math.sin(p.step * 1.6), calm = (1 - w) * up;
-  // One leg swings and the other is dragged after it.
-  const feet = new Frame(gfx, p.x, p.y, p.a, p.tint);
-  if (p.legs) {
-    const spread = down * 0.5;
-    feet.put('shBoot', mix(2 + s * 11 * (1 - w) + leap * 6, -21, down), mix(-7, -9 + wild(1) * 8, down), 0, { rot: mix(-0.1, spread + wild(2) * 0.7, down) });
-    feet.put('shBoot', mix(-3 - s * 5 * (1 - w) - leap * 9, -22, down), mix(7, 9 + wild(3) * 8, down), 0, { rot: mix(0.38, -spread + wild(4) * 0.7, down), flip: true });
-  } else for (const y of [-6, 6]) feet.put('stub', -16, y, 1, { rot: Math.PI + y * 0.05, sx: 1.05 });
-  // Everything above the feet draws back, shudders, then throws itself forward.
-  const back = (-8 * Math.min(1, w * 2.2) * (1 - leap) + 7 * leap) * up - p.reel * 5, shake = w * (1 - leap) * 1.4, jx = (Math.random() - 0.5) * 2 * shake, jy = (Math.random() - 0.5) * 2 * shake;
-  const sway = (s * 0.13 * calm) * (crawl ? 1.6 : 1) + p.reel * (trait > 0.5 ? 0.5 : -0.5) + down * wild(5) * 0.5, lean = s * 1.8 * calm;
-  const cx = Math.cos(p.a), sy = Math.sin(p.a), f = new Frame(gfx, p.x + cx * (back + jx) - sy * (lean + jy), p.y + sy * (back + jx) + cx * (lean + jy), p.a + sway, p.tint, SIZE * (1 - 0.07 * w * (1 - leap)));
-  const base = mix(12, 1, low);
+// --- the dead, however they fall ---
+/** How a body came to rest: which way its head points, whether it is on its back, and which of the poses it took. */
+export interface Lay { a: number; up: boolean; pose: number }
+/** Hands and feet of people lying dead, taken from how bodies really come to rest. Right side first; +x is toward the head. */
+const POSES: readonly { hands: readonly [Pt, Pt]; feet: readonly [Pt, Pt]; nod: number }[] = [
+  { hands: [{ x: 27, y: 25 }, { x: 24, y: -26 }], feet: [{ x: -62, y: 12 }, { x: -63, y: -9 }], nod: 0.35 },
+  { hands: [{ x: 38, y: 19 }, { x: -20, y: -21 }], feet: [{ x: -63, y: 7 }, { x: -52, y: -17 }], nod: -0.5 },
+  { hands: [{ x: -19, y: 23 }, { x: 14, y: -44 }], feet: [{ x: -57, y: 15 }, { x: -63, y: -7 }], nod: 0.6 },
+  { hands: [{ x: -8, y: 41 }, { x: 28, y: -23 }], feet: [{ x: -49, y: 14 }, { x: -63, y: -11 }], nod: -0.3 },
+  { hands: [{ x: -21, y: 20 }, { x: -20, y: -23 }], feet: [{ x: -63, y: 10 }, { x: -61, y: -13 }], nod: 0.15 },
+];
+/** Bends a joint away from the middle of the body, which is the only way it can lie. */
+const outward = (s: Pt, h: Pt, bones: readonly [number, number], side: number) => { const p = joint(s, h, ...bones, 1), q = joint(s, h, ...bones, -1); return p.y * side > q.y * side ? p : q; };
+export interface Parts { arms: readonly [boolean, boolean]; legs: boolean; head: boolean }
+/** `flat` runs from 0, still folding up, to 1, at rest. */
+export function drawLying(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
+  const k = mix(0.5, 1, ease(flat)), late = ease(flat * 1.15 - 0.15), z = (1 - ease(flat)) * 9, pose = POSES[lay.pose % POSES.length];
+  // Feet stay about where they stood, and the body lengthens away from them.
+  const f = new Frame(gfx, x + Math.cos(lay.a) * 13, y + Math.sin(lay.a) * 13, lay.a, tint), px = (v: number) => (v + 48) * k - 48;
   for (const i of [0, 1] as const) {
-    const side = i ? 1 : -1, sh = { x: 3 - w * 3 * (1 - leap) + leap * 3, y: side * 14.5 };
-    if (!p.arms[i]) { f.put('stub', sh.x + 1, side * 17.5, base + 3, { rot: side * 1.1, sx: 1.15 }); continue; }
-    // Arms hang forward unevenly, drag wide while it coils, then snap together out in front.
-    const drag = crawl && !p.down ? Math.sin(p.step * 1.6 + i * Math.PI) * 8 : 0;
-    let hx = (i ? 24 : 29) + s * side * 3.5 * calm + drag, hy = side * ((i ? 15 : 11) + trait * 5);
-    hx = mix(hx, -9, w * (1 - leap)); hy = mix(hy, side * 34, w * (1 - leap));
-    hx = mix(hx, 36, leap); hy = mix(hy, side * 7, leap);
-    hx = mix(hx, 4 + wild(6 + i) * 10, p.reel * 0.8); hy = mix(hy, side * 33, p.reel * 0.8);
-    hx = mix(hx, 6 + wild(8 + i) * 44, down); hy = mix(hy, side * (30 + wild(10 + i) * 10), down);
-    const h = { x: hx, y: hy }, e = elbow(sh, h, 13.5, 18, (w > 0.3 && leap < 0.5) || down > 0.5 ? -side : side);
-    f.bone('shFore', e, h, -13, 5, base - 1, { flip: !i });
-    f.bone('shUpper', sh, e, -7, 6.5, base, { flip: !i });
+    const side = i ? -1 : 1, hip = { x: px(-21), y: side * 5.5 };
+    if (!has.legs) { f.put('stub', hip.x - 3, hip.y, 1, { rot: Math.PI - side * 0.15, sx: 1.1 }); continue; }
+    const to = pose.feet[i], foot = { x: px(to.x), y: mix(side * 8, to.y, late) };
+    f.limb('shLeg', hip, outward(hip, foot, LEG, side), foot, [-20, 19], 0.5, side > 0);
   }
-  f.put('shBody', 0, 0, base + 1, { tall: mix(1, 0.8, low) });
-  const nod = p.reel * wild(12) * 1.6 + down * wild(13) * 1.9 + Math.sin(p.time * 1.3 + trait * TAU) * 0.13 * calm + Math.sin(p.step * 0.8) * 0.1 * calm;
-  const hx = 10.5 - w * 5 * (1 - leap) + leap * 3 + down * 3;
-  if (p.head) f.put('shHead', hx, nod * 3, mix(18, 3, low), { rot: nod });
-  else f.put('stub', 8, 0, base + 7, { sx: 1.1 });
-  // The growth splits open, wider and paler as the blow comes.
-  if (w > 0.03 && !p.down) { const o = ease(w * 1.25) * (1 + Math.sin(p.time * 31) * 0.04); f.put('bloom', -3, 5, base + 14, { rot: trait * 6 + w * 0.5, sx: 0.3 + 0.62 * o }); }
+  f.put('shHips', px(-18), 0, 1 + z * 0.5, { sx: k, sy: 1 });
+  for (const i of [0, 1] as const) {
+    const side = i ? -1 : 1, s = { x: px(6), y: side * 12.5 }, to = pose.hands[i], h = { x: mix(px(4), to.x, late), y: mix(side * 24, to.y, late) };
+    if (!has.arms[i ? 0 : 1]) { f.put('stub', s.x, side * 17, 2, { rot: side * 1.3, sx: 1.15 }); continue; }
+    f.limb('shArm', s, outward(s, h, ARM, side), h, [-21, 15], 0.8 + z, side < 0 !== lay.up);
+  }
+  if (lay.up) f.put('shChest', px(0), 0, 1.5 + z, { sx: k, sy: 1 }); else f.put('shBody', px(2), 0, 1 + z, { sx: k, sy: 1, tall: 0.8 });
+  const head = lay.up ? 20 : 15;
+  if (!has.head) f.put('stub', px(head - 4), 0, 4 + z, { sx: 1.1 });
+  else f.put(lay.up ? 'shFace' : 'shHead', px(head) , pose.nod * 4, 2.5 + z, { rot: pose.nod * late });
 }
-export { half };
+
+// --- infected ---
+/** What a body is doing, worked out from the rules, before it is smoothed. */
+export interface Doing { coil: number; leap: boolean; reel: number }
+export const DEAD: Tint = [0.74, 0.74, 0.74];
+/** The smooth body of one Shambler. */
+export class ShamblerRig {
+  readonly walk = new Walker([{ x: 0, y: -9, group: 0, drag: 1.45 }, { x: 3, y: 8, group: 1 }]);
+  readonly hands = [new Spring2(20, -15), new Spring2(17, 17)] as const;
+  readonly coil = new Spring(0);
+  readonly leap = new Spring(0);
+  readonly reel = new Spring(0);
+  readonly nod = new Spring(0);
+  readonly sway = new Spring2(0, 0);
+  readonly twist = new Spring(0);
+  private time = 0;
+  private facing: number | undefined;
+  update(dt: number, f: Foe, now: Doing) {
+    this.time += dt;
+    const { trait } = f, turned = angleTo(this.facing ?? f.a, f.a) / dt;
+    this.facing = f.a;
+    this.walk.update(dt, f.x, f.y, f.a, f.vx, f.vy, SIZE);
+    const w = this.coil.to(now.leap ? 0 : now.coil, dt, now.leap ? 40 : 22), up = this.leap.to(now.leap ? 1 : 0, dt, now.leap ? 42 : 13), hurt = this.reel.to(now.reel, dt, now.reel > this.reel.x ? 45 : 14);
+    const l = this.walk.local(0, f.x, f.y, f.a, SIZE), r = this.walk.local(1, f.x, f.y, f.a, SIZE), calm = 1 - Math.min(1, w + up);
+    // Falls onto the good leg and hauls the bad one after it, like someone very drunk.
+    this.sway.to({ x: -9 * w + 8 * up - 6 * hurt + (r.lift - l.lift) * 1.2 * calm, y: (l.lift * 3.4 - r.lift * 2) * calm }, dt, up > 0.4 ? 30 : 10, 0.8);
+    this.twist.to((r.x - l.x) * -0.007 * calm + Math.sin(this.time * 0.9 + trait * 40) * 0.06 + hurt * (trait > 0.5 ? 0.5 : -0.5), dt, 11, 0.7);
+    this.nod.to(Math.sin(this.time * 1.1 + trait * 25) * 0.28 * calm - clamp(turned * 0.06, -0.4, 0.4) + hurt * (trait > 0.5 ? -0.9 : 0.9), dt, 8, 0.55);
+    for (const i of [0, 1] as const) {
+      const side = i ? 1 : -1, foot = i ? l : r, crawl = f.crawling ? Math.sin(f.step * 1.6 + i * Math.PI) * 9 : 0, tremble = Math.sin(this.time * 41 + i * 2) * w * 0.9;
+      // At rest the arms just hang and swing. They draw back like a cat's before it springs, then reach out together.
+      let x = (i ? 17 : 21) + trait * 5 + clamp(foot.x * 0.22, -5, 5) + crawl, y = side * ((i ? 16 : 14) + trait * 3);
+      x = mix(x, 5, w) + tremble; y = mix(y, side * 27, w);
+      x = mix(x, 37, up); y = mix(y, side * 7, up);
+      x = mix(x, 3, hurt * 0.8); y = mix(y, side * 30, hurt * 0.8);
+      this.hands[i].to({ x, y }, dt, now.leap ? 40 : w > 0.1 ? 18 : 10, 0.72);
+    }
+  }
+}
+/** `sink` runs from 0, standing, to 1, knees gone and about to hit the ground, toward `toward` in the body's own frame. */
+export function drawShambler(gfx: Renderer, x: number, y: number, f: Foe, rig: ShamblerRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
+  const crawl = !has.legs, root = new Frame(gfx, x, y, f.a, tint), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1);
+  if (!crawl) legs(root, rig.walk, f.x, f.y, f.a, 'shThigh', 'shBoot', [0.42, 0.14], 0);
+  else { root.put('shHips', -16, 0, 1); for (const s of [-1, 1]) root.put('stub', -27, s * 5.6, 1, { rot: Math.PI - s * 0.1, sx: 1.05 }); }
+  const g = root.turned(rig.twist.x, rig.sway.x + Math.cos(toward) * sink * 9, rig.sway.y + Math.sin(toward) * sink * 9, 1 - 0.05 * w - 0.08 * sink);
+  for (const i of [0, 1] as const) {
+    const side = i ? 1 : -1, s = { x: 3 - w * 2 + up * 4, y: side * 14 };
+    if (!has.arms[i]) { g.put('stub', s.x + 1, side * 17.5, base + 3, { rot: side * 1.1, sx: 1.15 }); continue; }
+    const h = { x: rig.hands[i].x, y: rig.hands[i].y };
+    // Hanging arms look short from above, and lengthen as they lift to grab.
+    const seen = mix(0.76, 1, Math.max(up, w * 0.8, crawl ? 1 : 0));
+    g.limb('shArm', s, joint(s, h, ARM[0] * seen, ARM[1] * seen, side), h, [-21, 15], base - 2, side < 0);
+  }
+  g.put('shBody', 0, 0, base + 1, { tall: mix(1, 0.8, low) });
+  if (has.head) g.put('shHead', 11 - w * 5 + up * 4, rig.nod.x * 3.4, mix(18, 5, low), { rot: rig.nod.x });
+  else g.put('stub', 8, 0, base + 7, { sx: 1.1 });
+  // The growth splits open, wider and paler as the blow comes.
+  const open = Math.max(w, up);
+  if (open > 0.04 && !sink) g.put('bloom', -3, 5, base + 14, { rot: f.trait * 6 + open * 0.5, sx: 0.3 + 0.62 * ease(open * 1.2) });
+}
+
+/** Where a dog's paws belong: fore left, fore right, hind left, hind right. */
+const PAWS = [{ x: 16, y: -8, group: 0 }, { x: 16, y: 8, group: 1 }, { x: -17, y: -8, group: 1 }, { x: -17, y: 8, group: 0 }] as const;
+/** When each paw lands in a gallop, as a share of the stride: one hind, the other hind, then across to the fore pair. */
+const FALLS = [0.52, 0.64, 0.12, 0] as const;
+/** The smooth body of one Hound. It walks on planted paws, and at speed its back folds and unfolds in a gallop. */
+export class HoundRig {
+  readonly walk = new Walker(PAWS);
+  readonly coil = new Spring(0);
+  readonly leap = new Spring(0);
+  readonly reel = new Spring(0);
+  readonly gait = new Spring(0);
+  readonly curve = new Spring(0);
+  readonly head = new Spring(0);
+  readonly tail = new Spring(0);
+  stride = 0;
+  time = 0;
+  private facing: number | undefined;
+  update(dt: number, f: Foe, now: Doing) {
+    this.time += dt;
+    const pace = Math.hypot(f.vx, f.vy), turned = clamp(angleTo(this.facing ?? f.a, f.a) / dt, -7, 7);
+    this.facing = f.a;
+    this.walk.update(dt, f.x, f.y, f.a, f.vx, f.vy, SIZE);
+    this.stride = (this.stride + pace * dt / 84) % 1;
+    this.gait.to(pace > 95 && !now.coil ? 1 : 0, dt, 12);
+    this.coil.to(now.leap ? 0 : now.coil, dt, now.leap ? 40 : 20);
+    this.leap.to(now.leap ? 1 : 0, dt, now.leap ? 45 : 12);
+    this.reel.to(now.reel, dt, 30);
+    // The head turns first, the back bends after it and the tail comes round last.
+    this.head.to(turned * 0.09 + Math.sin(this.time * 1.7 + f.trait * 20) * 0.12 * (1 - this.gait.x), dt, 16, 0.7);
+    this.curve.to(turned * 1.1, dt, 9, 0.7);
+    this.tail.to(-turned * 1.7 + Math.sin(this.time * 5 + f.trait * 9) * 2, dt, 7, 0.45);
+  }
+}
+export function drawHound(gfx: Renderer, x: number, y: number, f: Foe, rig: HoundRig, hasHead: boolean, tint: Tint) {
+  const root = new Frame(gfx, x, y, f.a, tint), w = clamp(rig.coil.x, 0, 1), up = clamp(rig.leap.x, 0, 1), run = clamp(rig.gait.x, 0, 1) * (1 - up), turn = rig.stride * TAU;
+  // Longest just after the hind legs push off, shortest as they swing under to land again.
+  const reach = Math.sin(turn - 0.6) * 0.15 * run + up * 0.2 - w * 0.17, chest = { x: 13 * (1 + reach) - w * 2 + up * 5, y: rig.curve.x * 0.35 }, rump = { x: -19 * (1 + reach) - w * 3 + up * 5, y: rig.curve.x * -0.5 };
+  const mid = { x: (chest.x + rump.x) / 2, y: -rig.curve.x * 0.9 + rig.reel.x * 5 }, high = 9 - w * 4 + run * Math.max(0, Math.sin(turn + 2.4)) * 3 + up * 4;
+  PAWS.forEach((home, i) => {
+    const fore = i < 2, side = i % 2 ? 1 : -1, hip = fore ? { x: chest.x - 1, y: chest.y + side * 6 } : { x: rump.x + 2, y: rump.y + side * 6 };
+    if (f.crawling && !fore) { root.put('stub', hip.x - 2, hip.y, 3, { rot: Math.PI, sx: 0.6 }); return; }
+    const p = rig.walk.local(i, f.x, f.y, f.a, SIZE), t = (rig.stride - FALLS[i] + 1) % 1;
+    // On the ground a paw is swept back under the body, then it swings forward quickly for the next stride.
+    const down = t < 0.34, gx = down ? mix(13, -13, t / 0.34) : mix(-13, 13, ease((t - 0.34) / 0.66)), lift = down ? 0 : Math.sin((t - 0.34) / 0.66 * Math.PI);
+    let px = mix(p.x, home.x + gx * (fore ? 1 : 1.1), run), py = mix(p.y, home.y * (1 - 0.25 * lift), run);
+    px = mix(px, fore ? 33 : -37, up); py = mix(py, home.y * 0.85, up); px += (fore ? 3 : 4) * w; py *= 1 + w * 0.45;
+    const foot = { x: px, y: py }, z = mix(p.lift, lift, run) * 3 + up * 4;
+    root.limb('hdLeg', hip, { x: (hip.x + px) / 2 + (fore ? -2.5 : 3), y: (hip.y + py) / 2 + side * (1.4 + w * 3) }, foot, [-14, 12], 1.5 + z, side < 0, 1.35);
+  });
+  const t0 = { x: rump.x - 4, y: rump.y }, wag = rig.tail.x;
+  root.limb('hdTail', t0, { x: t0.x - 9, y: t0.y + wag * 0.5 }, { x: t0.x - 17 + w * 3, y: t0.y + wag * 1.6 }, [-12, 11], high - 3, false);
+  root.limb('hdBody', rump, mid, chest, [-19, 13], high, false, 1 + w * 0.1 - up * 0.06);
+  const h = root.turned(rig.head.x + rig.reel.x * 0.7, chest.x + 11 - w * 3 + up * 2, chest.y + rig.curve.x * 0.5), gape = Math.max(w * 0.85, up);
+  if (!hasHead) { h.put('stub', -4, 0, high + 1, { sx: 0.8 }); return; }
+  for (const s of [-1, 1]) { const o = 0.03 + gape * 0.62; h.put('hdJaw', 1 + Math.cos(o) * 5.5, s * (0.6 + Math.sin(o) * 6), high - 1, { rot: s * o, flip: s < 0, sx: 0.85, sy: 0.95 }); }
+  // The top of the muzzle folds away as it tears down the middle.
+  if (gape < 0.7) h.put('hdSnout', 7, 0, high, { sy: 1 - gape * 1.35, sx: 1 });
+  if (gape > 0.05) h.put('bloom', 5, 0, high - 1, { sx: 0.16 + 0.27 * ease(gape * 1.2), rot: f.trait * 6 });
+  h.put('hdHead', 0, 0, high + 1, { sx: 1.12 });
+}
+/** A dog lies on its side: legs together to one side, back curved, head thrown back. */
+export function drawDeadHound(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
+  const k = ease(flat), s = lay.pose % 2 ? 1 : -1, f = new Frame(gfx, x, y, lay.a, tint), stiff = (lay.pose % 5) * 0.8, z = (1 - k) * 7;
+  const chest = { x: 13, y: -2 * s * k }, rump = { x: -18, y: 0 }, mid = { x: -2, y: -5 * s * k };
+  const leg = (hx: number, tx: number, out: number, back: boolean) => { const hip = { x: hx, y: s * 3 * k }, foot = { x: mix(hx, tx, k), y: s * mix(8, out, k) }; f.limb('hdLeg', hip, { x: (hip.x + foot.x) / 2 + (back ? -4 : 4) * k, y: (hip.y + foot.y) / 2 }, foot, [-14, 12], 0.5, s > 0); };
+  if (has.legs) { leg(-18, -27 - stiff, 23, false); leg(-16, -19 + stiff, 25, false); } else f.put('stub', -23, 0, 1, { rot: Math.PI, sx: 0.7 });
+  leg(11, 21 + stiff, 22, true); leg(12, 12 - stiff, 25, true);
+  f.limb('hdTail', { x: -22, y: 0 }, { x: -31, y: 3 * s }, { x: -38, y: (9 - stiff * 3) * s }, [-12, 11], 0.5, false);
+  f.limb('hdBody', rump, mid, chest, [-19, 13], 1 + z, s < 0);
+  if (!has.head) { f.put('stub', 20, chest.y, 2 + z, { sx: 0.8 }); return; }
+  const h = f.turned(-s * 0.55 * k, 23, chest.y - 2.5 * s * k);
+  for (const q of [-1, 1]) h.put('hdJaw', 6.5, q * (0.8 + (q === s ? 1.6 : 0)), 1 + z, { rot: q * (q === s ? 0.3 : 0.05), flip: q < 0, sx: 0.85, sy: 0.95 });
+  h.put('hdSnout', 7, -s * 0.8, 1.5 + z, { sy: 0.8, sx: 1 });
+  h.put('hdHead', 0, 0, 2 + z, { sx: 1.12 });
+}

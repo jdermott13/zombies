@@ -7,8 +7,10 @@ import * as F from './figures.ts';
 import * as R from './room.ts';
 
 const pieces: Record<string, Clay> = {
-  coat: F.playerTorso(), cap: F.playerHead(), sleeve: F.playerUpper(), glove: F.playerFore(), boot: F.boot(hex('282821'), hex('402917'), 8), rifle: F.rifle(), hatchet: F.hatchet(),
-  shBody: F.shamblerTorso(), shHead: F.shamblerHead(), shUpper: F.shamblerUpper(), shFore: F.shamblerFore(), shBoot: F.boot(hex('1e2024'), hex('332417'), 3, true), bloom: F.bloom(), stub: F.stub(), chunk0: F.chunk(1), chunk1: F.chunk(2), chunk2: F.chunk(5),
+  coat: F.playerTorso(), cap: F.playerHead(), arm: F.playerArm(), fist: F.fist(), boot: F.boot(hex('282821'), hex('402917'), 8), rifle: F.rifle(), hatchet: F.hatchet(),
+  shBody: F.shamblerTorso(), shHead: F.shamblerHead(), shArm: F.shamblerArm(), shLeg: F.shamblerLeg(), shHips: F.shamblerHips(), shChest: F.shamblerChest(), shFace: F.shamblerFace(), shBoot: F.boot(hex('1e2024'), hex('332417'), 3, true), leg: F.trouser(hex('282821'), 12), shThigh: F.trouser(hex('1e2024'), 13),
+  hdBody: F.houndBody(), hdHead: F.houndHead(), hdJaw: F.houndJaw(), hdSnout: F.houndSnout(), hdLeg: F.houndLeg(), hdTail: F.houndTail(),
+  bloom: F.bloom(), stub: F.stub(), chunk0: F.chunk(1), chunk1: F.chunk(2), chunk2: F.chunk(5),
   board0: R.board(0), board1: R.board(1), board2: R.board(2), board3: R.board(3), broken: R.brokenBoard(), log0: R.log(0), log1: R.log(1), log2: R.log(2), logEnd: R.logEnd(),
   bunk0: R.bunk(0), bunk1: R.bunk(1), bunk2: R.bunk(2), stove: R.stove(), table: R.table(), lantern: R.lantern(), rug: R.rug(), chest: R.chest(), boots: R.boots(), litter: R.litter(),
   pool0: R.splat(0), pool1: R.splat(1), burst0: R.splat(2), burst1: R.splat(3), flash: R.flash(),

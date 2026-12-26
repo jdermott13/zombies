@@ -35,7 +35,7 @@ let game: Game, view: View;
 let playing = false;
 let wantSwap = false, wantDodge = false;
 let seed = 0;
-/** The art sample: one room, and one Shambler at a time. */
+/** The art sample: one room, and one Shambler or Hound at a time. */
 let sampling = false;
 /** Makes a run ready to play. The same seed gives the same map. */
 const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
@@ -222,6 +222,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Art sample', `One room, the player and one kind of infected at final quality. The camp still uses stand-in shapes for everything else. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Art sample', `One room, the player, a Shambler and a Hound at final quality. The camp still uses stand-in shapes for everything else. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 void gfx.load(artFiles).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));

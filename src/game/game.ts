@@ -397,7 +397,7 @@ export class Game {
     // One at a time, with a breather between.
     if (this.solo) {
       if (this.foes.length) this.rest = 2.5;
-      else if ((this.rest -= dt) <= 0) this.spawn();
+      else if ((this.rest -= dt) <= 0) this.spawn(this.kills % 3 === 1 ? 'hound' : 'shambler');
       return;
     }
     if (this.rest > 0) {
@@ -416,12 +416,12 @@ export class Game {
       this.emit({ t: 'clear' });
     }
   }
-  private spawn() {
+  private spawn(only?: Kind) {
     const { rng } = this;
     const kinds = (Object.keys(INFECTED) as Kind[])
       .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit)
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
-    const kind = rng.weighted(kinds), def = INFECTED[kind];
+    const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
     const at = this.hidden(def.radius);
     if (at) {
       this.foes.push({
