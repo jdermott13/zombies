@@ -47,7 +47,7 @@ export class Sound {
     }
   }
 
-  private burst(type: BiquadFilterType, freq: number, len: number, gain: number, pan = 0, sweepTo = freq, delay = 0) {
+  private burst(type: BiquadFilterType, freq: number, len: number, gain: number, pan = 0, sweepTo = freq, delay = 0, swell = false) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + delay;
@@ -58,7 +58,8 @@ export class Sound {
     f.frequency.setValueAtTime(freq, t);
     f.frequency.exponentialRampToValueAtTime(sweepTo, t + len);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
+    g.gain.setValueAtTime(swell ? 0.02 : gain, t);
+    if (swell) g.gain.exponentialRampToValueAtTime(gain, t + len * 0.92);
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     const p = ctx.createStereoPanner();
     p.pan.value = pan;
@@ -124,7 +125,15 @@ export class Sound {
   hurt() { this.tone('sine', 120, 40, 0.3, 1); this.burst('lowpass', 700, 0.22, 0.9, 0, 120); }
   /** Rounds clicking into the rifle after a blade kill. */
   load(n: number) { for (let i = 0; i < n; i++) this.burst('bandpass', 1700 + i * 160, 0.05, 0.4, 0, 1500 + i * 160, 0.1 + i * 0.075); }
-  lunge(pan: number) { this.burst('bandpass', 900, 0.16, 0.3, pan, 420); }
+  /** The sound of a body drawing itself back, rising until the moment it springs. */
+  coil(kind: 'shambler' | 'runner' | 'hound' | 'listener', pan: number, length: number) {
+    if (kind === 'shambler') { this.burst('bandpass', 320, length, 0.55, pan, 1500, 0, true); this.tone('sawtooth', 62, 118, length, 0.2, pan, 700); }
+    else if (kind === 'runner') { this.burst('bandpass', 900, length, 0.4, pan, 2600, 0, true); this.tone('sawtooth', 210, 520, length, 0.13, pan, 1700); }
+    else if (kind === 'hound') { this.tone('sawtooth', 74, 96, length, 0.32, pan, 620); this.burst('lowpass', 420, length, 0.4, pan, 900, 0, true); }
+    // Clicks that crowd together like a spun coin settling.
+    else for (let i = 0; i < 11; i++) this.burst('bandpass', 1500 + i * 90, 0.03, 0.5, pan, 1000, length * (1 - (1 - i / 11) ** 2));
+  }
+  snap(pan: number) { this.burst('lowpass', 1600, 0.12, 0.7, pan, 300); }
   miss(pan: number) { this.burst('bandpass', 700, 0.14, 0.4, pan, 1500); }
   whistle() {
     this.tone('triangle', 520, 505, 1.7, 0.16, -0.2, 2400);

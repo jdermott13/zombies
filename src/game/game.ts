@@ -19,7 +19,7 @@ export type Event =
   | { t: 'hurt'; a: number }
   | { t: 'strike'; x: number; y: number; a: number; hit: boolean }
   | { t: 'round'; n: number }
-  | { t: 'voice' | 'windup' | 'rise'; x: number; y: number; kind: Kind };
+  | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };
 
 export interface Foe {
   kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
@@ -262,6 +262,7 @@ export class Game {
         // The direction locks here, so a sidestep or a step back beats it.
         f.a = Math.atan2(p.y - f.y, p.x - f.x);
         f.lunge = LUNGE;
+        this.emit({ t: 'lunge', x: f.x, y: f.y, kind: f.kind });
       }
     } else {
       want = def.move(f, this, dt);

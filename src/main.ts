@@ -160,6 +160,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Combat test', `The white line on the aiming circle is the trigger: inside it only aims, past it attacks. Infected flush red before they lunge: shoot, step away or dodge. The hatchet only stops a lunge if it kills. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Combat test', `The white line on the aiming circle is the trigger: inside it only aims, past it attacks. Infected draw back and split open before they lunge: shoot, step away or dodge. The hatchet only stops a lunge if it kills. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 requestAnimationFrame((t) => { last = t; frame(t); });

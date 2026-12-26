@@ -28,6 +28,8 @@ export class View {
   pain = 0;
   private gibs: Gib[] = [];
   private drops: Drop[] = [];
+  /** Spores breathed out by an infected about to attack. */
+  private puffs: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
   private muzzle = 0;
   private tracer = { x: 0, y: 0, a: 0, len: 0, life: 0 };
 
@@ -72,8 +74,9 @@ export class View {
       case 'hurt': this.pain = 1; this.freeze = 0.07; camera.kick(e.a, 7); sound.hurt(); break;
       case 'round': sound.whistle(); break;
       case 'voice': case 'rise': sound.voice(e.kind, pan(e.x), dist(e)); break;
+      case 'lunge': sound.snap(pan(e.x)); break;
       case 'strike': if (!e.hit) sound.miss(pan(e.x)); break;
-      case 'windup': sound.lunge(pan(e.x)); break;
+      case 'windup': sound.coil(e.kind, pan(e.x), INFECTED[e.kind].windup); break;
       case 'death': sound.voice('listener', 0, 0); break;
     }
   }
@@ -102,6 +105,12 @@ export class View {
       if ((b.life -= dt) <= 0) this.drops.push({ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] }, { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
+    for (const f of this.g.foes) if (f.windup > 0 && Math.random() < dt * 34) {
+      const a = rand(0, TAU), v = rand(10, 34);
+      this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
+    }
+    for (const q of this.puffs) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 1.3; }
+    this.puffs = this.puffs.filter((q) => q.life > 0);
     // Bodies that can no longer rise are also painted into the ground.
     const spent = this.g.corpses.filter((k) => !k.whole || k.rise <= 0);
     if (spent.length) {
@@ -142,8 +151,12 @@ export class View {
     const lights: Light[] = [];
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     if (this.muzzle > 0) lights.push({ ...at(44), radius: 280, r: 3, g: 2.1, b: 1.1 });
-    // The warning glow has to read outside the flashlight too, since attacks also come from behind.
-    for (const f of g.foes) if (f.windup + f.lunge > 0 && lights.length < 8) lights.push({ x: f.x - cam.x, y: f.y - cam.y, radius: 58, r: 0.6 + 1.6 * this.rage(f), g: 0.12, b: 0.08 });
+    // Foxfire: the opened growth glows faintly, so an attack from outside the flashlight can still be seen coming.
+    for (const f of g.foes) {
+      const w = this.coil(f);
+      if (w > 0 && lights.length < 8) lights.push({ x: f.x - cam.x, y: f.y - cam.y, radius: 34 + 16 * w, r: 0.2 * w, g: 0.32 * w, b: 0.23 * w });
+    }
+    for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     if (this.tracer.life > 0) {
       const t = this.tracer, from = Math.min(42, t.len), m = (from + t.len) / 2;
       gfx.shape(1, t.x - cam.x + Math.cos(t.a) * m, t.y - cam.y + Math.sin(t.a) * m, Math.max(1, (t.len - from) / 2), 0.8, t.a, 0, 3, 2.4, 1.4);
@@ -165,38 +178,44 @@ export class View {
     put(0, 13, 0, 6.5, 6, 9, look.skin);
     put(0, 12, -2, 4, 4, 10, look.growth);
   }
-  /** 0 to 1 as a strike gets closer to landing. */
-  private rage(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - 0.6 * f.windup / INFECTED[f.kind].windup : 0; }
+  /** 0 to 1 as an attack gets closer. The body tells it: it coils back, shudders, and the growth splits open. */
+  private coil(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / INFECTED[f.kind].windup : 0; }
   private foe(cam: { x: number; y: number }, f: Foe) {
-    const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], rage = this.rage(f);
-    const c = (q: Rgb): Rgb => [q[0] * lit + rage * 0.7, q[1] * lit * (1 - rage * 0.6), q[2] * lit * (1 - rage * 0.6)];
-    const put = this.parts(cam, f.x, f.y, f.a), s = Math.sin(f.step * 1.6);
-    const strike = f.windup > 0 ? 1 : f.lunge > 0 || f.swipe > 0 ? -1 : 0;
+    const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], w = this.coil(f), leap = f.lunge > 0 || f.swipe > 0;
+    const c = (q: Rgb): Rgb => [q[0] * lit, q[1] * lit, q[2] * lit];
+    // The growth pales toward the cold light that rotting wood gives off, and opens like a wound.
+    const pale = (q: Rgb): Rgb => [q[0] + (0.75 - q[0]) * w, q[1] + (1 - q[1]) * w, q[2] + (0.72 - q[2]) * w], open = 1 + w * 0.8;
+    const back = leap ? 5 : -8 * Math.min(1, w * 2.2), shake = leap ? 0 : w * 1.5;
+    const jx = rand(-shake, shake), jy = rand(-shake, shake), cos = Math.cos(f.a), sin = Math.sin(f.a);
+    // Feet stay planted while everything above them draws back.
+    const feet = this.parts(cam, f.x, f.y, f.a), put = this.parts(cam, f.x + cos * back + jx, f.y + sin * back + jy, f.a), s = Math.sin(f.step * 1.6);
     if (f.kind === 'hound') {
-      for (const [fx, fy, k] of [[9, -5, 1], [9, 5, -1], [-9, -5, -1], [-9, 5, 1]] as const) if (!f.crawling || fx > 0) put(0, fx + s * 5 * k, fy, 5, 2, 6, c(look.skin));
-      put(0, -1, 0, 14, 6.5, 16, c(look.coat));
-      put(0, -5, 1, 6, 3, 18, c(FLESH), 0, 1);
-      put(0, 14, -2.2 - strike * 2, 7, 2.6, 19, c(look.skin), -0.2 - strike * 0.3);
-      put(0, 14, 2.2 + strike * 2, 7, 2.6, 19, c(look.skin), 0.2 + strike * 0.3);
-      put(0, 13, 0, 4, 1.6, 20, c(look.growth), 0, 1);
+      const gape = leap ? 1 : w;
+      for (const [fx, fy, k] of [[9, -5, 1], [9, 5, -1], [-9, -5, -1], [-9, 5, 1]] as const) if (!f.crawling || fx > 0) feet(0, fx + s * 5 * k * (1 - w) + (leap ? Math.sign(fx) * 5 : 0), fy * (1 + w * 0.5), 5, 2, 6, c(look.skin));
+      put(0, -1, 0, leap ? 17 : 14 - w * 3, 6.5 + (leap ? -1 : w * 2), 16, c(look.coat));
+      for (let i = 0; i < 4; i++) put(0, -9 + i * 5, 0, 1.6, 3 + w * 6, 19, pale(FLESH), 0, 1);
+      put(0, 14, -2.2 - gape * 3, 7, 2.6, 19, c(look.skin), -0.2 - gape * 0.4);
+      put(0, 14, 2.2 + gape * 3, 7, 2.6, 19, c(look.skin), 0.2 + gape * 0.4);
+      put(0, 13, 0, 4, 1.6 + gape * 1.5, 20, pale(look.growth), 0, 1);
       return;
     }
     const low = f.crawling ? 0.45 : 1;
-    if (!f.crawling) { put(0, s * 7, -5, 8, 4, 6, [0.1, 0.1, 0.13]); put(0, -s * 7, 5, 8, 4, 6, [0.1, 0.1, 0.13]); }
-    else put(0, -12, 0, 8, 5, 5, c(FLESH), 0, 1);
+    if (!f.crawling) { feet(0, s * 7, -5, 8, 4, 6, [0.1, 0.1, 0.13]); feet(0, -s * 7, 5, 8, 4, 6, [0.1, 0.1, 0.13]); }
+    else feet(0, -12, 0, 8, 5, 5, c(FLESH), 0, 1);
     put(0, 0, 0, 8, 14, 22 * low, c(look.coat));
-    const reach = 13 - strike * 7;
     for (const i of [0, 1]) {
       const side = i ? 1 : -1;
-      if (f.arms[i]) put(0, reach + s * side * 2, side * (10 + strike * 3), 11, 3.4, 24 * low, c(look.skin), side * (-0.12 + strike * 0.7));
-      else put(0, 1, side * 13, 3.4, 3.4, 24 * low, c(FLESH), 0, 1);
+      // Arms drag wide and back while coiling, then snap together out in front.
+      if (!f.arms[i]) put(0, 1, side * 13, 3.4, 3.4, 24 * low, c(FLESH), 0, 1);
+      else if (leap) put(0, 17, side * 6, 13, 3.4, 26 * low, c(look.skin), side * -0.3);
+      else put(0, 13 - w * 15 + s * side * 2 * (1 - w), side * (10 + w * 9), 11, 3.4, 24 * low, c(look.skin), side * (-0.12 + w * 1.5));
     }
-    put(0, -3, 3, 4, 5, 25 * low, c(FLESH), 0, 1);
-    put(0, 2, 0, 7, 6.5, 32 * low, c(look.skin));
+    put(0, -3, 3, 4 * open, 5 * open, 25 * low, pale(FLESH), 0, 1);
+    put(0, 2 - w * 3, 0, 7, 6.5, 32 * low, c(look.skin));
     if (f.kind === 'listener') {
-      for (let i = 0; i < 5; i++) put(0, 3 + Math.cos(i * 1.26) * 6, Math.sin(i * 1.26) * 7, 6, 3, 36 * low, c(look.growth), i * 1.26 + 1.57);
-    } else if (f.kind === 'runner') put(0, 6, 0, 4, 2.4, 34 * low, c(look.growth), 0, 1);
-    else { put(0, 0, -3, 4, 5, 34 * low, c(look.growth)); put(0, -3, 2, 4, 4, 34 * low, c(look.growth)); }
+      for (let i = 0; i < 5; i++) put(0, 3 + Math.cos(i * 1.26) * 6 * open, Math.sin(i * 1.26) * 7 * open, 6, 3, 36 * low, pale(look.growth), i * 1.26 + 1.57);
+    } else if (f.kind === 'runner') put(0, 6, 0, 4 * open, 2.4 * open, 34 * low, pale(look.growth), 0, 1);
+    else { put(0, 0, -3 * open, 4 * open, 5, 34 * low, pale(look.growth)); put(0, -3, 2 * open, 4 * open, 4, 34 * low, pale(look.growth)); }
   }
   private playerShape(cam: { x: number; y: number }) {
     const { g } = this, p = g.player, s = Math.sin(p.step) * 7, put = this.parts(cam, p.x, p.y, p.a);
