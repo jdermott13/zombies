@@ -55,6 +55,13 @@ function hud() {
   $('scrip').textContent = `${g.scrip} scrip`;
   $('btn-swap').textContent = g.weapon === 'rifle' ? 'Hatchet' : 'Rifle';
 }
+/** Restart a one-shot CSS animation. */
+function pulse(id: string) {
+  const e = $(id);
+  e.classList.remove('on');
+  void e.offsetWidth;
+  e.classList.add('on');
+}
 let bannerTimer = 0;
 function banner(text: string) {
   $('banner').textContent = text;
@@ -80,7 +87,16 @@ function step() {
     if (e.t === 'round') banner(`Round ${e.n}`);
     else if (e.t === 'clear') banner('Quiet');
     else if (e.t === 'empty') banner('Empty');
+    else if (e.t === 'ammo') {
+      const c = view.camera.corner(gfx.width, gfx.height, game.arena.w, game.arena.h);
+      $('gain').textContent = `+${e.n} rounds`;
+      $('gain').style.left = `${(game.player.x - c.x) / gfx.width * 100}%`;
+      $('gain').style.top = `${(game.player.y - c.y) / gfx.height * 100}%`;
+      pulse('gain');
+      pulse('ammo');
+    }
     else if (e.t === 'hurt') {
+      pulse('hp');
       // Shift the clear middle away from the attacker, so the reddest side is where the hit came from.
       $('pain').style.setProperty('--px', `${50 + Math.cos(e.a) * 28}%`);
       $('pain').style.setProperty('--py', `${50 + Math.sin(e.a) * 28}%`);
@@ -144,6 +160,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Combat test', `The white line on the aiming circle is the trigger: inside it only aims, past it attacks. Infected flush red before they strike: hit them, step back or dodge. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Combat test', `The white line on the aiming circle is the trigger: inside it only aims, past it attacks. Infected flush red before they lunge: shoot, step away or dodge. The hatchet only stops a lunge if it kills. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 requestAnimationFrame((t) => { last = t; frame(t); });

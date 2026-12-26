@@ -108,9 +108,9 @@ describe('combat', () => {
   it('a dodge avoids a hit, and standing still does not', () => {
     for (const dodge of [true, false]) {
       const { g, f } = duel('rifle');
-      Object.assign(f, { x: g.player.x + 24, stagger: 0, windup: 0.05, a: Math.PI });
+      Object.assign(f, { x: g.player.x + 40, stagger: 0, windup: 0.05, a: Math.PI });
       g.update(STEP, { ...idle(), dodge, mx: 0, my: 1, move: dodge ? 1 : 0 });
-      for (let i = 0; i < 5; i++) g.update(STEP, idle());
+      for (let i = 0; i < 16; i++) g.update(STEP, idle());
       expect(g.player.hp).toBe(dodge ? 5 : 4);
     }
   });
@@ -126,7 +126,7 @@ describe('infected attacks', () => {
       const f = g.foes[0], a = seed;
       g.toSpawn = 0;
       g.foes = [f];
-      Object.assign(f, { kind, hp: 99, a: a + Math.PI, x: g.player.x + Math.cos(a) * 34, y: g.player.y + Math.sin(a) * 34, mode: 1, clock: 1, tx: g.player.x, ty: g.player.y });
+      Object.assign(f, { kind, hp: 99, a: a + Math.PI, x: g.player.x + Math.cos(a) * 62, y: g.player.y + Math.sin(a) * 62, mode: 1, clock: 1, tx: g.player.x, ty: g.player.y });
       g.events = [];
       for (let i = 0; i < 180 && !strikes_(g); i++) g.update(STEP, act(g, f));
       windups += g.events.filter((e) => e.t === 'windup').length ? 1 : 0;
@@ -144,7 +144,7 @@ describe('infected attacks', () => {
   it.each(kinds)('%s: stepping back within 0.2 s of the warning always avoids it', (kind) => {
     const r = face(kind, (g, f) => {
       const a = Math.atan2(g.player.y - f.y, g.player.x - f.x);
-      return f.windup > 0 && f.windup < INFECTED[kind].windup - 0.2 ? { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1 } : idle();
+      return f.windup > 0 && f.windup < INFECTED[kind].windup - 0.2 ? { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1, ax: -Math.cos(a), ay: -Math.sin(a), aim: 1 } : idle();
     });
     expect(r.strikes).toBeGreaterThan(0);
     expect(r.hurt).toBe(0);
@@ -154,6 +154,55 @@ describe('infected attacks', () => {
     const hits = log.filter((e) => e.t === 'strike' && e.hit).length;
     expect(hits).toBeGreaterThan(0);
     expect(log.filter((e) => e.t === 'hurt').length).toBe(hits);
+  });
+});
+
+describe('melee risk', () => {
+  const nearest = (g: Game) => [...g.foes].sort((a, b) => Math.hypot(a.x - g.player.x, a.y - g.player.y) - Math.hypot(b.x - g.player.x, b.y - g.player.y))[0];
+  /** Only ever walks backwards and swings, never reading the warnings. */
+  const careless = (g: Game): Commands => {
+    const f = nearest(g), c = idle();
+    c.swap = g.weapon === 'rifle';
+    if (!f) return c;
+    const p = g.player, d = Math.hypot(f.x - p.x, f.y - p.y) || 1, x = (f.x - p.x) / d, y = (f.y - p.y) / d;
+    return { ...c, ax: x, ay: y, aim: 1, fire: d < 75, mx: -x, my: -y, move: d < 110 ? 1 : 0 };
+  };
+  /** Hatchet only as well, but steps away from warnings and swings when they have missed. Reacts after 0.2 s. */
+  const careful = (g: Game): Commands => {
+    const c = careless(g), f = nearest(g), p = g.player;
+    if (!f) return c;
+    const seen = g.foes.filter((o) => o.lunge > 0 || (o.windup > 0 && o.windup < INFECTED[o.kind].windup - 0.2));
+    if (seen.length) {
+      let mx = 0, my = 0;
+      for (const o of seen) { const d = Math.hypot(p.x - o.x, p.y - o.y) || 1; mx += (p.x - o.x) / d; my += (p.y - o.y) / d; }
+      const m = Math.hypot(mx, my) || 1;
+      return { ...c, fire: false, mx: mx / m, my: my / m, move: 1, dodge: seen.some((o) => o.lunge > 0 || o.windup < 0.05) };
+    }
+    const d = Math.hypot(f.x - p.x, f.y - p.y), open = f.stagger > 0;
+    return { ...c, fire: d < 50, mx: open ? -c.mx : c.mx, my: open ? -c.my : c.my, move: open ? (d > 34 ? 1 : 0) : d < 75 ? 1 : 0 };
+  };
+  const rate = (player: (g: Game) => Commands, start: number) => {
+    let hits = 0, kills = 0;
+    for (const seed of [1, 2, 3, 4]) { const { g, log } = play(seed, 75, true, start, player); hits += log.filter((e) => e.t === 'hurt').length; kills += g.kills; }
+    return { hits, kills, killsPerHit: kills / Math.max(1, hits) };
+  };
+  /** Shoots at range, uses the hatchet up close or when empty. */
+  const sensible = (g: Game): Commands => {
+    const f = nearest(g), c = careful(g), p = g.player;
+    if (!f) return { ...c, swap: false };
+    const d = Math.hypot(f.x - p.x, f.y - p.y), want = g.ammo === 0 || (d < 80 && g.ammo < RIFLE.capacity - 2) ? 'hatchet' : 'rifle';
+    const threat = g.foes.some((o) => o.windup > 0 || o.lunge > 0);
+    return { ...c, swap: g.weapon !== want, fire: want === 'rifle' ? d < 260 : c.fire, move: want === 'rifle' && !threat && d > 150 ? 0 : c.move };
+  };
+  it('a sensible player outlasts a careless one', () => {
+    const last = (player: (g: Game) => Commands) => [1, 2, 3].map((seed) => play(seed, 400, false, 1, player).g.round);
+    const a = last(careless), c = last(sensible), mean = (n: number[]) => n.reduce((x, y) => x + y) / n.length;
+    expect(mean(c)).toBeGreaterThan(mean(a) + 2);
+  }, 20000);
+  it.each([1, 3, 8])('from round %i, backing up and swinging gets hurt, and reading the warnings pays off', (start) => {
+    const a = rate(careless, start), b = rate(careful, start);
+    expect(a.hits).toBeGreaterThan(4);
+    expect(b.killsPerHit).toBeGreaterThan(a.killsPerHit * 1.5);
   });
 });
 

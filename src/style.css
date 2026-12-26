@@ -30,8 +30,17 @@ button:active, button.on { background: #37463f; }
 #score { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; }
 #score b { display: block; font-size: 17px; }
 #score span { color: #d9b25c; }
-#banner { position: absolute; top: 24%; width: 100%; text-align: center; font-size: 26px; font-weight: 700; color: #c33a2e; text-shadow: 0 2px 8px #000; opacity: 0; transition: opacity .5s; }
+#banner { position: absolute; top: 24%; width: 100%; text-align: center; font-size: 26px; font-weight: 700; color: #d8d6c8; text-shadow: 0 2px 8px #000; opacity: 0; transition: opacity .5s; }
 #banner.on { opacity: 1; transition: none; }
+/* Red is kept for danger. Anything gained is gold. */
+#gain { position: absolute; margin: -58px 0 0 -60px; width: 120px; white-space: nowrap; text-align: center; font-weight: 700; color: #f0c868; text-shadow: 0 1px 4px #000; opacity: 0; }
+#gain.on { animation: gain 1s ease-out; }
+@keyframes gain { 0%, 50% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px); } }
+#ammo.on i:not(.off) { animation: load .5s ease-out; }
+@keyframes load { 0% { background: #fff6d8; box-shadow: 0 0 8px #f0c868; } }
+#hp.on { animation: hit .45s; }
+@keyframes hit { 0%, 40% { transform: translateX(-5px) scale(1.25); filter: brightness(2.4); } 20%, 60% { transform: translateX(5px) scale(1.25); } }
+#hp { transform-origin: left; }
 #pain { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at var(--px, 50%) var(--py, 50%), transparent 45%, #8a0f0acc); }
 .sheet { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; background: #0a0d0ce6; touch-action: pan-y;
   padding: 14px calc(20px + env(safe-area-inset-right)) 14px calc(20px + env(safe-area-inset-left)); }

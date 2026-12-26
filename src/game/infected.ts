@@ -8,7 +8,12 @@ export interface InfectedDef {
   hp: number;
   radius: number;
   speed: number;
+  /** How close a blow has to get to connect. */
   reach: number;
+  /** How far away it starts an attack, and how far it then springs forward. */
+  trigger: number;
+  lunge: number;
+  /** Length of the visible warning before it springs. */
   windup: number;
   damage: number;
   /** Most that may be alive at once. */
@@ -27,12 +32,12 @@ const away = (f: Foe, g: Game) => Math.hypot(g.player.x - f.x, g.player.y - f.y)
 
 export const INFECTED: Record<Kind, InfectedDef> = {
   shambler: {
-    name: 'Shambler', hp: 4, radius: 12, speed: 52, reach: 30, windup: 0.5, damage: 1, limit: 24,
+    name: 'Shambler', hp: 4, radius: 12, speed: 62, reach: 30, trigger: 58, lunge: 44, windup: 0.62, damage: 1, limit: 24,
     weight: () => 10,
     move(f, g) { return { a: chase(f, g) + Math.sin(f.step * 0.7) * 0.25, speed: this.speed * (0.8 + f.trait * 0.5) }; },
   },
   runner: {
-    name: 'Runner', hp: 3, radius: 11, speed: 205, reach: 28, windup: 0.46, damage: 1, limit: 8,
+    name: 'Runner', hp: 3, radius: 11, speed: 205, reach: 28, trigger: 64, lunge: 52, windup: 0.46, damage: 1, limit: 8,
     weight: (r) => r < 3 ? 0 : Math.min(8, r),
     // Sprints in bursts with a jerky pause between them, which is the moment to hit it.
     move(f, g, dt) {
@@ -42,7 +47,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
     },
   },
   hound: {
-    name: 'Hound', hp: 2, radius: 10, speed: 165, reach: 26, windup: 0.44, damage: 1, limit: 8,
+    name: 'Hound', hp: 2, radius: 10, speed: 165, reach: 26, trigger: 72, lunge: 54, windup: 0.5, damage: 1, limit: 8,
     weight: (r) => r < 5 ? 0 : r % 5 === 0 ? 40 : 4,
     // Circles just outside the light, then lunges.
     move(f, g, dt) {
@@ -59,7 +64,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
     },
   },
   listener: {
-    name: 'Listener', hp: 6, radius: 13, speed: 185, reach: 32, windup: 0.52, damage: 2, limit: 3,
+    name: 'Listener', hp: 6, radius: 13, speed: 185, reach: 32, trigger: 70, lunge: 56, windup: 0.52, damage: 2, limit: 3,
     weight: (r) => r < 6 ? 0 : 3,
     // Blind. It creeps until it hears something, then charges the place the sound came from.
     move(f, g, dt) {
@@ -82,12 +87,14 @@ export const INFECTED: Record<Kind, InfectedDef> = {
   },
 };
 
-/** How much further a blow lands than the distance it starts from, so standing still always gets you hit. */
-const FOLLOW = 8;
-
-/** Whether the player is close enough and in front: to start an attack, or for one under way to land. */
-export function canStrike(f: Foe, g: Game, landing = false) {
-  const d = away(f, g), def = INFECTED[f.kind], extra = landing ? FOLLOW : 0;
-  const reach = def.reach * (f.arms[0] || f.arms[1] || f.kind === 'hound' ? 1 : 0.75);
-  return d < reach + extra && Math.abs(angleTo(f.a, Math.atan2(g.player.y - f.y, g.player.x - f.x))) < (landing ? 1.4 : 1.1);
+/** Whether it is close enough, and facing the player, to begin an attack. */
+export function canStart(f: Foe, g: Game) {
+  const p = g.player;
+  return away(f, g) < INFECTED[f.kind].trigger * (f.crawling ? 0.6 : 1) && Math.abs(angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x))) < 1.1
+    && g.arena.clear(f.x, f.y, p.x, p.y);
+}
+/** Whether a blow under way touches the player. */
+export function connects(f: Foe, g: Game) {
+  const armed = f.arms[0] || f.arms[1] || f.kind === 'hound';
+  return away(f, g) < INFECTED[f.kind].reach * (armed ? 1 : 0.8);
 }

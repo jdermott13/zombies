@@ -1,6 +1,6 @@
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from './arena';
-import { INFECTED, canStrike, type Kind } from './infected';
+import { INFECTED, canStart, connects, type Kind } from './infected';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
 export interface Commands { mx: number; my: number; move: number; ax: number; ay: number; aim: number; fire: boolean; swap: boolean; dodge: boolean }
@@ -23,7 +23,7 @@ export type Event =
 
 export interface Foe {
   kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
-  arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; swipe: number; cool: number; risen: boolean;
+  arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; lunge: number; swipe: number; cool: number; risen: boolean;
   mode: number; clock: number; tx: number; ty: number;
 }
 export interface Corpse { foe: Foe; x: number; y: number; a: number; head: boolean; whole: boolean; rise: number }
@@ -31,14 +31,18 @@ export interface Corpse { foe: Foe; x: number; y: number; a: number; head: boole
 export const MAX_HP = 5;
 export const MAX_ALIVE = 24;
 export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 4, loud: 620 };
-export const HATCHET = { damage: 2.5, every: 0.36, reach: 54, arc: 1.15, sever: 0.55 };
+export const HATCHET = { damage: 2.5, every: 0.42, reach: 46, arc: 1.05, sever: 0.55, drag: 0.32 };
+/** How long an infected spends springing forward, and how long it is left open afterwards. */
+const LUNGE = 0.18, RECOVER = 0.45;
+/** Walking away from where you face is slower, and so is walking while the hatchet is moving. */
+const BACKPEDAL = 0.68, SWINGING = 0.5;
 const SCRIP = { kill: 60, clear: 100 };
 const REST = 7;
 
 export class Game {
   readonly rng: Rng;
   readonly arena: Arena;
-  readonly player = { x: 0, y: 0, vx: 0, vy: 0, a: 0, step: 0, hp: MAX_HP, safe: 0, dodge: 0, dodgeCool: 0, da: 0 };
+  readonly player = { x: 0, y: 0, vx: 0, vy: 0, a: 0, step: 0, hp: MAX_HP, safe: 0, dodge: 0, dodgeCool: 0, da: 0, drag: 0 };
   weapon: 'rifle' | 'hatchet' = 'rifle';
   ammo = RIFLE.capacity;
   cool = 0;
@@ -94,6 +98,7 @@ export class Game {
     this.cool = Math.max(0, this.cool - dt);
     this.swing = Math.max(0, this.swing - dt);
     p.safe = Math.max(0, p.safe - dt);
+    p.drag = Math.max(0, p.drag - dt);
     p.dodge = Math.max(0, p.dodge - dt);
     p.dodgeCool = Math.max(0, p.dodgeCool - dt);
     if (c.swap) {
@@ -112,7 +117,8 @@ export class Game {
       p.vx = Math.cos(p.da) * 430;
       p.vy = Math.sin(p.da) * 430;
     } else {
-      const k = Math.min(1, dt * 14), speed = 150 * c.move;
+      const k = Math.min(1, dt * 14), back = c.aim > 0 && Math.cos(p.a) * c.mx + Math.sin(p.a) * c.my < -0.3;
+      const speed = 150 * c.move * (back ? BACKPEDAL : 1) * (p.drag > 0 ? SWINGING : 1);
       p.vx += (c.mx * speed - p.vx) * k;
       p.vy += (c.my * speed - p.vy) * k;
     }
@@ -153,7 +159,7 @@ export class Game {
     let len = this.arena.ray(p.x, p.y, p.a, RIFLE.range), hit: Foe | undefined, side = 0;
     for (const f of this.foes) {
       const t = (f.x - p.x) * ux + (f.y - p.y) * uy, s = (p.x - f.x) * uy - (p.y - f.y) * ux;
-      if (t > 0 && t < len && Math.abs(s) < INFECTED[f.kind].radius + 3) { len = t; hit = f; side = s; }
+      if (t > 0 && t < len && Math.abs(s) < INFECTED[f.kind].radius + (f.kind === 'hound' ? 7 : 3)) { len = t; hit = f; side = s; }
     }
     this.emit({ t: 'shot', x: p.x, y: p.y, a: p.a, len });
     if (!hit) return;
@@ -166,6 +172,7 @@ export class Game {
     const p = this.player;
     this.cool = HATCHET.every;
     this.swing = 0.18;
+    p.drag = HATCHET.drag;
     this.swingSide *= -1;
     p.vx += Math.cos(p.a) * 110;
     p.vy += Math.sin(p.a) * 110;
@@ -193,9 +200,13 @@ export class Game {
   private damage(f: Foe, amount: number, a: number, zone: Limb | 'body', side: number, blade: boolean) {
     f.hp -= amount;
     f.flash = 0.09;
-    f.stagger = blade ? 0.26 : 0.18;
-    f.windup = 0;
-    const shove = blade ? 150 : 190;
+    // Once an attack has begun a blade only stops it by killing. A bullet always does.
+    const committed = blade && (f.windup > 0 || f.lunge > 0);
+    if (!committed) {
+      f.stagger = blade ? 0.26 : 0.18;
+      f.windup = f.lunge = 0;
+    }
+    const shove = committed ? 25 : blade ? 110 : 190;
     f.vx += Math.cos(a) * shove;
     f.vy += Math.sin(a) * shove;
     this.emit({ t: 'wound', x: f.x, y: f.y, a, heavy: zone === 'head' });
@@ -230,11 +241,14 @@ export class Game {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
     this.corpses.splice(this.corpses.indexOf(k), 1);
     const def = INFECTED[k.foe.kind];
-    this.foes.push({ ...k.foe, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], risen: true, stagger: 0.7, windup: 0, swipe: 0, cool: 0.5, flash: 0 });
+    this.foes.push({ ...k.foe, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], risen: true, stagger: 0.7, windup: 0, lunge: 0, swipe: 0, cool: 0.5, flash: 0 });
     this.emit({ t: 'rise', x: k.x, y: k.y, kind: k.foe.kind });
   }
 
   // --- infected ---
+  /** How many may be attacking at the same moment. This, more than numbers, is what makes later rounds dangerous. */
+  static pressure(round: number) { return Math.min(6, 1 + Math.floor(round / 3)); }
+  private attackers() { return this.foes.reduce((n, f) => n + (f.windup > 0 || f.lunge > 0 ? 1 : 0), 0); }
   private moveFoe(f: Foe, dt: number) {
     const def = INFECTED[f.kind], p = this.player;
     f.flash = Math.max(0, f.flash - dt);
@@ -245,15 +259,14 @@ export class Game {
     else if (f.windup > 0) {
       if ((f.windup -= dt) <= 0) {
         f.cool = 0.8;
-        f.swipe = 0.16;
-        const a = Math.atan2(p.y - f.y, p.x - f.x), hit = canStrike(f, this, true) && p.safe <= 0;
-        this.emit({ t: 'strike', x: f.x, y: f.y, a: f.a, hit });
-        if (hit) this.hurt(def.damage, a);
-      } else if (Math.hypot(p.x - f.x, p.y - f.y) > def.radius + 13) want = { a: Math.atan2(p.y - f.y, p.x - f.x), speed: 20 };
+        // The direction locks here, so a sidestep or a step back beats it.
+        f.a = Math.atan2(p.y - f.y, p.x - f.x);
+        f.lunge = LUNGE;
+      }
     } else {
       want = def.move(f, this, dt);
       // Nothing starts a blow that would land while the player is still protected: every blow that connects counts.
-      if (f.cool <= 0 && p.safe < def.windup && canStrike(f, this)) {
+      if (f.cool <= 0 && this.attackers() < Game.pressure(this.round) && p.safe < def.windup && canStart(f, this)) {
         f.windup = def.windup;
         // Plants its feet, so the warning is a real chance to step away.
         f.vx *= 0.25;
@@ -263,14 +276,34 @@ export class Game {
       }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
-    const speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.35, this.round * 0.012));
+    if (f.lunge > 0) {
+      f.vx = Math.cos(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
+      f.vy = Math.sin(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      this.arena.push(f, def.radius);
+      const hit = connects(f, this) && p.safe <= 0;
+      f.lunge -= dt;
+      if (hit || f.lunge <= 0) {
+        f.lunge = 0;
+        f.swipe = 0.16;
+        f.cool = 0.9;
+        f.stagger = RECOVER;
+        f.vx *= 0.2;
+        f.vy *= 0.2;
+        this.emit({ t: 'strike', x: f.x, y: f.y, a: f.a, hit });
+        if (hit) this.hurt(def.damage, Math.atan2(p.y - f.y, p.x - f.x));
+      }
+      return;
+    }
+    const speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.6, this.round * 0.03));
     const k = Math.min(1, dt * 7);
     f.vx += (Math.cos(want.a) * speed - f.vx) * k;
     f.vy += (Math.sin(want.a) * speed - f.vy) * k;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
     if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
-    else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 3);
+    else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
     this.arena.push(f, def.radius);
   }
@@ -296,7 +329,7 @@ export class Game {
       const d = Math.hypot(f.x - p.x, f.y - p.y);
       if (d > 75) continue;
       const out = Math.atan2(f.y - p.y, f.x - p.x);
-      f.windup = 0;
+      f.windup = f.lunge = 0;
       f.stagger = Math.max(f.stagger, 0.35);
       f.vx += Math.cos(out) * 170;
       f.vy += Math.sin(out) * 170;
@@ -339,7 +372,7 @@ export class Game {
       arena.push(at, def.radius);
       this.foes.push({
         kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0,
+        arms: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0,
       });
       this.toSpawn--;
       return;
