@@ -1,0 +1,30 @@
+:root { color-scheme: dark; font: 16px/1.4 -apple-system, system-ui, sans-serif; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; position: fixed; inset: 0; overflow: hidden; background: #0a0d0c; color: #d8d6c8;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+[hidden] { display: none !important; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#controls { position: absolute; inset: 0; pointer-events: none; }
+.stick { position: absolute; width: 116px; height: 116px; margin: -58px 0 0 -58px; border: 2px solid #d8d6c844;
+  border-radius: 50%; opacity: .55; }
+.stick.on { opacity: 1; }
+.stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: #d8d6c855; }
+button { font: inherit; color: inherit; background: #1b2320; border: 1px solid #4a5750; border-radius: 8px; padding: 9px 14px; }
+button:active, button.on { background: #37463f; }
+.act { position: absolute; pointer-events: auto; width: 68px; height: 68px; padding: 0; border-radius: 50%; font-size: 14px; opacity: .8; }
+#btn-swap { right: calc(236px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); }
+#btn-dodge { right: calc(26px + env(safe-area-inset-right)); bottom: calc(168px + env(safe-area-inset-bottom)); }
+#btn-results { position: absolute; pointer-events: auto; top: 12px; right: calc(16px + env(safe-area-inset-right)); }
+#hud { position: absolute; top: 16px; left: calc(16px + env(safe-area-inset-left)); font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; }
+.sheet { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; background: #0a0d0ce6; touch-action: pan-y;
+  padding: 14px calc(20px + env(safe-area-inset-right)) 14px calc(20px + env(safe-area-inset-left)); }
+.sheet > div { max-width: 620px; width: 100%; }
+h1 { font-size: 22px; margin: 0 0 8px; }
+p { margin: 10px 0; }
+.big { background: #8d2018; border-color: #b8463c; font-weight: 600; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 5px 0; border-bottom: 1px solid #2a332f; }
+li b { display: inline-block; min-width: 78px; }
+li.ok b { color: #86c58f; } li.bad b { color: #f08a7c; } li.wait b { color: #d9b65c; }
+#rotate { position: absolute; inset: 0; display: none; place-items: center; background: #0a0d0c; font-size: 20px; }
+@media (orientation: portrait) { #rotate { display: grid; } }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Phone Test">
+<meta name="theme-color" content="#0a0d0c">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<title>Phone Test</title>
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="controls" hidden>
+  <div class="stick" id="stick-l"><i></i></div>
+  <div class="stick" id="stick-r"><i></i></div>
+  <button id="btn-swap" class="act">Swap</button>
+  <button id="btn-dodge" class="act">Dodge</button>
+  <button id="btn-results">Results</button>
+  <div id="hud"></div>
+</div>
+<section id="start" class="sheet"><div>
+  <h1>Phone test</h1>
+  <p id="start-note"></p>
+  <button id="btn-start" class="big">Start</button>
+</div></section>
+<section id="results" class="sheet" hidden><div>
+  <h1>Results</h1>
+  <ul id="checks"></ul>
+  <p id="sound-ask">Can you hear wind, and a bang when you fire?
+    <button id="sound-yes">Yes</button> <button id="sound-no">No</button></p>
+  <p><button id="btn-back" class="big">Back to the test</button> <button id="btn-copy">Copy results</button></p>
+</div></section>
+<div id="rotate"><p>Turn your phone sideways</p></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
