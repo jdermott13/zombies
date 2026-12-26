@@ -19,13 +19,13 @@ export class Arena {
 
   constructor(rng: Rng) {
     const first = rng.range(0, TAU);
-    (['bench', 'grindstone', 'locker', 'aid'] as const).forEach((id, i) => {
-      const a = first + i * TAU / 4 + rng.range(-0.3, 0.3), d = rng.range(200, 290), x = this.w / 2 + Math.cos(a) * d, y = this.h / 2 + Math.sin(a) * d;
+    (['bench', 'grindstone', 'aid'] as const).forEach((id, i) => {
+      const a = first + i * TAU / 3 + rng.range(-0.3, 0.3), d = rng.range(200, 290), x = this.w / 2 + Math.cos(a) * d, y = this.h / 2 + Math.sin(a) * d;
       this.stations.push({ id, x, y });
-      this.blocks.push({ kind: id, x, y, r: 0, hw: id === 'bench' ? 34 : id === 'locker' ? 30 : 18, hh: id === 'grindstone' ? 18 : 13 });
+      this.blocks.push({ kind: id, x, y, r: 0, hw: id === 'bench' ? 34 : 18, hh: id === 'grindstone' ? 18 : 13 });
     });
-    for (let tries = 0; this.blocks.length < 34 && tries < 3000; tries++) {
-      const tree = this.blocks.length > 11, r = tree ? rng.range(14, 24) : 0;
+    for (let tries = 0; this.blocks.length < 33 && tries < 3000; tries++) {
+      const tree = this.blocks.length > 10, r = tree ? rng.range(14, 24) : 0;
       const hw = tree ? r : rng.range(45, 85), hh = tree ? r : 16;
       const x = rng.range(70, this.w - 70), y = rng.range(70, this.h - 70);
       const room = Math.hypot(x - this.w / 2, y - this.h / 2) > 140 + hw

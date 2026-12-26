@@ -24,8 +24,8 @@ export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4)
     const swap = i === seconds * 60 || i === seconds * 120 - 10;
     g.arsenal.ammo = 8;
     p.hp = MAX_HP;
-    // Held in place, so differences come from the upgrades.
-    p.x = 800; p.y = 500;
+    // Put back often, so differences come from the upgrades and not from wandering off.
+    if (i % 20 === 0) { p.x = 800; p.y = 500; }
     if (i % 20 === 0) crowd.forEach((f, k) => Object.assign(f, { x: 800 + spots[k][0], y: 500 + spots[k][1], vx: 0, vy: 0, crawling: false, arms: [true, true] }));
     // The weak ones come back, so both weapons get kills.
     if (mortal && i % 60 === 0) crowd.forEach((f, k) => { if (k % 3 === 0) { f.hp = 1.2; if (!g.foes.includes(f)) g.foes.push(f); } });
@@ -34,9 +34,9 @@ export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4)
     g.events.length = 0;
     // A beheading counts as an ordinary heavy blow here, or luck would drown out everything else.
     crowd.forEach((f, k) => { dealt += (before[k] - f.hp > 50 ? 4 : Math.max(0, before[k] - Math.max(0, f.hp))); });
-    most = Math.max(most, g.arsenal.paths.length + g.arsenal.clouds.length + g.arsenal.waves.length + g.arsenal.axes.length);
+    most = Math.max(most, g.arsenal.paths.length + g.arsenal.clouds.length + g.arsenal.patches.length);
     for (const f of crowd) if (!Number.isFinite(f.x + f.y + f.hp + f.vx)) throw new Error(`broken numbers with ${owned}`);
-    if (i % 15 === 0) marks.push(...crowd.map((f) => Math.round(f.hp * 100) + Math.round(f.x) + Math.round(f.y) + Math.round(f.pitch * 10) + Math.round(f.barbs * 100) + Math.round(f.bleed * 10) + Math.round(f.burn * 10) + (f.crawling ? 1e6 : 0) + (f.arms[0] ? 0 : 2e6) + (f.arms[1] ? 0 : 4e6)));
+    if (i % 15 === 0) marks.push(...crowd.map((f) => Math.round(f.hp * 100) + Math.round(f.x) + Math.round(f.y) + Math.round(f.scorch * 10) + Math.round(f.barbs * 100) + Math.round(f.bleed * 10) + Math.round(f.burn * 10) + (f.crawling ? 1e6 : 0) + (f.arms[0] ? 0 : 2e6) + (f.arms[1] ? 0 : 4e6)));
   }
   return { mark: marks.join(), dealt, most, kills: g.kills };
 }

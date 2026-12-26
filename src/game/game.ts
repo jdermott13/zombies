@@ -12,7 +12,7 @@ export type Limb = 'head' | 'arm' | 'leg';
 /** Things that happened, for sound and visuals to react to. The rules never touch either directly. */
 export type Event =
   | { t: 'shot'; a: number; kick: number }
-  | { t: 'fx'; name: 'beam' | 'breath' | 'grind' | 'saw' | 'throw' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number }
+  | { t: 'fx'; name: 'beam' | 'breath' | 'grind' | 'saw' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
   | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' }
   | { t: 'swing'; hit: boolean }
   | { t: 'wound'; x: number; y: number; a: number; heavy: boolean }
@@ -28,10 +28,10 @@ export interface Foe {
   kind: Kind; x: number; y: number; vx: number; vy: number; a: number; hp: number; step: number; trait: number;
   arms: [boolean, boolean]; crawling: boolean; flash: number; stagger: number; windup: number; lunge: number; swipe: number; cool: number; risen: boolean;
   /** Lasting effects, in seconds or stacks. Either weapon can add them and the other can use them. */
-  pitch: number; burn: number; blaze: number; lit: boolean; bleed: number; barbs: number; rot: number; ache: number;
+  burn: number; heat: number; scorch: number; bleed: number; barbs: number; rot: number; ache: number;
   mode: number; clock: number; tx: number; ty: number;
 }
-const CLEAN = { pitch: 0, burn: 0, blaze: 0, lit: false, bleed: 0, barbs: 0, rot: 0, ache: 0 };
+const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, ache: 0 };
 export interface Hit {
   n: number; a: number; zone: Limb | 'body'; side: number; blade: boolean; push?: number;
   /** Damage over time: it never staggers, shoves or stops an attack. */
@@ -57,7 +57,7 @@ const BANDAGE = 0.03;
 export class Game {
   readonly rng: Rng;
   readonly arena: Arena;
-  readonly player = { x: 0, y: 0, vx: 0, vy: 0, a: 0, step: 0, hp: MAX_HP, safe: 0, dodge: 0, dodgeCool: 0, da: 0, drag: 0 };
+  readonly player = { x: 0, y: 0, vx: 0, vy: 0, a: 0, step: 0, hp: MAX_HP, safe: 0, dodge: 0, dodgeCool: 0, da: 0, drag: 0, rush: 0, rushA: 0, rushSpeed: 0, tow: 0, towSpeed: 0 };
   weapon: 'rifle' | 'hatchet' = 'rifle';
   readonly arsenal = new Arsenal(this);
   readonly shop = new Shop(this);
@@ -131,6 +131,8 @@ export class Game {
     p.safe = Math.max(0, p.safe - dt);
     p.drag = Math.max(0, p.drag - dt);
     p.dodge = Math.max(0, p.dodge - dt);
+    p.rush = Math.max(0, p.rush - dt);
+    p.tow = Math.max(0, p.tow - dt);
     p.dodgeCool = Math.max(0, p.dodgeCool - dt);
     if (c.swap) {
       this.weapon = this.weapon === 'rifle' ? 'hatchet' : 'rifle';
@@ -142,6 +144,7 @@ export class Game {
     if (c.dodge && p.dodgeCool <= 0) {
       p.da = c.move ? Math.atan2(c.my, c.mx) : p.a + Math.PI;
       p.dodge = 0.2;
+      p.rush = 0;
       p.dodgeCool = 0.75;
       p.safe = Math.max(p.safe, 0.26);
       this.emit({ t: 'dodge' });
@@ -149,11 +152,15 @@ export class Game {
     if (p.dodge > 0) {
       p.vx = Math.cos(p.da) * 430;
       p.vy = Math.sin(p.da) * 430;
+    } else if (p.rush > 0) {
+      p.vx = Math.cos(p.rushA) * p.rushSpeed;
+      p.vy = Math.sin(p.rushA) * p.rushSpeed;
     } else {
       const k = Math.min(1, dt * 14), back = c.aim > 0 && Math.cos(p.a) * c.mx + Math.sin(p.a) * c.my < -0.3;
       const speed = 150 * c.move * (back ? BACKPEDAL : 1) * (p.drag > 0 ? SWINGING : 1);
-      p.vx += (c.mx * speed - p.vx) * k;
-      p.vy += (c.my * speed - p.vy) * k;
+      const tow = p.tow > 0 ? p.towSpeed : 0;
+      p.vx += (c.mx * speed + Math.cos(p.a) * tow - p.vx) * k;
+      p.vy += (c.my * speed + Math.sin(p.a) * tow - p.vy) * k;
     }
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -178,7 +185,7 @@ export class Game {
     let best = blade ? 0.6 : 0.2, out = a;
     for (const f of this.foes) {
       const d = Math.hypot(f.x - p.x, f.y - p.y), diff = angleTo(a, Math.atan2(f.y - p.y, f.x - p.x));
-      if (d < (blade ? (this.arsenal.blade.form === 'thrown' ? 200 : 80) : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
+      if (d < (blade ? (this.arsenal.blade.form === 'rush' ? 150 : 80) : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
     }
     return out;
   }
@@ -238,7 +245,7 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.risen && f.burn <= 0;
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
   }
@@ -306,7 +313,7 @@ export class Game {
       }
       return;
     }
-    const speed = want.speed * (f.crawling ? 0.42 : 1) * (f.pitch > 0 ? 0.7 : 1) * (1 + Math.min(0.6, this.round * 0.03));
+    const speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.6, this.round * 0.03));
     const k = Math.min(1, dt * 7);
     f.vx += (Math.cos(want.a) * speed - f.vx) * k;
     f.vy += (Math.sin(want.a) * speed - f.vy) * k;

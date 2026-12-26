@@ -24,10 +24,13 @@ export class View {
   readonly camera = new Camera();
   /** Brief freeze on heavy hits, in seconds. */
   freeze = 0;
+  /** Keeps a grinding saw from stacking dozens of the same sound. */
+  private sprayQuiet = 0;
   /** 0 to 1, fades after being hurt. */
   pain = 0;
   private gibs: Gib[] = [];
   private drops: Drop[] = [];
+  private jets: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
   /** Spores breathed out by an infected about to attack. */
   private puffs: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
   private muzzle = 0;
@@ -52,6 +55,11 @@ export class View {
         else if (e.name === 'shatter') {
           sound.shatter(pan(e.x));
           for (let i = 0; i < 5; i++) this.throw(e.x, e.y, rand(0, TAU), rand(2, 5), rand(1, 1.8), [0.62, 0.57, 0.46]);
+        } else if (e.name === 'spray') {
+          const a = e.a ?? 0;
+          for (let i = 0; i < 7 && this.jets.length < 70; i++) { const o = a + rand(-0.6, 0.6), v = rand(280, 520); this.jets.push({ x: e.x, y: e.y, vx: Math.cos(o) * v, vy: Math.sin(o) * v, life: 1 }); }
+          this.spray(e.x, e.y, a, 3);
+          if (this.sprayQuiet <= 0) { this.sprayQuiet = 0.12; sound.play('spray'); }
         } else sound.play(e.name);
         if (e.name === 'tear') camera.kick(p.a, 3);
         break;
@@ -115,6 +123,9 @@ export class View {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
     }
+    this.sprayQuiet = Math.max(0, this.sprayQuiet - dt);
+    for (const q of this.jets) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 7; }
+    this.jets = this.jets.filter((q) => q.life > 0);
     for (const q of this.puffs) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 1.3; }
     this.puffs = this.puffs.filter((q) => q.life > 0);
     // Bodies that can no longer rise are also painted into the ground.
@@ -198,21 +209,30 @@ export class View {
       }
       glow(c.x, c.y, c.r * 1.5, 0.16 * fade, 0.2 * fade, 0.07 * fade);
     }
-    for (const q of w.waves) for (let i = -2; i <= 2; i++) {
-      const a = q.a + i * 0.3, back = q.w * 0.75;
-      gfx.shape(1, q.x - cam.x - Math.cos(q.a) * back + Math.cos(a) * q.w, q.y - cam.y - Math.sin(q.a) * back + Math.sin(a) * q.w, 1.3, q.w * 0.17, a, 0, 0.9, 1, 1.05);
+    for (const q of w.patches) {
+      const fade = Math.min(1, q.life);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4 + q.x, d = q.r * Math.sqrt((i + 0.4) / 9), z = rand(1.5, 4.5) * fade;
+        gfx.shape(0, q.x - cam.x + Math.cos(a) * d, q.y - cam.y + Math.sin(a) * d - rand(0, 3), z * 0.8, z, 0, 0, 2.6, rand(0.7, 1.5), 0.2);
+      }
+      glow(q.x, q.y, q.r * 2.6, 1.1 * fade, 0.5 * fade, 0.12 * fade);
     }
-    for (const x of w.axes) {
-      if (x.wait > 0) continue;
-      const k = (0.7 + x.power * 0.3) * (1 + w.blade.reach / 60), put = this.parts(cam, x.x, x.y, x.spin);
-      put(1, -4 * k, 0, 12 * k, 1.8, 30, [0.4, 0.28, 0.16]);
-      if (w.blade.saw) for (let i = 0; i < 6; i++) put(1, 7 * k + Math.cos(i * 1.05) * 8, Math.sin(i * 1.05) * 8, 3, 2, 32, [0.6, 0.62, 0.65], i * 1.05, 1);
-      else put(1, 7 * k, 0, 4 * k, 7 * k, 32, [0.6, 0.62, 0.65], 0, 1);
+    for (const q of this.jets) gfx.shape(1, q.x - cam.x, q.y - cam.y, 5 * q.life + 2, 1.1, Math.atan2(q.vy, q.vx), 0, 0.85, 0.05, 0.05);
+    // A blade in motion always leaves a visible edge, even outside the flashlight.
+    const p = g.player, far = 34 + w.blade.reach;
+    const edge = (a: number, d: number, k: number) => gfx.shape(1, p.x - cam.x + Math.cos(a) * d, p.y - cam.y + Math.sin(a) * d, 1 + k, d * 0.13, a, 0, 0.75 * k, 0.8 * k, 0.85 * k);
+    if (w.spinning > 0) {
+      const head = p.a + (1 - w.spinning / 0.24) * TAU * w.swingSide;
+      for (let i = 0; i < 18; i++) edge(head - i * 0.25 * w.swingSide, far, 1 - i / 20);
+    } else if (w.swing > 0 && g.weapon === 'hatchet') {
+      const head = p.a + (0.5 - w.swing / 0.18) * 2.4 * w.swingSide;
+      for (let i = 0; i < 6; i++) edge(head - i * 0.2 * w.swingSide, far, 0.7 - i * 0.11);
     }
-    for (const f of g.foes) if (f.burn > 0) {
-      const n = f.blaze ? 7 : 2;
-      for (let i = 0; i < n; i++) gfx.shape(0, f.x - cam.x + rand(-9, 9), f.y - cam.y + rand(-11, 7), rand(1.5, f.blaze ? 5 : 2.5), rand(1.5, f.blaze ? 5 : 2.5), 0, 0, 3, rand(0.8, 1.7), 0.25);
-      glow(f.x, f.y, f.blaze ? 105 : 45, f.blaze ? 1.6 : 0.6, f.blaze ? 0.75 : 0.28, 0.15);
+    if (p.rush > 0) for (let i = 1; i < 6; i++) gfx.shape(0, p.x - cam.x - Math.cos(p.rushA) * i * 11, p.y - cam.y - Math.sin(p.rushA) * i * 11, 9 - i, 11 - i * 1.6, p.rushA, 12, 0.2, 0.25, 0.2);
+    for (const f of g.foes) if (f.burn + f.scorch > 0) {
+      const hot = f.scorch > 0 || f.heat > 0.5, big = hot ? 4 : 2.4;
+      for (let i = 0, n = hot ? 6 : 2; i < n; i++) gfx.shape(0, f.x - cam.x + rand(-9, 9), f.y - cam.y + rand(-11, 7), rand(1.5, big), rand(1.5, big), 0, 0, 3, rand(0.8, 1.7), 0.25);
+      glow(f.x, f.y, hot ? 80 : 45, hot ? 1.2 : 0.6, hot ? 0.55 : 0.28, 0.13);
     }
     for (const b of g.bandages) {
       gfx.shape(1, b.x - cam.x, b.y - cam.y, 6, 4.5, 0.3, 5, 0.75, 0.72, 0.62);
@@ -231,8 +251,6 @@ export class View {
       gfx.shape(0, x, y, 14, 14, 0, 30, 0.42, 0.42, 0.4);
       gfx.shape(1, x, y, 12, 1.2, g.time * 0.8, 31, 0.3, 0.3, 0.29);
       gfx.shape(0, x, y, 3, 3, 0, 33, 0.6, 0.42, 0.2, 0.5);
-    } else if (kind === 'locker') {
-      for (let i = -1; i <= 1; i++) { gfx.shape(1, x + i * 20, y, 9, hh, 0, 52, 0.2, 0.26, 0.26, 0.3); gfx.shape(1, x + i * 20 + 5, y + hh - 2, 1.2, 2, 0, 54, 0.6, 0.55, 0.35, 0.6); }
     } else {
       gfx.shape(1, x, y, hw, hh, 0, 34, 0.68, 0.66, 0.58);
       gfx.shape(1, x, y, 7, 2, 0, 36, 0.62, 0.08, 0.06);
@@ -258,9 +276,9 @@ export class View {
   private coil(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / INFECTED[f.kind].windup : 0; }
   private foe(cam: { x: number; y: number }, f: Foe) {
     const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], w = this.coil(f), leap = f.lunge > 0 || f.swipe > 0;
-    // Pitch blackens, rot yellows.
-    const wet = f.pitch > 0 ? 0.35 : 1, rot = f.rot > 0 ? 0.6 : 0;
-    const c = (q: Rgb): Rgb => [(q[0] + rot * (0.36 - q[0])) * lit * wet, (q[1] + rot * (0.38 - q[1])) * lit * wet, (q[2] + rot * (0.12 - q[2])) * lit * wet];
+    // Rot yellows whatever it has touched.
+    const rot = f.rot > 0 ? 0.6 : 0;
+    const c = (q: Rgb): Rgb => [(q[0] + rot * (0.36 - q[0])) * lit, (q[1] + rot * (0.38 - q[1])) * lit, (q[2] + rot * (0.12 - q[2])) * lit];
     // The growth pales toward the cold light that rotting wood gives off, and opens like a wound.
     const pale = (q: Rgb): Rgb => [q[0] + (0.75 - q[0]) * w, q[1] + (1 - q[1]) * w, q[2] + (0.72 - q[2]) * w], open = 1 + w * 0.8;
     const back = leap ? 5 : -8 * Math.min(1, w * 2.2), shake = leap ? 0 : w * 1.5;
@@ -319,7 +337,7 @@ export class View {
       if (lamp) put(0, 40, 1, 3.5, 3.5, 30, [1.6, 1.2, 0.6]);
       for (let i = 0; i < w.gun.teeth; i++) { put(0, 25 + i * 4, i % 2 ? -5 : 7, 4, 3, 30, [0.5, 0.1, 0.1], 0, 1); put(1, 28 + i * 4, i % 2 ? -5 : 7, 1.4, 2.4, 31, [0.8, 0.76, 0.62]); }
       grow(8, 34, 3);
-    } else if (!w.empty) {
+    } else {
       const full = w.spinning > 0, long = w.blade.reach * 0.7;
       const sw = full ? (1 - w.spinning / 0.24) * TAU * w.swingSide : w.sawing > 0 ? rand(-0.06, 0.06) : w.swing > 0 ? (0.5 - w.swing / 0.18) * 2.6 * w.swingSide : w.swingSide * 1.1;
       const cx = Math.cos(sw), sy = Math.sin(sw);

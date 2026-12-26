@@ -32,15 +32,7 @@ export class ShopUi {
     const g = this.game(), at = g.near;
     if (!at || g.over) return;
     if (STATIONS[at.id].weapon) this.choose(at.id);
-    else if (at.id === 'aid') { if (!g.shop.heal()) this.sound.deny(); }
-    else {
-      const got = g.shop.open();
-      if (!got.length) return this.sound.deny();
-      this.sound.graft();
-      this.show(STATIONS.locker.name, got.length > 1 ? `${got.length} things were inside.` : 'One thing was inside.',
-        got.map((u) => card(u, UPGRADES[u].weapon === 'rifle' ? 'On your rifle' : 'On your hatchet')), 'Take it');
-      $('btn-reroll').hidden = true;
-    }
+    else if (!g.shop.heal()) this.sound.deny();
   }
   private choose(id: StationId) {
     const g = this.game(), { shop } = g, price = shop.price(id), poor = g.scrip < price;
@@ -54,20 +46,18 @@ export class ShopUi {
       });
       c.disabled = poor;
       return c;
-    }), 'Leave');
+    }));
     const again = $<HTMLButtonElement>('btn-reroll');
-    again.hidden = false;
     again.disabled = g.scrip < shop.rerollPrice;
     again.textContent = `Three others: ${shop.rerollPrice} scrip`;
     again.onclick = () => { if (shop.reroll(id)) { this.sound.swap(); this.choose(id); } else this.sound.deny(); };
   }
-  private show(title: string, note: string, cards: HTMLElement[], leave: string) {
+  private show(title: string, note: string, cards: HTMLElement[]) {
     this.pause();
     $('shop').hidden = false;
     $('shop-title').textContent = title;
     $('shop-note').textContent = note;
     $('shop-cards').replaceChildren(...cards);
-    $('btn-leave').textContent = leave;
   }
   private leave() {
     $('shop').hidden = true;
@@ -78,8 +68,8 @@ export class ShopUi {
 const SETS: [string, UpgradeId[]][] = [
   ['Fan of beams', ['arcLamp', 'splitBarrel', 'splitBarrel', 'ricochet']],
   ['Hunting cloud', ['sporeLung', 'homingSpores']],
-  ['Orbiting axe', ['thrownAxe', 'fullTurn', 'rust']],
-  ['Soak and ignite', ['pitchRounds', 'sparkingSteel']],
+  ['Runaway saw', ['headlong', 'chainsaw', 'redSpray']],
+  ['Everything burns', ['pitchRounds', 'secondMouth', 'sparkingSteel']],
 ];
 /** Lets any mix of upgrades be tried from the menu. */
 export class Lab {

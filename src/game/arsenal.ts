@@ -7,16 +7,20 @@ export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range
 export const HATCHET = { damage: 2.5, every: 0.42, reach: 46, arc: 1.05, drag: 0.32 };
 /** Time between ticks of anything continuous: the beam, the saw and rot. */
 const TICK = 0.1;
+/** How long a full turn takes to draw. */
+const SPIN = 0.24;
 /** Seconds of beam one round buys. */
 const BURN_PER_ROUND = 0.55;
-const MAX_CLOUDS = 14, MAX_WAVES = 12, MAX_AXES = 5, MAX_BURSTS = 6;
+const MAX_CLOUDS = 14, MAX_PATCHES = 12, MAX_BURSTS = 6;
+/** A headlong swing: how long it carries you and how fast. */
+const RUSH_TIME = 0.16, RUSH_SPEED = 600;
 
 export type PathKind = 'bullet' | 'tooth' | 'shard' | 'beam';
 /** A line of travel, bends included, as x,y pairs. */
 export interface Path { kind: PathKind; pts: number[]; life: number }
 export interface Cloud { x: number; y: number; vx: number; vy: number; r: number; life: number; tick: number; zap: number; power: number; met: Set<Foe> }
-export interface Wave { x: number; y: number; a: number; life: number; w: number; power: number; met: Set<Foe> }
-export interface Axe { x: number; y: number; a: number; spin: number; mode: 'out' | 'back' | 'orbit'; t: number; wait: number; power: number; edge: number; met: Map<Foe, number> }
+/** Burning pitch on the ground. */
+export interface Patch { x: number; y: number; r: number; life: number; tick: number }
 interface TraceOptions { kind: PathKind; range: number; damage: number; bend?: number; stop?: number; push?: number; body?: boolean }
 
 /** Both weapons and everything they throw. It reads the compiled build only, so any mix of upgrades works. */
@@ -35,8 +39,10 @@ export class Arsenal {
   sawing = 0;
   paths: Path[] = [];
   clouds: Cloud[] = [];
-  waves: Wave[] = [];
-  axes: Axe[] = [];
+  patches: Patch[] = [];
+  /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
+  readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0 };
+  private dash?: { a: number; round: boolean; met: Map<Foe, number>; t: number };
   private echoes: { t: number; a: number; round: boolean; power: number }[] = [];
   private bursts: { x: number; y: number; depth: number }[] = [];
   private depth = 0;
@@ -50,13 +56,11 @@ export class Arsenal {
     this.owned.push(id);
     Object.assign(this, compile(this.owned));
   }
-  /** The hatchet is out of the hand while thrown. */
-  get empty() { return this.axes.some((x) => x.wait <= 0); }
 
   attack() {
     if (this.g.weapon === 'rifle') this.fire();
     else if (this.blade.form === 'saw') this.saw();
-    else if (this.blade.form === 'thrown') this.hurl();
+    else if (this.blade.form === 'rush') this.rush();
     else this.chop();
   }
 
@@ -68,12 +72,12 @@ export class Arsenal {
     this.sawing = Math.max(0, this.sawing - dt);
     for (const p of this.paths) p.life -= dt;
     this.paths = this.paths.filter((p) => p.life > 0);
-    for (const e of this.echoes) if ((e.t -= dt) <= 0) this.cut(e.a, e.round, e.power);
+    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; this.cut(e.a, e.round, e.power); if (e.round) this.spinning = SPIN; }
     this.echoes = this.echoes.filter((e) => e.t > 0);
     this.burst();
     this.moveClouds(dt);
-    this.moveWaves(dt);
-    this.moveAxes(dt);
+    this.carry(dt);
+    this.smoulder(dt);
     this.afflict(dt);
   }
 
@@ -82,6 +86,7 @@ export class Arsenal {
     const { g, gun } = this;
     if (this.ammo <= 0) { this.cool = 0.4; g.emit({ t: 'empty' }); return; }
     const p = g.player;
+    this.tally.shots++;
     if (gun.form === 'lamp') {
       this.cool = TICK / gun.rate;
       if ((this.spent += this.cool * gun.rate ** 0.5) >= BURN_PER_ROUND) { this.spent -= BURN_PER_ROUND; this.ammo--; }
@@ -110,11 +115,11 @@ export class Arsenal {
   /** Runs once per barrel. The first always goes exactly where you aim, and the rest open out on alternate sides. */
   private fan(each: (a: number, main: boolean) => void) {
     const n = this.gun.pellets, gap = this.gun.form === 'lung' ? 0.34 : 0.13;
-    for (let i = 0; i < n; i++) each(this.g.player.a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * gap, i === 0);
+    for (let i = 0; i < n; i++, this.tally.main++) each(this.g.player.a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * gap, i === 0);
   }
   private spit() {
     const { g, gun } = this, p = g.player;
-    for (let i = 0; i < gun.teeth; i++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power });
+    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power });
   }
   private breathe(x: number, y: number, a: number, speed: number, power: number) {
     const { gun } = this;
@@ -187,9 +192,9 @@ export class Arsenal {
   /** Anything from the rifle touching a body goes through here, so on-hit upgrades apply to every form. */
   private shot(f: Foe, n: number, a: number, zone: Limb | 'body', side: number, hot: boolean, push = 190, soak = 1) {
     const { gun } = this;
-    if (gun.pitch) f.pitch = Math.min(10, Math.max(f.pitch, 5) + gun.pitch * soak);
+    if (gun.pitch) this.splash(f.x, f.y);
     if (gun.barbs) f.barbs = Math.min(12, f.barbs + gun.barbs * (hot || soak < 1 ? 0.34 : 1));
-    if (hot) this.ignite(f, 0.5, false);
+    if (hot) { f.burn = Math.max(f.burn, 0.5); f.heat = Math.max(f.heat, 0.4); }
     this.g.damage(f, { n, a, zone, side, blade: false, push });
   }
 
@@ -228,7 +233,7 @@ export class Arsenal {
     this.clouds = this.clouds.filter((c) => c.life > 0);
   }
   private soak(f: Foe) {
-    if (this.gun.pitch) f.pitch = Math.min(10, f.pitch + 0.2 * this.gun.pitch);
+    if (this.gun.pitch) this.splash(f.x, f.y);
     if (this.gun.barbs) f.barbs = Math.min(12, f.barbs + 0.12 * this.gun.barbs);
   }
 
@@ -239,18 +244,13 @@ export class Arsenal {
   private count() {
     const { blade } = this;
     const round = blade.turn > 0 && ++this.swings % blade.turn === 0;
-    if (round) this.spinning = 0.24;
+    this.tally.swings++;
+    if (round) { this.spinning = SPIN; this.tally.rounds++; }
     return round;
   }
   private follow(a: number, round: boolean, power: number) {
     const { blade } = this;
     for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: 0.15 * i, a, round, power: power * 0.6 });
-    if (blade.wave) for (let i = 0, n = round ? 5 : 1; i < n; i++) this.loose(this.g.player.x, this.g.player.y, a + i * TAU / n, power);
-  }
-  private loose(x: number, y: number, a: number, power: number) {
-    if (this.waves.length >= MAX_WAVES) this.waves.shift();
-    const { blade } = this;
-    this.waves.push({ x: x + Math.cos(a) * 22, y: y + Math.sin(a) * 22, a, life: 0.24 + 0.09 * blade.wave, w: 20 + blade.reach * 0.5, power: power * (0.35 + 0.2 * blade.wave), met: new Set() });
   }
   private drag(t: number) { if (this.harvest <= 0) this.g.player.drag = t; }
 
@@ -270,28 +270,49 @@ export class Arsenal {
     const { g, blade } = this, p = g.player;
     this.cool = TICK / this.tempo;
     this.sawing = 0.16;
+    this.tally.grinds++;
+    // With Headlong grown in, the saw hauls you along behind it.
+    if (blade.rush) { p.tow = 0.16; p.towSpeed = 60 + 40 * blade.rush; }
     this.drag(0.2);
     const whole = ++this.grind % 4 === 0, round = whole && this.count();
     const hit = this.cut(p.a, round, round ? 1 : 0.5, round ? undefined : 0.75);
     if (whole) {
       this.follow(p.a, round, 1);
-      if (blade.thrown && this.grind % 8 === 0 && this.axes.length < MAX_AXES) this.launch(p.a, 0.5 * blade.thrown, 'out');
     }
     g.emit({ t: 'fx', name: hit ? 'grind' : 'saw', x: p.x, y: p.y });
   }
-  private hurl() {
-    if (this.axes.length) return;
-    const { g, blade } = this, p = g.player, round = this.count();
-    this.cool = 0.16 / this.tempo;
-    this.swing = 0.12;
-    this.drag(0.15);
-    this.launch(p.a, 1, round ? 'orbit' : 'out');
-    for (let i = 1; i <= Math.min(MAX_AXES - 1, blade.echo); i++) this.launch(p.a + (round ? TAU * i / (blade.echo + 1) : (i % 2 ? 0.22 : -0.22) * Math.ceil(i / 2)), 0.6, round ? 'orbit' : 'out', round ? 0 : 0.08 * i);
-    g.emit({ t: 'fx', name: 'throw', x: p.x, y: p.y });
+  /** Hurls you along the aim. Everything passed is cut once, and the swing itself lands where you stop. */
+  private rush() {
+    const { g } = this, p = g.player, round = this.count();
+    this.cool = Math.max(RUSH_TIME + 0.06, HATCHET.every * 1.2 / this.tempo);
+    this.swing = RUSH_TIME;
+    this.swingSide *= -1;
+    p.rush = RUSH_TIME;
+    p.rushA = p.a;
+    p.rushSpeed = RUSH_SPEED;
+    this.dash = { a: p.a, round, met: new Map(), t: 0 };
+    this.tally.rushes++;
+    g.emit({ t: 'fx', name: 'rush', x: p.x, y: p.y });
   }
-  private launch(a: number, power: number, mode: 'out' | 'orbit', wait = 0) {
-    const p = this.g.player;
-    this.axes.push({ x: p.x, y: p.y, a, spin: 0, mode, t: 0, wait, power, edge: 0, met: new Map() });
+  private carry(dt: number) {
+    const { g, blade, dash } = this, p = g.player;
+    if (!dash) return;
+    dash.t += dt;
+    for (const f of [...g.foes]) {
+      if (Math.hypot(f.x - p.x, f.y - p.y) > 24 + blade.reach * 0.5 + INFECTED[f.kind].radius) continue;
+      const last = dash.met.get(f);
+      // With the saw grown in, it keeps grinding for as long as you are passing.
+      if (last !== undefined && !(blade.saw && dash.t - last > 0.045)) continue;
+      dash.met.set(f, dash.t);
+      this.slash(f, last === undefined ? 1 : 0.25 * blade.saw, dash.a);
+    }
+    if (p.rush > 0) return;
+    this.dash = undefined;
+    this.drag(HATCHET.drag);
+    if (dash.round) this.spinning = SPIN;
+    const hit = this.cut(dash.a, dash.round, dash.met.size ? 0.6 : 1);
+    this.follow(dash.a, dash.round, 1);
+    g.emit({ t: 'swing', hit: hit || dash.met.size > 0 });
   }
 
   /** Everything inside a swing. Returns whether it touched anything. */
@@ -317,100 +338,73 @@ export class Arsenal {
   }
   private pull(f: Foe, k: number) {
     const p = this.g.player, d = Math.hypot(p.x - f.x, p.y - f.y);
+    this.tally.pulls++;
     if (d < 34 || f.lunge > 0) return;
+    if (f.windup <= 0) f.stagger = Math.max(f.stagger, 0.2);
     const v = Math.min(d * 5, 120 + 70 * this.blade.hook) * k;
     f.vx = (p.x - f.x) / d * v;
     f.vy = (p.y - f.y) / d * v;
   }
   /** Anything from the hatchet touching a body goes through here, so on-hit upgrades apply to every form. */
-  private slash(f: Foe, power: number, a: number) {
+  private slash(f: Foe, power: number, a: number, spray = false) {
     const { g, blade } = this, roll = g.rng.next(), s = blade.sever * Math.min(1, power + 0.1);
     const zone: Limb | 'body' = roll > s ? 'body' : f.kind === 'hound' ? 'leg' : roll < s * 0.22 ? 'head' : roll < s * 0.65 ? 'arm' : 'leg';
     if (blade.bleed) f.bleed = Math.min(10, f.bleed + blade.bleed * Math.max(0.3, power));
-    if (blade.spark) this.ignite(f, 0.5 + 0.5 * blade.spark, true);
+    if (blade.spark) this.scorch(f, 2);
+    if (!spray) this.tally.touches++;
+    const { x, y } = f;
     g.damage(f, { n: zone === 'head' && power >= 0.5 ? 99 : (HATCHET.damage + blade.add) * blade.power * power, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power) });
-    if (blade.hook) this.pull(f, 0.8);
+    if (blade.hook && !spray) this.pull(f, 0.8);
+    if (blade.spray && !spray) this.spurt(f, x, y, a, power);
+  }
+  /** Blood thrown off a cut. It only ever starts from a body the blade has touched. */
+  private spurt(from: Foe, x: number, y: number, a: number, power: number) {
+    const { g, blade } = this, range = 58 + 12 * Math.min(4, blade.spray);
+    this.tally.sprays++;
+    g.emit({ t: 'fx', name: 'spray', x, y, a });
+    for (const f of [...g.foes]) {
+      const d = Math.hypot(f.x - x, f.y - y);
+      if (f !== from && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.35 + 0.2 * blade.spray), a, true);
+    }
   }
 
-  private moveWaves(dt: number) {
-    const { g } = this;
-    for (const w of this.waves) {
-      const step = 430 * dt;
-      if (g.arena.ray(w.x, w.y, w.a, step) < step) { w.life = 0; continue; }
-      w.x += Math.cos(w.a) * step;
-      w.y += Math.sin(w.a) * step;
-      w.life -= dt;
-      const near = (x: number, y: number, r: number) => Math.hypot(x - w.x, y - w.y) < w.w + r;
-      for (const f of [...g.foes]) if (!w.met.has(f) && near(f.x, f.y, INFECTED[f.kind].radius - 4)) { w.met.add(f); this.slash(f, w.power, w.a); }
-      g.chopBodies((x, y) => near(x, y, 0), w.a);
-    }
-    this.waves = this.waves.filter((w) => w.life > 0);
+  // --- lasting effects. Each weapon keeps its own, so two at once always add up ---
+  private splash(x: number, y: number) {
+    this.tally.splashes++;
+    const old = this.patches.find((q) => Math.hypot(q.x - x, q.y - y) < 22);
+    if (old) { old.life = Math.max(old.life, 2.6); old.r = Math.min(38, old.r + 1); return; }
+    if (this.patches.length >= MAX_PATCHES) this.patches.shift();
+    this.patches.push({ x, y, r: 26, life: 3, tick: 0 });
   }
-  private moveAxes(dt: number) {
-    const { g, blade } = this, p = g.player, far = 190 + blade.reach * 1.5, wide = 17 + blade.reach * 0.5;
-    for (const x of this.axes) {
-      if ((x.wait -= dt) > 0) { x.x = p.x; x.y = p.y; continue; }
-      const speed = 520 * (blade.saw ? 0.75 : 1) * Math.min(1.7, this.tempo) * dt;
-      x.t += dt;
-      x.spin += dt * 24;
-      if (x.mode === 'orbit') {
-        const around = 9.5 * Math.min(1.7, this.tempo), ring = Math.min(1, x.t * 6) * (46 + this.reach * 0.45);
-        x.a += around * dt;
-        x.x = p.x + Math.cos(x.a) * ring;
-        x.y = p.y + Math.sin(x.a) * ring;
-        if (blade.wave && x.t - x.edge > 0.18) { x.edge = x.t; this.loose(x.x, x.y, x.a, x.power * 0.8); }
-        if (x.t * around > TAU * 1.5) { x.mode = 'back'; x.met.clear(); }
-      } else if (x.mode === 'out') {
-        const clear = g.arena.ray(x.x, x.y, x.a, speed + 6);
-        x.x += Math.cos(x.a) * Math.min(speed, clear);
-        x.y += Math.sin(x.a) * Math.min(speed, clear);
-        x.edge += speed;
-        if (x.edge >= far || clear < speed + 6) {
-          x.mode = 'back';
-          x.met.clear();
-          if (blade.wave) for (const o of [-0.5, 0, 0.5]) this.loose(x.x, x.y, x.a + o + (clear < speed + 6 ? Math.PI : 0), x.power);
-        }
-      } else {
-        const d = Math.hypot(p.x - x.x, p.y - x.y);
-        if (d < speed + 10) { x.t = -1; continue; }
-        x.x += (p.x - x.x) / d * speed;
-        x.y += (p.y - x.y) / d * speed;
-        x.a = Math.atan2(p.y - x.y, p.x - x.x);
-      }
-      for (const f of [...g.foes]) {
-        if (Math.hypot(f.x - x.x, f.y - x.y) > wide + INFECTED[f.kind].radius) continue;
-        const last = x.met.get(f);
-        // With the saw grown in, the blade keeps biting for as long as it overlaps.
-        if (last !== undefined && !(blade.saw && x.t - last > 0.07)) continue;
-        x.met.set(f, x.t);
-        this.slash(f, x.power * (last === undefined ? 1 : 0.3 * blade.saw), x.a);
-      }
-      g.chopBodies((bx, by) => Math.hypot(bx - x.x, by - x.y) < wide + 6, x.a);
+  private smoulder(dt: number) {
+    const { g, gun } = this;
+    for (const q of this.patches) {
+      q.life -= dt;
+      if ((q.tick -= dt) > 0) continue;
+      q.tick = 0.2;
+      for (const f of g.foes) if (Math.hypot(f.x - q.x, f.y - q.y) < q.r + 6) { f.burn = Math.max(f.burn, 0.8); f.heat = Math.max(f.heat, 0.8 + 0.8 * gun.pitch); }
     }
-    this.axes = this.axes.filter((x) => x.t >= 0);
+    this.patches = this.patches.filter((q) => q.life > 0);
   }
-
-  // --- lasting effects: shared, so one weapon can set up the other ---
-  ignite(f: Foe, seconds: number, blade: boolean) {
-    const fresh = f.burn <= 0;
-    if (f.pitch > 0) { f.burn = Math.max(f.burn, 1.5 + f.pitch * 0.6); f.blaze = 1; f.pitch = 0; this.g.emit({ t: 'fx', name: 'ignite', x: f.x, y: f.y }); }
-    else f.burn = Math.max(f.burn, seconds);
-    if (fresh) f.lit = blade;
+  private scorch(f: Foe, seconds: number) {
+    if (f.scorch <= 0) this.g.emit({ t: 'fx', name: 'ignite', x: f.x, y: f.y });
+    f.scorch = Math.max(f.scorch, seconds);
   }
   private afflict(dt: number) {
-    const { g } = this;
+    const { g, blade } = this;
     for (const f of [...g.foes]) {
       f.rot = Math.max(0, f.rot - dt);
-      f.pitch = Math.max(0, f.pitch - dt);
       f.bleed = Math.max(0, f.bleed - dt * 0.7);
       f.burn = Math.max(0, f.burn - dt);
-      if (f.burn <= 0) f.blaze = 0;
-      if (f.burn <= 0 && f.bleed <= 0) continue;
-      if ((f.ache -= dt) > 0) continue;
+      f.scorch = Math.max(0, f.scorch - dt);
+      if (f.burn <= 0) f.heat = 0;
+      if (f.burn + f.scorch + f.bleed + f.barbs <= 0 || (f.ache -= dt) > 0) continue;
       f.ache = 0.25;
-      if (f.blaze) for (const o of g.foes) if (o !== f && o.pitch > 0 && Math.hypot(o.x - f.x, o.y - f.y) < 48) this.ignite(o, 1, f.lit);
-      const burn = f.burn > 0 ? (f.blaze ? 1.5 : 0.4) : 0, bleed = f.bleed * 0.17;
-      g.damage(f, { n: burn + bleed, a: g.rng.range(0, TAU), zone: 'body', side: 0, blade: bleed > burn || f.lit, dot: true });
+      if (f.scorch > 0.7) for (const o of g.foes) if (o !== f && o.scorch <= 0 && Math.hypot(o.x - f.x, o.y - f.y) < 34) this.scorch(o, f.scorch - 0.5);
+      const gun = f.heat * 0.25 + f.barbs * 0.04, cut = f.bleed * 0.17 + (f.scorch > 0 ? 0.2 + 0.12 * blade.spark : 0);
+      const hurt = (n: number, byBlade: boolean) => { if (n > 0) g.damage(f, { n, a: g.rng.range(0, TAU), zone: 'body', side: 0, blade: byBlade, dot: true }); };
+      hurt(gun, false);
+      hurt(cut, true);
     }
   }
   /** Swapping weapons tears out every barb at once. */
