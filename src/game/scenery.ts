@@ -102,10 +102,17 @@ const SOLID: Record<string, Draw> = {
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
+/**
+ * What stands taller than a man, and so is drawn over anyone beside it. People are drawn on top of everything else,
+ * whether or not it stops a bullet. That goes for a giant too: the trunk keeps people off, so all they ever stand on is its roots. An infected climbing over something is then seen on it, too.
+ */
+export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door']);
+/** Whether a solid thing is drawn above people's heads. */
+export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
 const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
-const LOOSE: Record<string, { over?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
+const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still below people. */ atop?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },
   bush: { draw(put, d) { const k = pick(d.x, d.y), fern = k < 0.34, art = fern ? oneOf(['fern0', 'fern1', 'fern2'], k / 0.34) : oneOf(['bush0', 'bush1', 'bush2'], (k - 0.34) / 0.66), v = 0.72 + 0.3 * pick(d.y, d.x); put(art, 0, 0, fern ? 2 : 4, { sx: d.r * (fern ? 1.25 / 17 : 1.12 / 20), tint: [v, v, v] }); } },
   crag: { draw: (put, d) => put(oneOf(ROCKS, pick(d.x, d.y)), 0, 0, 0, { sx: d.r * 1.12 / 28, tall: 1.8, tint: [0.9, 0.9, 0.9] }) },
@@ -113,7 +120,7 @@ const LOOSE: Record<string, { over?: boolean; draw(put: Put, d: Decor, t: number
   // Foam sliding downstream, brightest in the middle of its run.
   rapid: { draw(put, d, t) { const run = (t * 1.7 + d.x * 0.013) % 1, k = Math.sin(run * Math.PI); for (const [x, y, s] of [[0, 0, 1], [-9, 6, 0.7]] as const) put('foam', (run - 0.5) * 42 + x, y, 0, { sx: d.r * (0.6 + 0.6 * k) * s / 24, sy: 0.25 + 0.55 * k * s, tint: [0.35 + 0.65 * k, 0.35 + 0.65 * k, 0.35 + 0.65 * k] }); } },
   straw: { draw: (put, d) => put('straw', 0, 0, 0, { sx: d.r * 1.25 / 21 }) },
-  saw: { over: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
+  saw: { atop: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   boom: { over: true, draw: (put, d) => put('boom', d.r * 0.5, 0, 80, { sx: d.r * 0.55 / 66, sy: 1 }) },
 };
@@ -183,13 +190,12 @@ export class Scenery {
       const c = Math.cos(a), s = Math.sin(a), px = x - cam.x, py = y - cam.y;
       return (art, fx, fy, z, look = {}) => place(gfx, art, px + fx * c - fy * s, py + fx * s + fy * c, a + (look.rot ?? 0), z, look);
     };
-    const loose = () => this.near(cam, gfx.width, gfx.height, (d) => { const it = LOOSE[d.kind]; if (it && (it.over ?? false) === over) it.draw(putter(d.x, d.y, d.a), d, t); });
+    const loose = (atop = false) => this.near(cam, gfx.width, gfx.height, (d) => { const it = LOOSE[d.kind]; if (it && (it.over ?? false) === over && (it.atop ?? false) === atop) it.draw(putter(d.x, d.y, d.a), d, t); });
     if (!over) loose();
     for (const b of this.map.blocks) {
       const r = b.hw + b.hh + b.r + 46;
       if (b.x < cam.x - r || b.y < cam.y - r || b.x > cam.x + gfx.width + r || b.y > cam.y + gfx.height + r) continue;
-      // Whatever is taller than a person hides someone standing behind its edge.
-      if ((b.low ?? false) === over) continue;
+      if (overhead(b) !== over) continue;
       SOLID[b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
       if (b.kind === 'firepit') for (let i = 0; i < 5; i++) gfx.shape(0, b.x - cam.x + Math.cos(i * 1.3) * 5, b.y - cam.y + Math.sin(i * 1.3) * 5, 2 + Math.sin(t * 9 + i * 2), 2.4 + Math.sin(t * 13 + i), 0, 8, 2.2, 0.8 + 0.3 * Math.sin(t * 7 + i), 0.15);
     }
@@ -200,7 +206,7 @@ export class Scenery {
       const x = (p.x + b.x) / 2, y = (p.y + b.y) / 2, r = (p.r + b.r) / 2;
       putter(x, y, Math.atan2(b.y - p.y, b.x - p.x))('gully', 0, 0, 1, { sx: Math.hypot(b.x - p.x, b.y - p.y) / 74, sy: r / 34, rot: pick(x, y) < 0.5 ? 0 : Math.PI });
     });
-    if (over) loose();
+    loose(!over);
   }
 }
 /** Whether something on a map has art of its own. */

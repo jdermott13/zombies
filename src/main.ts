@@ -3,7 +3,7 @@ import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
 import { RIFLE } from './game/arsenal';
-import { KEEPS, desk, freshStory, remember, type Story } from './game/clues';
+import { desk, freshStory, remember, type Story } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { STATIONS } from './game/shop';
 import { BARRIERS } from './map/barriers';
@@ -175,7 +175,6 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
-  $('btn-found').hidden = !save.story.found.length;
   $('btn-map-new').hidden = $('btn-sample').hidden = paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
   $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
@@ -220,11 +219,15 @@ const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume'
 tap('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
+/** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */
+const journal = [...save.story.found];
 desk.look = (id) => {
-  if (counts() && KEEPS.includes(id) && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
-  foundUi.open([id], true);
+  if (!journal.includes(id)) journal.push(id);
+  if (counts() && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
+  foundUi.look(id);
 };
-tap('btn-found', () => foundUi.open(KEEPS.filter((id) => save.story.found.includes(id)), false));
+tap('btn-found', () => foundUi.read(journal, false));
+tap('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);

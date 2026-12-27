@@ -6,7 +6,7 @@ import { audit } from '../src/map/audit';
 import { generate, type Draft } from '../src/map/generate';
 import { FIELD, blockDistance } from '../src/map/world';
 import { camp } from '../src/maps/camp';
-import { drawn } from '../src/game/scenery';
+import { drawn, overhead } from '../src/game/scenery';
 
 const STEP = 1 / 60;
 const made = new Map<number, Draft>();
@@ -67,6 +67,11 @@ describe('camp maps', () => {
     arena.flood(at.x, at.y);
     for (const q of map.places.filter((o) => o.id !== 'lookout')) { const p = { x: q.x, y: q.y }; for (let i = 0; i < 9; i++) arena.push(p, 12); expect(arena.reachable(p.x, p.y) || arena.steps(p.x, p.y) < 60000, q.id).toBe(true); }
     arena.setBlocks(map.blocks.slice(0, -2));
+  });
+  it('only what is taller than a man is drawn over people', () => {
+    const over = new Set(SEEDS.flatMap((s) => make(s).map.blocks.filter(overhead).map((b) => b.kind)));
+    for (const kind of ['wall', 'tree', 'cab']) expect(over).toContain(kind);
+    for (const kind of ['rock', 'boulder', 'giant', 'firepit', 'stove', 'crate', 'barrel', 'logs', 'woodpile', 'machine', 'growth', 'stump', 'well']) expect(over).not.toContain(kind);
   });
   it('the same seed always gives the same map', () => {
     const plain = (d: Draft) => JSON.stringify([d.map.start, d.map.stations, d.map.gates.map((g) => [g.kind, g.x, g.y, g.price]), d.map.blocks.map((b) => [b.kind, b.x, b.y])]);

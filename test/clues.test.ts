@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/math';
-import { Clues, KEEPS, desk, freshStory, remember, type Find } from '../src/game/clues';
+import { Clues, desk, freshStory, remember, type Find } from '../src/game/clues';
 import { Game, idle } from '../src/game/game';
 import { attempt, generate, type Draft } from '../src/map/generate';
 import { audit } from '../src/map/audit';
@@ -72,7 +72,6 @@ describe('things about the camp', () => {
   it('offers the sheets not yet found before the ones that have been', () => {
     desk.story.found = ['survey0', 'survey1'];
     for (const seed of SEEDS.slice(0, 5)) expect(clues(run(seed)).things.some((t) => t.look === 'survey2')).toBe(true);
-    expect(KEEPS).not.toContain('palm');
   }, 60000);
   it('keeps out of maps without landmarks', () => { expect(clues(new Game(1)).things).toEqual([]); });
 });

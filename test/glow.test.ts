@@ -1,25 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { foxfire } from '../src/game/figures';
-import { INFECTED, type Kind } from '../src/game/infected';
+import { GLINTS, glints, shine } from '../src/game/figures';
 
-const KINDS = Object.keys(INFECTED) as Kind[], moments = Array.from({ length: 600 }, (_, i) => i / 60);
+const KINDS = Object.keys(GLINTS) as (keyof typeof GLINTS)[], TRAITS = Array.from({ length: 50 }, (_, i) => i / 50), moments = Array.from({ length: 1200 }, (_, i) => i / 60);
 
-describe('the glow of the infected', () => {
-  it.each(KINDS)('%s can always be seen in the dark, but only faintly', (kind) => {
-    for (const trait of [0, 0.3, 0.99]) for (const t of moments) {
-      const g = foxfire({ kind, trait }, t, 0);
-      expect(g).toBeGreaterThan(0.2);
-      expect(g).toBeLessThan(0.45);
+describe('what gives the infected away in the dark', () => {
+  it.each(KINDS)('%s shows a few small points of light, never its body', (kind) => {
+    for (const trait of TRAITS) {
+      const all = glints(kind, trait);
+      expect(all.length).toBeGreaterThan(0);
+      expect(all.length).toBeLessThanOrEqual(4);
+      for (const g of all) expect(g.size).toBeLessThan(1.5);
     }
   });
-  it.each(KINDS)('%s dims steadily as a blow comes, so the glow never hides the warning', (kind) => {
-    let last = foxfire({ kind, trait: 0.4 }, 5, 0);
-    const calm = last;
-    for (let c = 0.1; c <= 1; c += 0.1) { const now = foxfire({ kind, trait: 0.4 }, 5, c); expect(now).toBeLessThan(last); last = now; }
-    expect(last).toBeLessThan(calm * 0.4);
-    expect(last).toBeGreaterThan(0);
+  it.each(KINDS)('%s is never dark for longer than a blink', (kind) => {
+    for (const trait of TRAITS) {
+      let dark = 0;
+      for (const t of moments) { dark = glints(kind, trait).some((g) => shine(g, trait, t) > 0.3) ? 0 : dark + 1; expect(dark).toBeLessThan(16); }
+    }
   });
-  it('never flickers or flashes', () => {
-    for (const t of moments) expect(Math.abs(foxfire({ kind: 'runner', trait: 0.7 }, t + 1 / 60, 0) - foxfire({ kind: 'runner', trait: 0.7 }, t, 0))).toBeLessThan(0.005);
+  it('the Listener is blind, and some Shamblers have only one eye', () => {
+    expect(GLINTS.listener.some((g) => g.eye)).toBe(false);
+    expect(new Set(TRAITS.map((t) => glints('shambler', t).filter((g) => g.eye).length))).toEqual(new Set([1, 2]));
   });
 });
