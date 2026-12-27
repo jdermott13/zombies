@@ -2,15 +2,19 @@ import { BLADE_HOLDS, GUN_HOLDS } from './holds';
 import { Camera } from '../core/camera';
 import { MAX_LIGHTS, type Light, type Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
-import { angleTo, TAU } from '../core/math';
+import { clamp, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
-import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
+import { drawCrest } from './bossview';
+import { LOOKS, type Rig } from './looks';
 import { Effects } from './effects';
 import { Scenery } from './scenery';
+import { gloom } from './lofts';
 import { CLIMB } from './tunnels';
+import { along, onFlight } from '../map/lofts';
+import { loftAt, type Loft, type Pt } from '../map/world';
 import { place, print, type Art, type Look, type Tint } from './art';
-import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
+import { DEAD, PlayerRig, SIZE, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 import type { Canvas } from './parts';
 
 type Rgb = readonly [number, number, number];
@@ -27,8 +31,6 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Most bodies and pieces kept as solid things. Older ones, out of sight first, are flattened into the ground. */
 const KEEP = 90;
-/** How long a body takes to fold, and then to hit the ground and settle. */
-const FOLD = 0.13, LAND = 0.3;
 /** How far in front of the player's middle the flashlight sits: against the chest, so the beam leaves the body itself. */
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
@@ -64,7 +66,7 @@ export class View {
   private lays = new WeakMap<Corpse, Lay>();
   /** Bodies that got up again, and how they had been lying. */
   private risen = new Map<number, Lay>();
-  private rigs = new WeakMap<Foe, PersonRig | HoundRig | HaulRig>();
+  private rigs = new WeakMap<Foe, Rig>();
   private me = new PlayerRig();
   /** A freeze that waits until the blade is seen to land. */
   private bite = 0;
@@ -80,6 +82,8 @@ export class View {
   /** From 0 to 1, how far a fog round has closed in. */
   private murk = 0;
   private hush = 0;
+  /** The upper floor being shown, and from 0 to 1 how much of it. */
+  private storey?: { loft: Loft; k: number };
 
   constructor(private g: Game, private gfx: Renderer, private sound: Sound) {
     this.camera.snap(g.player.x, g.player.y);
@@ -133,10 +137,10 @@ export class View {
         break;
       case 'wound': this.spray(e.x, e.y, e.a, e.heavy ? 14 : 8); break;
       case 'sever': {
-        if (e.kind === 'haul') break;
+        const part = LOOKS[e.kind].part(e.limb);
+        if (!part) break;
         this.spray(e.x, e.y, e.a, 12);
-        if (e.kind === 'hound') this.fling(e.x, e.y, e.a, e.limb === 'head' ? 'hdHead' : 'hdLeg', SIZE);
-        else { const b = BUILDS[e.kind]; this.fling(e.x, e.y, e.a, e.limb === 'arm' ? b.arm : e.limb === 'leg' ? b.loose : b.head, b.size); }
+        this.fling(e.x, e.y, e.a, part.art, part.size);
         for (let i = 0; i < 4; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.45, 1));
         sound.gore();
         break;
@@ -158,10 +162,10 @@ export class View {
         }
         break;
       case 'round': sound.whistle(); break;
-      case 'voice': case 'rise': if (e.kind !== 'haul') sound.voice(e.kind, pan(e.x), dist(e)); break;
+      case 'voice': case 'rise': LOOKS[e.kind].voice?.(sound, pan(e.x), dist(e)); break;
       case 'lunge': sound.snap(pan(e.x)); break;
       case 'strike': if (!e.hit) sound.miss(pan(e.x)); break;
-      case 'windup': if (e.kind !== 'haul') sound.coil(e.kind, pan(e.x), INFECTED[e.kind].windup); break;
+      case 'windup': LOOKS[e.kind].coil?.(sound, pan(e.x), INFECTED[e.kind].windup); break;
       case 'haul':
         if (e.what === 'crash' || e.what === 'torn' || e.what === 'fall') { camera.kick(e.a, 6); this.freeze = e.what === 'crash' ? 0 : 0.07; }
         else if (e.what === 'miss' && e.move === 'maul') camera.kick(e.a, 3);
@@ -182,10 +186,8 @@ export class View {
   }
   /** A blow from the front throws a body onto its back, and one from behind drops it on its face. The head always goes the way it was hit. */
   private falls(k: Corpse, a: number, blade: boolean): Lay {
-    // A dog just rolls onto its side where it was heading.
-    if (k.foe.kind === 'hound') return { a: k.a + (k.foe.trait - 0.5) * 0.5, up: false, pose: Math.floor(k.foe.trait * 997) };
-    // The boss drops where it stands.
-    if (k.foe.boss) return { a: k.a, up: false, pose: 0 };
+    const own = LOOKS[k.foe.kind].lay?.(k);
+    if (own) return own;
     const front = Math.cos(a - k.a) < 0.2, slump = front && blade && k.foe.trait < 0.35;
     return { a: (slump ? k.a : a) + (k.foe.trait - 0.5) * 0.7, up: front && !slump, pose: Math.floor(k.foe.trait * 997) };
   }
@@ -207,18 +209,16 @@ export class View {
       const k = this.camera.roam ** 2 * (3 - 2 * this.camera.roam), { x, y } = this.door;
       this.camera.update(dt, x + (p.x + Math.cos(p.a) * AHEAD - x) * k, y + (p.y + Math.sin(p.a) * AHEAD - y) * k, p.a, false);
     } else {
+      const at = this.g.ground(p);
       this.door = { x: p.x, y: p.y };
-      this.camera.update(dt, p.x, p.y, p.a, aiming);
+      this.camera.update(dt, at.x, at.y, p.a, aiming);
     }
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
     this.sinceShot += dt;
     if (this.bite > 0 && (this.bite -= dt) <= 0) this.freeze = 0.05;
     this.me.update(dt, this.stance(), (this.sinceShot - 0.17) / 0.33);
-    for (const f of this.g.foes) if (!f.prop) {
-      const rig = this.rig(f);
-      if (rig instanceof HaulRig) { rig.look = angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x)); rig.update(dt, f); } else rig.update(dt, f, this.doing(f));
-    }
+    for (const f of this.g.foes) if (!f.prop) LOOKS[f.kind].move(this.rig(f), dt, f, this.doing(f), this.g);
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
@@ -226,7 +226,7 @@ export class View {
       // Once settled it becomes part of the ground, so gore can pile up all run at no cost.
       if ((b.life -= dt) <= 0 && b.art) {
         this.drops.push({ x: b.x, y: b.y, hw: 0, hh: 0, a: b.a, c: BLOOD, art: 'pool0', size: rand(0.12, 0.26) });
-        this.remains.push({ x: b.x, y: b.y, art: b.art, a: b.a, size: b.size ?? 1 });
+        this.remains.push(this.drop({ x: b.x, y: b.y, art: b.art, a: b.a, size: b.size ?? 1 }));
       } else if (b.life <= 0) this.drops.push(...(b.dry ? [] : [{ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] as const }]), { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
@@ -235,7 +235,8 @@ export class View {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
     }
-    const g = this.g, here = g.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry) + 60);
+    this.climb(dt);
+    const g = this.g, foot = g.ground(p), here = g.arena.map.places.find((q) => Math.hypot(q.x - foot.x, q.y - foot.y) < Math.min(q.rx, q.ry) + 60);
     this.fog += ((g.below ? BURIED : here?.fog ?? 1.1) - this.fog) * Math.min(1, dt * 0.7);
     const close = Number(g.thick) - this.murk;
     this.murk += Math.sign(close) * Math.min(Math.abs(close), dt / 9);
@@ -266,38 +267,52 @@ export class View {
       if ('body' in q) this.settle(q.body); else this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.a, c: BLOOD, art: q.art, size: q.size, dark: 0.8 });
     }
   }
+  /** An upper floor fades in on the way up its stairs and is all there by the top. */
+  private climb(dt: number) {
+    const { g } = this, { over } = g.arena.map, p = g.player;
+    if (!over) return;
+    const on = g.loft, s = on ? undefined : over.stairs.find((q) => onFlight(along(q, p.x, p.y))), loft = on ?? (s && over.floors[s.loft]);
+    const want = on ? 1 : s ? clamp((along(s, p.x, p.y).u + 40) / 42, 0, 1) : 0, k = Math.max(want, on ? 1 : (this.storey?.k ?? 0) - dt * 2.5);
+    this.storey = k > 0 && (loft ?? this.storey) ? { loft: loft ?? this.storey!.loft, k } : undefined;
+  }
+  /** What goes over the edge of an upper floor lands in the yard. */
+  private drop<T extends Pt>(q: T) {
+    const { map } = this.g.arena, l = loftAt(map, q);
+    if (l && this.g.arena.field('walk', q.x, q.y) < -4) { q.x -= l.dx; q.y -= l.dy; }
+    return q;
+  }
   private settle(k: Corpse) {
-    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95 });
+    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: LOOKS[k.foe.kind].pool });
     this.pressed.push(k);
   }
 
   draw() {
     const { g, gfx } = this, p = g.player, time = g.time + this.drift;
-    for (const d of this.drops.splice(0)) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
-    for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 1, [0.55, 0.55, 0.55]));
-    const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y);
+    for (const d of this.drops.splice(0).map((q) => this.drop(q))) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
+    for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 99, [0.55, 0.55, 0.55]));
+    const yard = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y), up = this.storey, lights: Light[] = [];
+    const high = up && { x: yard.x + up.loft.dx, y: yard.y + up.loft.dy }, cam = high && g.loft ? high : yard, canvas: Canvas = { gfx, cam, yard, time, lights };
     gfx.begin();
-    this.scenery.floor(gfx, cam);
+    gfx.tide = g.arena.tide;
+    this.scenery.floor(gfx, yard);
     gfx.marks();
-    this.scenery.draw(gfx, cam, time, false);
-    const lights: Light[] = [], canvas: Canvas = { gfx, cam, time, lights };
-    for (const q of g.parts) q.below?.(canvas);
-    this.effects.ground(gfx, cam);
-    for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
+    this.standing({ ...canvas, cam: yard });
     // Rings spread from anyone wading, stronger the faster they go, so shallow water reads as something to walk through.
-    gfx.wades = [p, ...g.foes].filter((q) => Math.abs(q.x - cam.x - gfx.width / 2) < gfx.width / 2 + 60 && Math.abs(q.y - cam.y - gfx.height / 2) < gfx.height / 2 + 60 && g.arena.field('wet', q.x, q.y) > 0.15)
+    gfx.wades = [p, ...g.foes].filter((q) => Math.abs(q.x - yard.x - gfx.width / 2) < gfx.width / 2 + 60 && Math.abs(q.y - yard.y - gfx.height / 2) < gfx.height / 2 + 60 && g.arena.field('wet', q.x, q.y) > 0.15)
       .map((q) => [q.x, q.y, 0.35 + 0.65 * Math.min(1, Math.hypot(q.vx, q.vy) / 60)]);
-    // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
-    for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
-    for (const k of g.corpses) this.bleed(cam, k, this.fell.get(k) ?? 0);
-    for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
-    for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
-    for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
-    for (const f of g.foes) this.foe(cam, f);
+    if (up && high) {
+      this.scenery.draw(gfx, yard, time, true);
+      gfx.storeyFrom(high.x, high.y, up.k);
+      this.scenery.floor(gfx, high, true);
+      gfx.marks();
+      this.standing({ ...canvas, cam: high });
+      // While he is still under it, it fades in and out around him.
+      if (cam === yard) { this.scenery.draw(gfx, high, time, true); gfx.level(); }
+    }
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.aboard && (!g.over || g.escaped)) this.playerShape(canvas);
     this.effects.solids(gfx, cam);
-    this.scenery.draw(gfx, cam, time, true);
+    if (!up || cam === high) this.scenery.draw(gfx, cam, time, true);
     for (const q of g.parts) q.above?.(canvas);
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     // Brightest at the instant of the shot, and gone before the eye settles.
@@ -316,15 +331,33 @@ export class View {
     }
     // Lamps belonging to the map. Some flicker, and some turn.
     g.arena.map.lamps.forEach((q, i) => {
+      // From upstairs, a lamp down in the yard lights only the yard.
+      const under = cam !== yard && q.y < g.arena.map.over!.y;
+      if (under && g.arena.field('walk', q.x + up!.loft.dx, q.y + up!.loft.dy) > -q.radius * 0.6) return;
       const f = 0.86 + 0.09 * Math.sin(time * 7 + i * 3) + 0.05 * Math.sin(time * 23 + i), turn = time * 0.35 + i;
-      const x = q.x - cam.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - cam.y + Math.sin(turn) * (q.sweep ?? 0);
+      const from = under ? yard : cam, x = q.x - from.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - from.y + Math.sin(turn) * (q.sweep ?? 0);
       if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f, clear: 19 });
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, g.below ? 0 : this.murk * this.murk * (3 - 2 * this.murk), g.below ? 0.42 : 1);
+    gfx.draw(yard.x, yard.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, g.below ? 0 : this.murk * this.murk * (3 - 2 * this.murk), g.below ? 0.42 : 1);
   }
 
+  /** Whatever stands or lies on one floor, all but the player. */
+  private standing(canvas: Canvas) {
+    const { g, gfx } = this, { cam, time } = canvas;
+    this.scenery.draw(gfx, cam, time, false);
+    for (const q of g.parts) q.below?.(canvas);
+    this.effects.ground(gfx, cam);
+    for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
+    // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
+    for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
+    for (const k of g.corpses) this.bleed(cam, k, this.fell.get(k) ?? 0);
+    for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
+    for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
+    for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
+    for (const f of g.foes) this.foe(cam, f);
+  }
   /** Everything the weapons have put into the world. */
   private arms(cam: { x: number; y: number }, lights: Light[]) {
     const { g, gfx } = this;
@@ -342,20 +375,13 @@ export class View {
   private coil(f: Foe) { return f.boss ? f.boss.coil : f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / (f.elite?.act === 'crouch' ? f.elite.long : INFECTED[f.kind].windup) : 0; }
   /** Darkens under a body until the ground around it is soaked. */
   private bleed(cam: { x: number; y: number }, k: Corpse, age: number) {
-    const size = (k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95) * (1 - Math.exp(-age * 0.9)) + 0.12;
+    const size = LOOKS[k.foe.kind].pool * (1 - Math.exp(-age * 0.9)) + 0.12;
     place(this.gfx, k.foe.trait > 0.5 ? 'pool0' : 'pool1', k.x - cam.x + Math.cos(this.lay(k).a) * 8, k.y - cam.y + Math.sin(this.lay(k).a) * 8, k.foe.trait * 6, 0, { sx: size });
   }
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
-    const f = k.foe, rig = this.rigs.get(f), x = k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, y = k.y - cam.y;
-    // Knees go first, then the body lands.
-    if (rig instanceof PersonRig && age < FOLD) drawPerson(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: f.legs, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
-    else this.resting(x, y, k, Math.min(1, (age - (rig instanceof PersonRig ? FOLD : 0)) / LAND), DEAD);
+    this.resting(k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, k.y - cam.y, k, age, DEAD);
   }
-  private resting(x: number, y: number, k: Corpse, flat: number, tint: Tint) {
-    const has = { arms: k.foe.arms, legs: k.foe.legs, head: k.head };
-    if (k.foe.kind === 'haul') { const rig = this.rigs.get(k.foe); drawDeadHaul(this.gfx, x, y, k.foe, rig instanceof HaulRig ? rig : undefined, this.lay(k).a, flat, tint); }
-    else if (k.foe.kind === 'hound') drawDeadHound(this.gfx, x, y, this.lay(k), flat, has, tint); else drawLying(this.gfx, x, y, k.foe.kind, this.lay(k), flat, has, tint);
-  }
+  private resting(x: number, y: number, k: Corpse, age: number, tint: Tint) { LOOKS[k.foe.kind].dead(this.gfx, x, y, k, this.rigs.get(k.foe), this.lay(k), age, tint); }
   private lay(k: Corpse): Lay {
     let lay = this.lays.get(k);
     if (!lay) this.lays.set(k, lay = this.falls(k, k.a + Math.PI, false));
@@ -363,7 +389,7 @@ export class View {
   }
   private rig(f: Foe) {
     let rig = this.rigs.get(f);
-    if (!rig) this.rigs.set(f, rig = f.kind === 'haul' ? new HaulRig() : f.kind === 'hound' ? new HoundRig() : new PersonRig(f.kind));
+    if (!rig) this.rigs.set(f, rig = LOOKS[f.kind].rig(f));
     return rig;
   }
   private doing(f: Foe): Doing { return { coil: f.lunge > 0 ? 0 : this.coil(f), leap: f.lunge > 0 || f.swipe > 0, reel: this.waking(f) ? 0 : Math.min(1, f.stagger / 0.16), call: f.elite?.calling ?? 0 }; }
@@ -377,20 +403,15 @@ export class View {
     // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.
     if (f.prop) { this.quills(f, f.x - cam.x, f.y - cam.y, 8); return; }
     // Someone climbing out of a hatch comes up out of the dark.
-    const out = f.climb === undefined ? 1 : 1 - f.climb / CLIMB;
+    const out = f.climb === undefined ? gloom(this.g.arena.map, f) : 1 - f.climb / CLIMB;
     if (out < 0) return;
     // Rot yellows whatever it has touched.
     const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * out * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
-    if (rig instanceof HaulRig) { if (!rig.walk.feet.length) rig.update(1 / 60, f); drawHaul(this.gfx, x, y, f, rig, tint); this.quills(f, x, y, 24); return; }
-    if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
-    if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
-    else {
-      const has = { arms: f.arms, legs: f.legs, head: true }, lay = this.risen.get(f.trait);
-      if (wake > 0.45 && lay) drawLying(this.gfx, x, y, rig.kind, lay, (wake - 0.45) / 0.4, has, tint);
-      else drawPerson(this.gfx, x, y, f, rig, has, tint, wake / 0.45, lay ? lay.a - f.a : 0);
-    }
+    const look = LOOKS[f.kind], lay = this.risen.get(f.trait);
+    if (!rig.walk.feet.length) look.move(rig, 1 / 60, f, this.doing(f), this.g);
+    look.draw(this.gfx, x, y, f, rig, tint, lay && { left: wake, lay });
     if (f.elite) drawCrest(this.gfx, x, y, f, this.g.time, tint);
-    this.quills(f, x, y, 8);
+    this.quills(f, x, y, look.hide);
   }
   /** Barbs left standing in a body. */
   private quills(f: Foe, x: number, y: number, r: number) {

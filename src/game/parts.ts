@@ -9,13 +9,15 @@ import { haulPart } from './bossview';
 import { Still } from './still';
 import { Growth } from './growth';
 import { Undergrowth } from './roots';
+import { Lofts } from './lofts';
+import { Tide } from './tide';
 import { Trophies } from './trophies';
 import { Tunnels } from './tunnels';
 
 /** Something the player can do where they stand, offered on the same button as stations and blockages. */
 export interface Use { label: string; /** Shown greyed out, and does nothing. */ blocked?: boolean; act(): void }
-/** What a part gets when it is time to draw. Positions in the world become screen positions by subtracting `cam`. */
-export interface Canvas { gfx: Renderer; cam: { x: number; y: number }; time: number; lights: Light[] }
+/** What a part gets when it is time to draw. Positions in the world become screen positions by subtracting `cam`. From an upper floor `cam` is for that floor, and `yard` for the ground under it; anywhere else they are the same. */
+export interface Canvas { gfx: Renderer; cam: { x: number; y: number }; yard: { x: number; y: number }; time: number; lights: Light[] }
 /**
  * A piece of the game that lives in its own file and plugs into a run. The rules half (`update`, `use`) must not touch
  * sound or pictures; the other half (`react`, `sounds`, `below`, `above`) must not change the rules.
@@ -48,4 +50,6 @@ export const PARTS: ((g: Game) => Part)[] = [
   (g) => new Trophies(g),
   (g) => new Growth(g),
   (g) => new Undergrowth(g),
+  (g) => new Tide(g),
+  (g) => new Lofts(g),
 ];

@@ -25,6 +25,11 @@ const stacked = (put: Put, b: Block, z: number, layers: number) => {
   const n = Math.max(2, Math.round(b.hh / 5)), w = b.hh / n;
   for (let k = 0; k < layers; k++) for (let i = 0; i < n; i++) { const q = pick(b.x + i, b.y + k); put(oneOf(BOARDS, q), (q - 0.5) * 5, (i * 2 + 1 - n) * w * (1 - k * 0.12), z + k * 5, { sx: b.hw / 36.2 * (1 - k * 0.05), sy: w / half('board0').h * 1.19, rot: (q - 0.5) * 0.05 * (k + 1), tint: [0.75 + 0.25 * k, 0.75 + 0.25 * k, 0.75 + 0.25 * k] }); }
 };
+/** Treads across a flight, each lit by how far along it lies, from -1 at the foot to 1 at the head. */
+const steps = (put: Put, half: number, light: (u: number) => number) => {
+  const n = 8, w = half / n;
+  for (let i = 0; i < n; i++) { const u = (i * 2 + 1 - n) / n, k = light(u); put('board2', u * half, 0, 0, { rot: HALF, sx: 28 / 36.2, sy: w / 4.6, tint: [0.12 * k, 0.12 * k, 0.12 * k] }); put('board2', u * half + 0.8, 0, 1, { rot: HALF, sx: 27 / 36.2, sy: w / 6.6, tint: [k * 1.2, k * 1.2, k * 1.12] }); }
+};
 /** How each solid thing is drawn. Sizes follow the solid shape, so what you see is what you bump into. */
 const SOLID: Record<string, Draw> = {
   wall: (put, b) => {
@@ -108,6 +113,10 @@ const SOLID: Record<string, Draw> = {
   tub: boxed('tub', 28.5, 18, 2),
   // It swells and settles, very slightly and very slowly.
   taproot: (put, b, t) => { const s = b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9)); put('taproot', 0, 0, 0, { sx: s, sy: b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9 + 1.4)) }); },
+  // A plain board on edge: the side of a stair, or what keeps people back from a drop.
+  rail: (put, b) => { const n = Math.max(1, Math.round(b.hw / 34)); for (let i = 0; i < n; i++) put('board1', (i * 2 + 1 - n) * b.hw / n, 0, 14, { sx: b.hw / n / 36, sy: 0.62 }); },
+  // The post a line is made fast to.
+  anchor: (put) => { put('post', 0, 0, 46, { sx: 1 }); put('shackle', 0, 0, 50, { sx: 0.9 }); },
   // The rock underground is drawn with the ground.
   face: () => {},
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
@@ -137,6 +146,9 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   lintel: { over: true, draw: (put, d) => { const n = Math.max(1, Math.round(d.r / 32)); for (let i = 0; i < n; i++) put('lintel', (i * 2 + 1 - n) * d.r / n, 0, 3, { sx: d.r / n / 33, tall: 0.25, rot: pick(d.x + i, d.y) < 0.5 ? 0 : Math.PI }); } },
   pitlamp: { over: true, draw: (put) => put('pitlamp', 0, 0, 12, { tall: 0.6 }) },
   saw: { atop: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
+  // A flight of stairs, from the floor it leaves and from the one it comes out on. Its far half is always in the dark under the floor.
+  stepsUp: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (0.12 - u) / 0.8))) },
+  stepsDown: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (u + 0.12) / 0.8))) },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   boom: { over: true, draw: (put, d) => put('boom', d.r * 0.5, 0, 80, { sx: d.r * 0.55 / 66, sy: 1 }) },
 };
@@ -168,8 +180,8 @@ export class Scenery {
     for (let y = cam.y - 40; y < cam.y + h + 296; y += 256) for (let x = cam.x - 40; x < cam.x + w + 296; x += 256) this.decor.get(this.key(x, y))?.forEach(fn);
   }
   /** What lies flat: boards, then whatever has been dropped on them. Blood goes over all of it. */
-  floor(gfx: Renderer, cam: { x: number; y: number }) {
-    this.scatter(gfx, cam);
+  floor(gfx: Renderer, cam: { x: number; y: number }, /** An upper floor, with no ground of its own. */ bare = false) {
+    if (!bare) this.scatter(gfx, cam);
     for (const p of this.boards) {
       const c = Math.cos(p.a), s = Math.sin(p.a), L = 72.4, reach = p.hw + p.hh;
       if (p.x < cam.x - reach || p.y < cam.y - reach || p.x > cam.x + gfx.width + reach || p.y > cam.y + gfx.height + reach) continue;

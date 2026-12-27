@@ -1,14 +1,15 @@
 import type { Load } from './holds';
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from '../map/arena';
-import { blockDistance, type Gate, type Station, type WorldMap } from '../map/world';
+import { blockDistance, loftAt, type Gate, type Pt, type Station, type WorldMap } from '../map/world';
 import { SEAM } from '../map/dig';
+import { along, onFlight } from '../map/lofts';
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
 import { Shop } from './shop';
 import { terms, type ContractId } from './contracts';
 import { PARTS, type Part, type Use } from './parts';
-import { INFECTED, bossRound, canStart, connects, type Kind } from './infected';
+import { CROWD, INFECTED, bossRound, canStart, connects, type Kind } from './infected';
 import type { HaulSign, Job, Move } from './boss';
 import { ELITE_PAY, HASTENED, promote, type Elite } from './elites';
 
@@ -133,6 +134,8 @@ export class Game {
   aboard = false;
   /** Set while something is carried. He can still walk, aim and dodge, but the weapon stays on his back. */
   load?: Load;
+  /** Where he will be shortly, while something is carrying him there. The infected make for it. */
+  bound?: Pt;
   /** From 0 to 1, how far the picture has faded to black. */
   dim = 0;
   readonly parts: Part[];
@@ -230,7 +233,7 @@ export class Game {
     this.arsenal.update(dt);
     this.movePlayer(dt, c);
     if ((this.navClock -= dt) <= 0) {
-      this.arena.flood(this.player.x, this.player.y);
+      this.seek();
       this.navClock = 0.2;
       for (const f of this.foes) this.regroup(f);
     }
@@ -339,6 +342,8 @@ export class Game {
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.boss) { f.boss.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
+    const { limb } = INFECTED[f.kind];
+    if (limb && zone !== 'head') zone = zone === 'body' ? zone : limb;
     f.hp -= spare && (f.windup > 0 || f.lunge > 0) ? Math.min(n, f.hp - 0.1) : n;
     if (!dot) {
       f.flash = 0.09;
@@ -374,9 +379,10 @@ export class Game {
   kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
     this.kills++;
-    if (!f.risen) this.scrip += SCRIP.kill * this.terms.pay + (f.elite ? ELITE_PAY : 0);
+    const def = INFECTED[f.kind];
+    if (!f.risen) this.scrip += SCRIP.kill * (def.worth ?? 1) * this.terms.pay + (f.elite ? ELITE_PAY : 0);
     this.arsenal.killed(f, blade);
-    if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
+    if (this.rng.chance(BANDAGE * (def.worth ?? 1))) this.bandages.push({ x: f.x, y: f.y });
     // The body goes down into the ones beside it, so a kill from the swing itself opens a gap. Attacks already under way still come.
     const held = this.arsenal.bladeGear;
     if (gap) for (const o of this.foes) {
@@ -386,9 +392,10 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.boss && !f.risen && f.burn + f.scorch <= 0;
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !def.stays && !f.boss && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
+    def.fallen?.(f, this);
   }
   private raise(k: Corpse) {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
@@ -423,8 +430,10 @@ export class Game {
     if (f.boss) { f.boss.update(f, this, dt); return; }
     if (f.haste) f.haste = Math.max(0, f.haste - dt);
     if (f.elite?.update(f, this, dt)) return;
-    let want = { a: f.a, speed: 0 };
+    const own = def.act?.(f, this, dt);
+    let want = own ?? { a: f.a, speed: 0 };
     if (f.stagger > 0) f.stagger -= dt;
+    else if (own) { /* Its own mind has seen to everything. */ }
     else if (f.windup > 0) {
       if ((f.windup -= dt) <= 0) {
         f.cool = 0.8;
@@ -442,7 +451,7 @@ export class Game {
       }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
-    if (f.lunge > 0) {
+    if (f.lunge > 0 && !own) {
       f.vx = Math.cos(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.vy = Math.sin(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.x += f.vx * dt;
@@ -474,7 +483,7 @@ export class Game {
     f.x += f.vx * dt * footing;
     f.y += f.vy * dt * footing;
     if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
-    else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
+    else if (f.windup > 0 && !own) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
     // Going nowhere for a while means it is wedged behind something, so it clambers over.
     if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || Math.hypot(f.x - p.x, f.y - p.y) < 90) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
@@ -542,36 +551,53 @@ export class Game {
   }
   spawn(only?: Kind) {
     const { rng } = this;
-    const kinds = (Object.keys(INFECTED) as Kind[])
-      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round))
+    const kinds = (this.arena.map.cast?.crowd ?? CROWD)
+      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round) && (!INFECTED[k].pack || this.foes.length + INFECTED[k].pack!.size <= MAX_ALIVE))
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
-    const at = this.hidden(def.radius);
+    const at = def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
-      this.foes.push({
-        kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
-      });
-      promote(this.foes[this.foes.length - 1], this);
-      this.toSpawn--;
+      for (let i = 0; i < size; i++) this.add(kind, i ? { x: at.x + rng.range(-20, 20), y: at.y + rng.range(-20, 20) } : at);
+      this.toSpawn = Math.max(0, this.toSpawn - cost);
     }
+  }
+  private add(kind: Kind, at: Pt) {
+    const { rng } = this, def = INFECTED[kind];
+    this.foes.push({
+      kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
+      arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
+    });
+    if (!def.plain) promote(this.foes[this.foes.length - 1], this);
   }
   /** Whether the player is under the map rather than on it. */
   get below() { const { below } = this.arena.map; return !!below && this.player.y > below.y; }
   /** The part of the world the player's floor takes up, from top to bottom. */
-  get floor() { const { arena } = this, y = arena.map.below?.y; return y === undefined ? { y: 0, h: arena.h } : this.below ? { y: y + SEAM, h: arena.h - y - SEAM } : { y: 0, h: y }; }
+  get floor() { const { arena } = this, { over } = arena.map; if (over) return { y: 0, h: over.y }; const y = arena.map.below?.y; return y === undefined ? { y: 0, h: arena.h } : this.below ? { y: y + SEAM, h: arena.h - y - SEAM } : { y: 0, h: y }; }
+  private seek() { const to = this.bound ?? this.player; this.arena.flood(to.x, to.y); }
+  /** The upper floor the player is on. */
+  get loft() { return loftAt(this.arena.map, this.player); }
+  /** What an upper floor stands over at some point of it. Points on the ground stay where they are. */
+  ground(q: Pt): Pt { const l = loftAt(this.arena.map, q); return l ? { x: q.x - l.dx, y: q.y - l.dy } : q; }
+  /** The upper floor in view: his own, or the one at the top of the stairs he is on. */
+  get aloft() {
+    const { over } = this.arena.map;
+    if (!over) return undefined;
+    const s = over.stairs.find((q) => onFlight(along(q, this.player.x, this.player.y)));
+    return this.loft ?? (s && over.floors[s.loft]);
+  }
   /** Sends everyone left on another floor to find a way to this one, at once. */
-  resettle() { this.arena.flood(this.player.x, this.player.y); for (const f of this.foes) this.regroup(f); }
+  resettle() { this.seek(); for (const f of this.foes) this.regroup(f); }
   /** Whether a spot is on screen or just off its edge, allowing for the camera stopping at the edge of the world. */
   seen(q: { x: number; y: number }) {
-    const { arena, player: p, view, floor: { y, h } } = this;
+    const { arena, view, floor: { y, h } } = this, p = this.ground(this.player), on = loftAt(arena.map, q);
+    if (on) { if (on !== this.aloft) return false; q = this.ground(q); }
     return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh, y + h - view.hh)) < view.hh + 60;
   }
   /** A spot out of view, no more than so many steps' walk away. */
   hidden(radius: number, steps = 110) {
-    const { rng, arena, player: p } = this;
+    const { rng, arena } = this, p = this.ground(this.player), foot = arena.map.over?.y ?? arena.h;
     for (let i = 0; i < 60; i++) {
-      const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(arena.h - 24, p.y + 780)) };
+      const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(foot - 24, p.y + 780)) };
       if (this.seen(at) || Math.hypot(at.x - p.x, at.y - p.y) > 780 || arena.steps(at.x, at.y) > steps) continue;
       arena.push(at, radius, true);
       if (!this.seen(at)) return at;
@@ -583,8 +609,8 @@ export class Game {
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
     if (f.prop || f.climb !== undefined || this.seen(f)) return;
-    const far = this.arena.steps(f.x, f.y);
-    if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
+    const far = this.arena.steps(f.x, f.y), here = this.ground(f), p = this.ground(this.player);
+    if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(here.x - p.x, here.y - p.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);
     if (at) Object.assign(f, at, { vx: 0, vy: 0, stuck: 0 });
   }
