@@ -92,6 +92,8 @@ export class Game {
   over = false;
   /** Got out alive. */
   escaped = false;
+  /** Whether the flashlight is switched on. */
+  lit = true;
   /** Riding in something, so there is nobody on foot to draw. */
   aboard = false;
   /** From 0 to 1, how far the picture has faded to black. */

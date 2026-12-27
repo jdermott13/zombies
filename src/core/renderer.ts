@@ -15,7 +15,7 @@ export interface Ground {
   paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean }[];
   land?: { cols: number; rows: number; pixels: Uint8Array; tracks: Uint8Array };
 }
-export interface Flashlight { x: number; y: number; angle: number }
+export interface Flashlight { x: number; y: number; angle: number; /** Off only when this is false. The faint light round whoever holds it stays. */ on?: boolean }
 
 const FLOATS = 24;
 const MAX_SHAPES = 4000;
@@ -192,7 +192,7 @@ void main(){
 
 const FS_LIGHT = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog;
+uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog,uBeam;
 // How far from the flashlight its owner's own arms and weapon can reach. They throw no shadow into the beam.
 const float OWN=36.;
 uniform int uCount; uniform vec4 uL[${MAX_LIGHTS}]; uniform vec3 uLC[${MAX_LIGHTS}];
@@ -222,7 +222,7 @@ void main(){
   // The beam leaves the man already as wide as his chest, so its edges are measured from a point behind the light.
   vec2 aim=vec2(cos(uFlash.z),sin(uFlash.z)), from=-d+aim*14.; float ahead=dot(-d,aim);
   float cone=0., air=0.;
-  if(ahead>-3.&&dist<580.) cone=smoothstep(.52,.34,acos(clamp(dot(from/(length(from)+.001),aim),-1.,1.)))*smoothstep(580.,90.,dist)*smoothstep(-3.,5.,ahead);
+  if(ahead>-3.&&dist<580.) cone=uBeam*smoothstep(.52,.34,acos(clamp(dot(from/(length(from)+.001),aim),-1.,1.)))*smoothstep(580.,90.,dist)*smoothstep(-3.,5.,ahead);
   if(cone>.002){
     float lit=reach(p,h,uFlash.xy,34.,OWN,abs(d.x*aim.y-d.y*aim.x),28,j); air=1.;
     for(int i=0;i<8;i++) if(high(p+d*(float(i)+j)*.125*max(0.,1.-OWN/dist))>42.) air=.15;
@@ -527,6 +527,7 @@ export class Renderer {
     gl.uniform3f(l.u('uFlash'), flash.x, flash.y, flash.angle);
     gl.uniform1f(l.u('uTime'), time % 3600);
     gl.uniform1f(l.u('uFog'), fog);
+    gl.uniform1f(l.u('uBeam'), flash.on === false ? 0 : 1);
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {
       const q = lights[i];
@@ -538,7 +539,7 @@ export class Renderer {
     gl.uniform3fv(l.u('uLC'), this.lc);
     gl.bindVertexArray(this.vaoEmpty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.air.draw(gl, this.surf, this.norm, time, flash, lights);
+    this.air.draw(gl, this.surf, this.norm, time, flash.on === false ? { ...flash, x: -1e4, y: -1e4 } : flash, lights);
     gl.bindVertexArray(this.vaoEmpty);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

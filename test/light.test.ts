@@ -19,7 +19,7 @@ function lamp(angle: number, set: (g: Game) => void = () => {}) {
   set(g);
   view.draw();
   if (!flash) throw new Error('nothing was drawn');
-  return { x: flash.x + cam.x - g.player.x, y: flash.y + cam.y - g.player.y, angle: flash.angle };
+  return { x: flash.x + cam.x - g.player.x, y: flash.y + cam.y - g.player.y, angle: flash.angle, on: flash.on };
 }
 
 describe('the flashlight', () => {
@@ -31,5 +31,10 @@ describe('the flashlight', () => {
       expect(at.x * Math.cos(a) + at.y * Math.sin(a)).toBeGreaterThan(0);
       expect(at.angle).toBe(a);
     }
+  });
+  it('can be switched off, except when driving', () => {
+    expect(lamp(0).on).toBe(true);
+    expect(lamp(0, (g) => { g.lit = false; }).on).toBe(false);
+    expect(lamp(0, (g) => { g.lit = false; g.aboard = true; }).on).toBe(true);
   });
 });

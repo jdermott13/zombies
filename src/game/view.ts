@@ -303,7 +303,7 @@ export class View {
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, g.time, { ...at(g.aboard ? 26 : LAMP), angle: p.a }, lights, this.fog);
+    gfx.draw(cam.x, cam.y, g.time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog);
   }
 
   /** Everything the weapons have put into the world. */
