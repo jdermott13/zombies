@@ -4,6 +4,9 @@ import { ELITE_PAY, ELITES_FROM, Elite } from '../src/game/elites';
 import { Game, idle, type Event, type Foe } from '../src/game/game';
 import { CROWD, INFECTED, bossRound, type Kind } from '../src/game/infected';
 import { upgradesFor, type UpgradeId } from '../src/game/upgrades';
+import { Rng } from '../src/core/math';
+import { generate } from '../src/map/generate';
+import { camp } from '../src/maps/camp';
 import { STEP, bladeOnly, both, duel, fight, flee, pummel, tells } from './bossbot';
 
 const bosses = (g: Game) => g.foes.filter((f) => f.haul);
@@ -43,6 +46,31 @@ describe('when The Haul comes', () => {
       expect(met, `seed ${seed}`).toBe(true);
     }
   });
+});
+
+describe('in the camp', () => {
+  it.each([2, 5, 10])('reaches a player waiting at any place, again and again: seed %i', (seed) => {
+    let tried = 0;
+    for (const { x, y } of generate(camp, new Rng(seed)).sites) {
+      const g = new Game(seed, 10, () => generate(camp, new Rng(seed)).map), p = g.player;
+      Object.assign(p, { x, y });
+      for (let i = 0; i < 9; i++) g.arena.push(p, 12);
+      g.update(STEP, idle());
+      // Whether a place can be walked to at all is the map's business, and checked there.
+      if (!g.hidden(12)) continue;
+      tried++;
+      let hits = 0;
+      for (let i = 0; i < 60 * 60 && hits < 3; i++) {
+        p.hp = 5;
+        g.toSpawn = Math.min(g.toSpawn, 1);
+        g.update(STEP, idle());
+        g.foes = g.foes.filter((f) => f.haul);
+        hits += tells(g.events.splice(0), 'land').length;
+      }
+      expect(hits, `at ${Math.round(x)},${Math.round(y)}`).toBe(3);
+    }
+    expect(tried).toBeGreaterThan(5);
+  }, 60000);
 });
 
 describe('the blows', () => {

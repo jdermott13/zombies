@@ -51,7 +51,7 @@ describe('rounds', () => {
   });
   it('late rounds bring in every kind of infected', () => {
     const { log } = play(4, 150, true, 8);
-    const heard = new Set(log.flatMap((e) => e.t === 'voice' ? [e.kind] : []));
+    const heard = new Set(log.flatMap((e) => e.t === 'voice' && e.kind !== 'haul' ? [e.kind] : []));
     expect([...heard].sort()).toEqual([...CROWD].sort());
   });
   it('replays identically from the same seed', () => {
