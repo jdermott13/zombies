@@ -329,7 +329,7 @@ function shineOut(gfx: Renderer, kind: Person | 'hound', trait: number, time: nu
     const k = shine(g, trait, time) * dim;
     if (g.on !== on || k < 0.05) continue;
     // Anything over 1 is light of its own, and how far over is how strong.
-    const p = f.at(g), c = g.eye ? EYE : FUNGUS, hot = 1 + (g.eye ? 0.4 : 0.45) * k;
+    const p = f.at(g), c = g.eye ? EYE : FUNGUS, hot = 1 + (g.eye ? 0.56 : 0.63) * k;
     gfx.shape(0, p.x, p.y, g.size, g.size, 0, z, c[0] * hot, c[1] * hot, c[2] * hot);
   }
 }
