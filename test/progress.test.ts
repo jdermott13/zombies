@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { combine, freshSave, migrate, pack, unpack, type Save } from '../src/game/progress';
-import { freshFeats } from '../src/game/unlocks';
+import { combine, unlockAll, freshSave, migrate, pack, unpack, type Save } from '../src/game/progress';
+import { UNLOCKS, UNLOCK_IDS, follow, has, news, freshFeats } from '../src/game/unlocks';
+import { UPGRADES } from '../src/game/upgrades';
 
 const any = () => true;
 const fresh = freshSave;
@@ -68,5 +69,23 @@ describe('older saves', () => {
   });
   it('survive damaged feats', () => {
     expect(migrate({ version: 2, feats: { limbs: 'x', done: [3, 'boss'], seen: null, escapes: { camp: 'x' }, loadout: 7 } } as never).feats).toEqual({ ...freshFeats(), done: ['boss'] });
+  });
+});
+
+describe('everything unlocked for testing', () => {
+  it('opens every feat and upgrade in a copy, and leaves the real save alone', () => {
+    const mine = played(), all = unlockAll(mine);
+    expect(mine).toEqual(played());
+    expect(UNLOCK_IDS.filter((id) => !all.feats.done.includes(id))).toEqual([]);
+    expect(Object.keys(UPGRADES).filter((id) => !all.feats.bought.includes(id))).toEqual([]);
+    expect(all.feats.escapes.camp).toBeGreaterThan(0);
+    follow(all.feats, () => {});
+    expect(UNLOCK_IDS.filter((id) => UNLOCKS[id].ready && !has(id))).toEqual([]);
+    expect(news()).toEqual([]);
+  });
+  it('gives nothing of the story away, and is the same done twice', () => {
+    const all = unlockAll(played());
+    expect(all.story).toEqual(played().story);
+    expect(unlockAll(all)).toEqual(all);
   });
 });

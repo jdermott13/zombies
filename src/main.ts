@@ -1,12 +1,12 @@
 import { Sound } from './core/audio';
 import { Input } from './core/input';
 import { Renderer } from './core/renderer';
-import { loadSave, writeSave } from './core/save';
+import { loadSave, loadTrial, writeSave, writeTrial } from './core/save';
 import { Preferences } from './core/settings';
 import { BLADES, GUNS } from './game/gear';
 import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
-import { freshSave, migrate } from './game/progress';
+import { freshSave, migrate, unlockAll } from './game/progress';
 import { signed } from './game/contracts';
 import { Watcher, follow, has, news } from './game/unlocks';
 import { BARRIERS } from './map/barriers';
@@ -23,19 +23,23 @@ import { moveProgress } from './moveui';
 import { UnlockUi } from './unlockui';
 import { ArmsUi } from './armsui';
 import { SettingsUi } from './settingsui';
+import { testSwitch } from './testui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const save = loadSave(freshSave(), migrate);
+/** The player's own progress. While everything is unlocked for testing, the game plays from a copy and never writes this one. */
+const real = loadSave(freshSave(), migrate), trialSave = loadTrial((old) => unlockAll(migrate(old)));
+const save = trialSave ?? real, store = () => trialSave ? writeTrial(save) : writeSave(save);
 desk.story = save.story;
-follow(save.feats, () => writeSave(save));
+follow(save.feats, store);
 const prefs = new Preferences();
 /** What the menu is over: nothing yet, a run under way, or one that has ended. */
 type Mode = 'main' | 'run' | 'ended' | 'base';
 let mode: Mode = 'main';
 const settingsUi = new SettingsUi(prefs, () => { writeSave(freshSave()); location.reload(); }, () => { $('menu').hidden = false; refresh(); });
 settingsUi.extras.Testing.append($('testing'));
-moveProgress(save, settingsUi.extras.Progress, () => mode === 'run');
+testSwitch(settingsUi.extras.Testing, real, !!trialSave);
+moveProgress(real, settingsUi.extras.Progress, () => mode === 'run');
 const unlockUi = new UnlockUi();
 const armsUi = new ArmsUi($('testing-kit'));
 
@@ -79,7 +83,7 @@ const goHome = () => {
   base = new Base(picked(), {
     open: (page) => pages[page](),
     leave: () => { base = undefined; newRun(); play(false); },
-    keep: () => { if (has('base')) writeSave(save); },
+    keep: () => { if (has('base')) store(); },
   }, {
     truck: () => { const { gun, blade } = armsUi.trying ? armsUi.kit : picked(); return `Drive to the ${chosen().name.toLowerCase()}: ${GUNS[gun].name.toLowerCase()}, ${BLADES[blade].name.toLowerCase()}${signed().length ? `, ${signed().length} contract${signed().length > 1 ? 's' : ''}` : ''}`; },
     ledger: () => { const n = news().length; return n ? `Read the pay ledger: ${n} new` : 'Read the pay ledger'; },
@@ -199,7 +203,7 @@ function step() {
   if (counts()) {
     unlockUi.tell(watcher.hear(events));
     // The phone can close the game without warning, so what was counted is kept as each round ends.
-    if (events.some((e) => e.t === 'clear' || e.t === 'escape')) writeSave(save);
+    if (events.some((e) => e.t === 'clear' || e.t === 'escape')) store();
   }
   view.react(events);
   view.update(STEP, r.mag > 0);
@@ -260,8 +264,8 @@ function menu(now: Mode, title: string, note: string, button: string) {
 function refresh() {
   unlockUi.refresh();
   const { gun, blade } = armsUi.kit, extras = [startRound > 1 ? `from round ${startRound}` : '', armsUi.trying ? `with the ${GUNS[gun].name.toLowerCase()} and ${BLADES[blade].name.toLowerCase()}` : '', lab.picked.length ? `with ${names(lab.picked)}` : ''].filter(Boolean);
-  $('menu-test').hidden = mode === 'run' || !extras.length;
-  $('menu-test').textContent = `Test run ${extras.join(', ')}. Nothing from it is saved. Change this in Settings, under Testing.`;
+  $('menu-test').hidden = mode === 'run' || !extras.length && !trialSave;
+  $('menu-test').textContent = extras.length ? `Test run ${extras.join(', ')}. Nothing from it is saved. Change this in Settings, under Testing.` : 'Test save, with everything unlocked. Your real progress is kept apart.';
 }
 /** Back to the start, with a new camp waiting. */
 function mainMenu() {
@@ -278,7 +282,7 @@ function ended() {
     if (game.player.hp <= 0 || game.escaped) returned(save.story);
     save.bestRound = Math.max(save.bestRound, game.round);
     save.bestKills = Math.max(save.bestKills, game.kills);
-    writeSave(save);
+    store();
   }
   menu('ended', game.escaped ? 'You got out' : game.player.hp > 0 ? 'Run ended' : 'You died', sampling ? '' : `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}${unlockUi.note()}`, 'Go again');
   game.over = true;
@@ -323,7 +327,7 @@ tap('btn-map-done', () => showMap(false));
 tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
 /** Only during a run: progress pasted from another copy reloads the page, and must not be written over on the way out. */
-const keep = () => { if (playing && counts()) writeSave(save); };
+const keep = () => { if (playing && counts()) store(); };
 const pause = () => { keep(); if (!playing || game.over) return; if (base) menu('base', 'Weigh station', best(), 'Resume'); else menu('run', 'Paused', best(), 'Resume'); };
 press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); pause(); } });
@@ -333,14 +337,14 @@ const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls'
 const journal = [...save.story.found];
 desk.look = (id) => {
   if (!journal.includes(id)) journal.push(id);
-  if ((counts() || base && has('base')) && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
+  if ((counts() || base && has('base')) && !save.story.found.includes(id)) { save.story.found.push(id); store(); }
   foundUi.look(id);
 };
 desk.known = () => journal;
 desk.reach = (map) => {
   if (!counts() || save.story.done?.includes(map)) return;
   save.story.done = [...save.story.done ?? [], map];
-  writeSave(save);
+  store();
 };
 tap('btn-found', () => foundUi.read(journal, false));
 press('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
