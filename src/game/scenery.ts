@@ -87,6 +87,7 @@ const SOLID: Record<string, Draw> = {
   },
   cab: boxed('cab', 69, 52, 4),
   door: boxed('doorHung', 43, 8, 6),
+  doorShut: boxed('doorFast', 42, 7, 8),
   doorStub: boxed('doorStub', 14, 6, 6),
   doghouse: boxed('doghouse', 29, 24, 2),
   cart: (put, b) => put('cart', 0, 0, 6, { sx: b.hw / 29, sy: b.hh / 17.6 }),
@@ -106,7 +107,7 @@ const SOLID: Record<string, Draw> = {
  * What stands taller than a man, and so is drawn over anyone beside it. People are drawn on top of everything else,
  * whether or not it stops a bullet. That goes for a giant too: the trunk keeps people off, so all they ever stand on is its roots. An infected climbing over something is then seen on it, too.
  */
-export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door']);
+export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut']);
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */

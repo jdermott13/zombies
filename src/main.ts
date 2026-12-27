@@ -69,7 +69,7 @@ pips('hp', MAX_HP);
 pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
@@ -79,6 +79,7 @@ function hud() {
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
   $('round').textContent = status ?? (g.round && !g.solo ? `Round ${g.round}` : '');
   $('controls').classList.toggle('aboard', g.aboard);
+  $('btn-light').classList.toggle('off', !g.lit);
   $('scrip').textContent = g.solo ? '' : `${g.scrip} scrip`;
   $('btn-use').hidden = !at && !block && !offer;
   if (offer) { $('btn-use').textContent = offer.label; $('btn-use').classList.toggle('poor', offer.blocked === true); }
@@ -224,6 +225,7 @@ tap('btn-quit', ended);
 const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
 press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+press('btn-light', () => { if (playing && !game.over) { game.lit = !game.lit; sound.click(); } });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
 /** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */
 const journal = [...save.story.found];
@@ -231,6 +233,12 @@ desk.look = (id) => {
   if (!journal.includes(id)) journal.push(id);
   if (counts() && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
   foundUi.look(id);
+};
+desk.known = () => journal;
+desk.reach = (map) => {
+  if (!counts() || save.story.done?.includes(map)) return;
+  save.story.done = [...save.story.done ?? [], map];
+  writeSave(save);
 };
 tap('btn-found', () => foundUi.read(journal, false));
 press('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });

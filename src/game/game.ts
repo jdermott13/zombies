@@ -73,6 +73,8 @@ const REST = 10;
 /** How many of the crowd may stand beside the boss. */
 const COMPANY = 8;
 const HURRY = 210;
+/** Rounds when the fog closes in. It stays until the next one begins. */
+export const fogRound = (round: number) => round > 0 && round % 5 === 0 && !bossRound(round);
 /** How often something drops a bandage. */
 const BANDAGE = 0.03;
 
@@ -92,6 +94,8 @@ export class Game {
   over = false;
   /** Got out alive. */
   escaped = false;
+  /** Whether the flashlight is switched on. */
+  lit = true;
   /** Riding in something, so there is nobody on foot to draw. */
   aboard = false;
   /** From 0 to 1, how far the picture has faded to black. */
@@ -129,6 +133,8 @@ export class Game {
     for (let r = 1; r < round; r++) this.scrip += Game.size(r) * SCRIP.kill + SCRIP.clear;
   }
   emit(e: Event) { this.events.push(e); }
+  /** Whether the fog has closed in. */
+  get thick() { return !this.solo && fogRound(this.round); }
   get healthy() { return this.player.hp >= MAX_HP; }
   heal(n: number) {
     const p = this.player;

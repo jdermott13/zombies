@@ -68,6 +68,8 @@ export class View {
   private effects: Effects;
   /** How thick the fog is around the player, easing from place to place. */
   private fog = 1;
+  /** From 0 to 1, how far a fog round has closed in. */
+  private murk = 0;
   private hush = 0;
 
   constructor(private g: Game, private gfx: Renderer, private sound: Sound) {
@@ -222,6 +224,8 @@ export class View {
     }
     const g = this.g, here = g.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry) + 60);
     this.fog += ((here?.fog ?? 1.1) - this.fog) * Math.min(1, dt * 0.7);
+    const close = Number(g.thick) - this.murk;
+    this.murk += Math.sign(close) * Math.min(Math.abs(close), dt / 9);
     // Branches crack when something pushes through the woods nearby.
     if ((this.hush -= dt) <= 0) {
       this.hush = rand(0.18, 0.5);
@@ -303,7 +307,7 @@ export class View {
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, g.time, { ...at(g.aboard ? 26 : LAMP), angle: p.a }, lights, this.fog);
+    gfx.draw(cam.x, cam.y, g.time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, this.murk * this.murk * (3 - 2 * this.murk));
   }
 
   /** Everything the weapons have put into the world. */
