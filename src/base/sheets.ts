@@ -5,7 +5,8 @@ import { BLADES, FIRST, GUNS, kit, type BladeId, type GunId, type Kit } from '..
 import { BLADE_HOLDS, GUN_HOLDS } from '../game/holds';
 import type { Save } from '../game/progress';
 import { UNLOCKS, bought, choose, count, escapes, has, listed, loadout, news, seen, type UnlockId } from '../game/unlocks';
-import { UPGRADES, fusionsFor, partsOf, upgradesFor, type UpgradeId } from '../game/upgrades';
+import { CONTRACTS, CONTRACT_IDS, MOST, signed, toggle } from '../game/contracts';
+import { UPGRADES, fusionsFor, partsOf, trophiesFor, upgradesFor, type UpgradeId } from '../game/upgrades';
 import { DESTINATIONS, chosen } from './places';
 
 const make = <K extends 'section' | 'div' | 'p' | 'button' | 'h1' | 'h2' | 'canvas' | 'b' | 'span' | 'em' | 'i'>(tag: K, props: object = {}, ...inside: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -65,6 +66,16 @@ export class Sheets {
     }
     this.show('Survey wall', open.length > 1 ? 'The truck goes to the one you pick.' : 'Only one road has been drawn so far.', body);
   }
+  notices() {
+    const now = signed(), body = make('div', { className: 'hooks' }), n = now.length;
+    for (const id of CONTRACT_IDS) {
+      const on = now.includes(id), e = make('button', { className: `card${on ? ' on' : ''}`, disabled: !on && n >= MOST }, make('b', { textContent: CONTRACTS[id].name }), make('span', { textContent: CONTRACTS[id].text }));
+      e.setAttribute('aria-pressed', String(on));
+      e.addEventListener('click', () => { if (toggle(id)) this.notices(); });
+      body.append(e);
+    }
+    this.show('Notices', n ? `Signed for ${n} of ${MOST}. On your next runs, ${n === MOST ? 'all three growths' : n === 1 ? 'one of the three growths' : 'two of the three growths'} at every station will be rare.` : `Work under harder terms, and one growth at every station will be rare for each one you sign. Up to ${MOST}, and you can take them down again.`, body);
+  }
   ledger() {
     const fresh = news(), ids = listed(), body = make('div', { id: 'ledger' }), total = Object.values(this.save.feats.escapes).reduce((n, v) => n + v, 0);
     for (const id of [...ids.filter((q) => fresh.includes(q)), ...ids.filter((q) => has(q) && !fresh.includes(q)), ...ids.filter((q) => !has(q))]) {
@@ -79,7 +90,7 @@ export class Sheets {
   bench() {
     const have = practice(), body = make('div', { id: 'bench' }), pick = (ids: UpgradeId[]) => { this.trying = ids; this.on.practise(ids); this.bench(); };
     for (const w of ['rifle', 'hatchet'] as const) {
-      const of = [...upgradesFor(w), ...fusionsFor(w)].filter((id) => have.includes(id));
+      const of = [...upgradesFor(w), ...trophiesFor(w), ...fusionsFor(w)].filter((id) => have.includes(id));
       if (!of.length) continue;
       body.append(make('h2', { textContent: w === 'rifle' ? 'Gun' : 'Blade' }), ...of.map((id) => {
         const n = this.trying.filter((o) => o === id).length, b = button(UPGRADES[id].name + (n > 1 ? ` x${n}` : ''), () => pick([...this.trying, id]), `chip${n ? ' on' : ''}${partsOf(id) ? ' fused' : ''}`);

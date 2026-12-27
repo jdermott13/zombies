@@ -6,6 +6,8 @@ import { truck } from './escape';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
 import { Still } from './still';
+import { Growth } from './growth';
+import { Trophies } from './trophies';
 import { Tunnels } from './tunnels';
 
 /** Something the player can do where they stand, offered on the same button as stations and blockages. */
@@ -39,4 +41,6 @@ export const PARTS: ((g: Game) => Part)[] = [
   haulPart,
   (g) => new Tunnels(g),
   (g) => new Still(g),
+  (g) => new Trophies(g),
+  (g) => new Growth(g),
 ];

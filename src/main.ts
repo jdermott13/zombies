@@ -7,6 +7,7 @@ import { BLADES, GUNS } from './game/gear';
 import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { freshSave, migrate } from './game/progress';
+import { signed } from './game/contracts';
 import { Watcher, follow, has, news } from './game/unlocks';
 import { BARRIERS } from './map/barriers';
 import { Base, returned, type Page } from './base';
@@ -80,7 +81,7 @@ const goHome = () => {
     leave: () => { base = undefined; newRun(); play(false); },
     keep: () => { if (has('base')) writeSave(save); },
   }, {
-    truck: () => { const { gun, blade } = armsUi.trying ? armsUi.kit : picked(); return `Drive to the ${chosen().name.toLowerCase()}: ${GUNS[gun].name.toLowerCase()}, ${BLADES[blade].name.toLowerCase()}`; },
+    truck: () => { const { gun, blade } = armsUi.trying ? armsUi.kit : picked(); return `Drive to the ${chosen().name.toLowerCase()}: ${GUNS[gun].name.toLowerCase()}, ${BLADES[blade].name.toLowerCase()}${signed().length ? `, ${signed().length} contract${signed().length > 1 ? 's' : ''}` : ''}`; },
     ledger: () => { const n = news().length; return n ? `Read the pay ledger: ${n} new` : 'Read the pay ledger'; },
     upgrades: () => practice().length,
   });
@@ -124,25 +125,26 @@ const pips = (id: string, n: number) => { $(id).replaceChildren(...Array.from({ 
 pips('hp', MAX_HP);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit, g.arsenal.gunGear.name, g.arsenal.bladeGear.name].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, g.given, g.terms.dark, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit, g.arsenal.gunGear.name, g.arsenal.bladeGear.name].join();
   $('pain').style.opacity = String(Math.max(view.pain * (view.soft ? 0.45 : 1), g.player.hp === 1 ? 0.35 : 0));
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
   shown = key;
-  [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
+  [...$('hp').children].forEach((e, i) => { e.classList.toggle('off', i >= g.player.hp && i < g.fit); e.classList.toggle('taken', i >= g.fit); });
   if ($('ammo').children.length !== g.arsenal.gunGear.capacity) pips('ammo', g.arsenal.gunGear.capacity);
   [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= ammo));
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
   $('round').textContent = status ?? (g.round && !g.solo ? `Round ${g.round}` : '');
   $('controls').classList.toggle('aboard', g.aboard);
   $('btn-light').classList.toggle('off', !g.lit);
+  $('btn-light').hidden = g.terms.dark;
   $('scrip').textContent = g.solo ? '' : `${g.scrip} scrip`;
   $('btn-use').hidden = !at && !block && !offer;
   if (offer) { $('btn-use').textContent = offer.label; $('btn-use').classList.toggle('poor', offer.blocked === true); }
   if (block) {
     const { verb = 'Clear', name } = BARRIERS[block.kind];
-    $('btn-use').textContent = `${verb} the ${name}: ${block.price} scrip`;
-    $('btn-use').classList.toggle('poor', g.scrip < block.price);
+    $('btn-use').textContent = `${verb} the ${name}: ${g.toll(block.price)} scrip`;
+    $('btn-use').classList.toggle('poor', g.scrip < g.toll(block.price));
   }
   if (at) {
     const { text, poor } = g.shop.sign(at.id);
@@ -291,7 +293,7 @@ const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdow
 const play = (room: boolean) => {
   sound.start();
   if (base || game.over || sampling !== room) { sampling = room; newRun(); }
-  if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; }
+  if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; if (!room) game.sign(signed()); game.testing = !counts(); }
   // The map was made ahead of time, so any round or upgrades picked since are added now.
   if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
   enter('run');
@@ -325,7 +327,7 @@ const keep = () => { if (playing && counts()) writeSave(save); };
 const pause = () => { keep(); if (!playing || game.over) return; if (base) menu('base', 'Weigh station', best(), 'Resume'); else menu('run', 'Paused', best(), 'Resume'); };
 press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); pause(); } });
-press('btn-light', () => { if (playing && !game.over) { game.lit = !game.lit; sound.click(); } });
+press('btn-light', () => { if (playing && !game.over && !game.terms.dark) { game.lit = !game.lit; sound.click(); } });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
 /** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */
 const journal = [...save.story.found];
@@ -348,7 +350,7 @@ const sheets: Sheets = new Sheets({
   armed: (kit) => base?.arm(kit),
   practise: (ids) => base?.practise(ids),
 }, save);
-const pages: Record<Page, () => void> = { rack: () => sheets.rack(), survey: () => sheets.survey(), ledger: () => sheets.ledger(), bench: () => sheets.bench(), journal: () => foundUi.read(journal, true) };
+const pages: Record<Page, () => void> = { rack: () => sheets.rack(), survey: () => sheets.survey(), ledger: () => sheets.ledger(), bench: () => sheets.bench(), journal: () => foundUi.read(journal, true), notices: () => sheets.notices() };
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);

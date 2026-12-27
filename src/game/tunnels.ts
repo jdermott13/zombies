@@ -39,12 +39,13 @@ export class Tunnels implements Part {
     const { g, down } = this, at = this.here;
     if (!at || this.trip || g.aboard || g.load) return;
     if (at.h.open) return { label: down ? 'Climb up' : 'Climb down', act: () => this.climb(at.from, at.to) };
-    return { label: `${down ? 'Force' : 'Lift'} the hatch: ${at.h.price} scrip`, blocked: g.scrip < at.h.price, act: () => this.lift(at.h) };
+    return { label: `${down ? 'Force' : 'Lift'} the hatch: ${g.toll(at.h.price)} scrip`, blocked: g.scrip < g.toll(at.h.price), act: () => this.lift(at.h) };
   }
   private lift(h: Hatch) {
     const { g } = this;
-    if (h.open || g.scrip < h.price) return;
-    g.scrip -= h.price;
+    const price = g.toll(h.price);
+    if (h.open || g.scrip < price) return;
+    g.scrip -= price;
     h.open = true;
     h.top.block.kind = 'hatchOpen';
     h.foot.block.kind = 'shaftOpen';
