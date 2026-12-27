@@ -57,7 +57,7 @@ export interface BladeBuild {
 }
 
 type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr' | 'chest';
-type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'heat' | 'fury';
+type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'ember' | 'fury';
 
 interface Base {
   name: string;
@@ -83,7 +83,7 @@ export const MAX_TEETH = 3;
 /** Teeth in one mouthful of Chatterjaw, and the damage that earns one. */
 export const MAX_VOLLEY = 5, CHATTER = 12;
 /** How far the hatchet's fusions can build up. */
-export const WOUNDS = 10, WEIGHTS = 6, HEATS = 8;
+export const WOUNDS = 10, WEIGHTS = 6;
 /** The most bodies one roar can swell from. */
 export const CHEST = 6;
 
@@ -151,7 +151,7 @@ const FUSED = {
   grudge: { weapon: 'hatchet', of: ['secondEdge', 'redHarvest'], name: 'Grudge', layer: 'kill', text: 'A kill feeds more than the next swing.', tint: [0.78, 0.3, 0.34], level: (n) => `A kill feeds the next ${n + 1} swings, for ${4 + n} seconds`, apply(b, n) { b.fed = 1 + n; } },
   redRuin: { weapon: 'hatchet', of: ['redSpray', 'butcher'], name: 'Red Ruin', layer: 'hit', text: 'A limb or head coming off bursts over the two bodies nearest to it.', tint: [0.85, 0.08, 0.1], level: (n) => `The burst hits ${10 + 15 * n}% as hard as the cut`, apply(b, n) { b.fused.limbs = n; } },
   undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
-  whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'rootRot'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
+  rootFire: { weapon: 'hatchet', of: ['sparkingSteel', 'rootRot'], name: 'Root Fire', layer: 'path', text: 'Burning bodies set the roots alight, and the roots burn whoever wades in.', tint: [1, 0.62, 0.28], level: (n) => `Fire burns ${40 * n}% hotter in the roots`, apply(b, n) { b.fused.ember = n; } },
   coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${100 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
 } satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
@@ -206,7 +206,7 @@ export function fuse(owned: UpgradeId[], id: FusedId) {
 /** Builds both weapons from everything owned, in the order it was bought: the newest form leads. */
 export function compile(owned: readonly UpgradeId[]) {
   const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, chest: 0 }, pike: 0, roar: 0 };
-  const blade: BladeBuild = { form: 'swing', rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, roots: 0, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0, fury: 0 }, sawyer: 0, paw: 0 };
+  const blade: BladeBuild = { form: 'swing', rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, roots: 0, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, ember: 0, fury: 0 }, sawyer: 0, paw: 0 };
   const count = new Map<UpgradeId, number>();
   for (const id of owned.flatMap((o): UpgradeId[] => [...partsOf(o) ?? [], o])) {
     count.set(id, (count.get(id) ?? 0) + 1);

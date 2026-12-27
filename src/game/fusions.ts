@@ -1,6 +1,7 @@
 import type { Arsenal } from './arsenal';
 import type { Foe, Game } from './game';
-import { BLADE_LIMIT, CHATTER, HEATS, MAX_VOLLEY, WEIGHTS, WOUNDS } from './upgrades';
+import { RISE, Roots, SPREAD, type Patch } from './roots';
+import { BLADE_LIMIT, CHATTER, MAX_VOLLEY, WEIGHTS, WOUNDS } from './upgrades';
 
 /** Fruiting Bodies stop adding clouds here, so they never push out the ones the gun breathes itself. */
 const ROOM = 8;
@@ -8,9 +9,15 @@ const ROOM = 8;
 const CARRY = 150, SPLINTER = 180, LEAP = 170, BLAST = 62, BURST = 46, CLASH = 38;
 /** How long before the same two bodies can be broken against each other again. */
 const CLASH_REST = 0.8;
+/** How long roots go on burning once nobody in them does, and how often fire passes between them and whoever is in them. */
+const EMBERS = 2, CATCH = 0.2;
+
+/** Someone in the middle of an attack, whom nothing extra from the blade may finish off. */
+const striking = (f: Foe) => !f.haul && (f.windup > 0 || f.lunge > 0);
+const within = (q: Patch, f: Foe) => Math.hypot(q.x - f.x, q.y - f.y) < SPREAD + (f.haul ? 30 : 0);
 
 /** Something to do once the bodies in hand are dealt with, so one death can set off the next without tangling. */
-type Next = { t: 'carry'; x: number; y: number; n: number } | { t: 'bloom'; x: number; y: number } | { t: 'flash'; x: number; y: number } | { t: 'burr'; x: number; y: number; barbs: number };
+type Next = { t: 'carry'; x: number; y: number; n: number } | { t: 'bloom'; x: number; y: number } | { t: 'flash'; x: number; y: number } | { t: 'burr'; x: number; y: number; barbs: number } | { t: 'ember'; x: number; y: number };
 /** Something a fusion did, for `still.ts` to draw. */
 export interface Sign { t: 'flash' | 'limbs' | 'clash' | 'burr' | 'bloom'; x: number; y: number; tx?: number; ty?: number }
 
@@ -21,14 +28,16 @@ export interface Sign { t: 'flash' | 'limbs' | 'clash' | 'burr' | 'bloom'; x: nu
 export class Fusions {
   signs: Sign[] = [];
   /** Counts of what each one did, for tests. */
-  readonly tally = { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, limbs: 0, undertow: 0 };
+  readonly tally = { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, limbs: 0, undertow: 0, ember: 0 };
   private next: Next[] = [];
   /** Set while a fusion's own shots land, so they never set themselves off. */
   private busy = false;
   private taste = 0;
   /** Bodies the swing under way has gone through. */
   private through = 0;
-  private heats = new WeakMap<Foe, number>();
+  /** Roots on fire, and when each goes out. */
+  private embers = new Map<Patch, number>();
+  private caught = 0;
   private clashed = new WeakMap<Foe, number>();
 
   constructor(private g: Game, private w: Arsenal) {}
@@ -39,12 +48,13 @@ export class Fusions {
   }
   /** A wound no one flinches from. The blade's can't finish off someone already attacking, or a crowd would die before it ever landed a blow. */
   private wound(f: Foe, n: number, x: number, y: number, blade: boolean) {
-    if (blade && !f.haul && (f.windup > 0 || f.lunge > 0)) n = Math.min(n, f.hp - 0.1);
+    if (blade && striking(f)) n = Math.min(n, f.hp - 0.1);
     if (n > 0) this.g.damage(f, { n, a: Math.atan2(f.y - y, f.x - x), zone: 'body', side: 0, blade, light: true });
   }
 
   update() {
     for (const q of this.next.splice(0)) this.act(q);
+    this.kindle();
   }
   private act(q: Next) {
     const { g, w } = this, { fused, pitch } = w.gun;
@@ -59,6 +69,10 @@ export class Fusions {
       this.tally.bloom++;
       this.sign({ t: 'bloom', x: q.x, y: q.y });
       w.breathe(q.x, q.y, 0, 0, 0.2 + 0.25 * fused.bloom);
+    } else if (q.t === 'ember') {
+      // They come up already burning. Bodies that fall together share one patch, so it may not be right under this one.
+      const [at] = w.roots.patches.filter((o) => Math.hypot(o.x - q.x, o.y - q.y) < SPREAD).sort((a, b) => Math.hypot(a.x - q.x, a.y - q.y) - Math.hypot(b.x - q.x, b.y - q.y));
+      if (at) this.light(at, RISE + EMBERS);
     } else if (q.t === 'flash') {
       this.tally.flash++;
       this.sign({ t: 'flash', x: q.x, y: q.y });
@@ -107,24 +121,40 @@ export class Fusions {
     return k;
   }
   /** A cut has landed. `limb` is whether something came off. */
-  cut(f: Foe, x: number, y: number, n: number, power: number, limb: boolean) {
-    const { blade } = this.w, { limbs, heat } = blade.fused, p = this.g.player;
-    if (heat && f.scorch > 0) this.heats.set(f, Math.min(HEATS, (this.heats.get(f) ?? 0) + Math.min(1, power)));
+  cut(f: Foe, x: number, y: number, n: number, limb: boolean) {
+    const { blade } = this.w, { limbs } = blade.fused, p = this.g.player;
     if (!limbs || !limb) return;
     this.tally.limbs++;
     this.sign({ t: 'limbs', x, y });
     // Only two of them. Reaching the whole crowd cleared so much of it that careless play hardly ever died.
     for (const o of this.around(x, y, BURST, f).slice(0, 2)) if (Math.hypot(o.x - p.x, o.y - p.y) < BLADE_LIMIT) this.wound(o, n * (0.1 + 0.15 * limbs), x, y, true);
   }
-  /** How much hotter this body burns than the hatchet alone would make it. */
-  fire(f: Foe) {
-    const { heat } = this.w.blade.fused;
-    if (!heat) return 1;
-    if (f.scorch <= 0) { this.heats.delete(f); return 1; }
-    return 1 + 0.25 * heat * (this.heats.get(f) ?? 0);
+  /** Root Fire. Only a burning body lights the roots, so it always goes back to something the blade has cut. */
+  private kindle() {
+    const { g, w, embers } = this;
+    if (g.time < this.caught) return;
+    this.caught = g.time + CATCH;
+    for (const [q, end] of embers) if (end <= g.time || !w.roots.patches.includes(q)) embers.delete(q);
+    if (!w.blade.fused.ember) return;
+    for (const q of w.roots.patches) {
+      const inside = Roots.up(q) > 0.5 ? g.foes.filter((f) => within(q, f)) : [];
+      if (inside.some((f) => f.scorch > 0)) this.light(q, EMBERS);
+      if (embers.has(q)) for (const f of inside) if (!striking(f)) f.scorch = Math.max(f.scorch, 0.6);
+    }
   }
-  /** How hot a body is, from 0 to 1, for drawing. */
-  glow(f: Foe) { return this.w.blade.fused.heat && f.scorch > 0 ? (this.heats.get(f) ?? 0) / HEATS : 0; }
+  private light(q: Patch, seconds: number) {
+    const { g, embers } = this;
+    if (!embers.has(q)) { this.tally.ember++; g.emit({ t: 'fx', name: 'ignite', x: q.x, y: q.y }); }
+    embers.set(q, Math.max(embers.get(q) ?? 0, g.time + seconds));
+  }
+  /** Roots on fire, for drawing. */
+  get burning(): Iterable<Patch> { return this.embers.keys(); }
+  /** How much hotter this body burns than the blade alone would make it. */
+  fire(f: Foe) {
+    const { ember } = this.w.blade.fused;
+    if (ember && !striking(f)) for (const q of this.embers.keys()) if (within(q, f)) return 1 + 0.4 * ember;
+    return 1;
+  }
   dragged(f: Foe) {
     const { g } = this, { undertow } = this.w.blade.fused, p = g.player;
     if (!undertow) return;
@@ -146,6 +176,7 @@ export class Fusions {
     if (!blade && fused.carry) this.next.push({ t: 'carry', x, y, n: Math.min(12, -f.hp) + 2 * fused.carry });
     if (!blade && fused.bloom) this.next.push({ t: 'bloom', x, y });
     if (fused.flash && f.burn + f.scorch > 0) this.next.push({ t: 'flash', x, y });
+    if (blade && this.w.blade.fused.ember && f.scorch > 0) this.next.push({ t: 'ember', x, y });
     if (fused.burr && f.barbs >= 0.5) this.next.push({ t: 'burr', x, y, barbs: f.barbs });
   }
 }

@@ -91,7 +91,7 @@ const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   millstone: gun(fused('hatchet', 'millstone'), chop),
   redRuin: gun(fused('hatchet', 'limbs'), chop),
   undertow: gun(fused('hatchet', 'undertow'), chop),
-  whiteHeat: gun(fused('hatchet', 'heat'), chop),
+  rootFire: gun(fused('hatchet', 'ember'), (g) => { g.arsenal.killed({ x: g.player.x + 40, y: g.player.y } as never, true); chop(g); }),
   fullChest: gun(fused('rifle', 'chest'), fire),
   coldFury: gun(fused('hatchet', 'fury'), (g) => waited(g, 0.05)),
   grudge: gun((g, n) => { g.arsenal.blade.fed = 1 + n; }, fed),
@@ -120,6 +120,43 @@ const mark = (owned: UpgradeId[], id: FusedId) => {
   if (id === 'grudge') fed(g); else waited(g);
   return g.foes.map((f) => Math.round(f.hp * 100)).join();
 };
+describe('Root Fire', () => {
+  /** A quiet field with the fusion owned, one body on fire and one not, and somebody already cut down where roots grow. */
+  const field = (burning: boolean) => {
+    const g = start();
+    g.weapon = 'hatchet';
+    g.arsenal.add('rootFire');
+    const at = { x: g.player.x + 200, y: g.player.y }, [f, o] = ring(g, at.x, at.y, 20, 2).map((b) => ({ ...b, scorch: 0 }));
+    g.foes = [f, o];
+    g.arsenal.killed({ ...f, x: at.x, y: at.y, scorch: burning ? 2 : 0 } as never, true);
+    return { g, f, o, lit: () => [...g.arsenal.fusions.burning].length };
+  };
+  it('burns whoever wades in where a burning body fell, and nobody where one did not', () => {
+    const hot = field(true), cold = field(false);
+    for (const { g } of [hot, cold]) settle(g, 1.5);
+    expect([hot.lit(), hot.f.scorch > 0, hot.o.scorch > 0]).toEqual([1, true, true]);
+    expect([cold.lit(), cold.f.scorch, cold.f.hp]).toEqual([0, 0, 1e6]);
+    // Someone on fire walks in.
+    cold.f.scorch = 1;
+    settle(cold.g, 0.5);
+    expect([cold.lit(), cold.o.scorch > 0]).toEqual([1, true]);
+  });
+  it('goes out soon after the last of them leaves', () => {
+    const { g, lit } = field(true);
+    settle(g, 1.5);
+    g.foes = [{ ...g.foes[0], x: g.player.x + 900 }];
+    settle(g, 2.6);
+    expect([lit(), g.arsenal.roots.patches.length]).toEqual([0, 1]);
+  });
+  it('does not catch someone in the middle of an attack', () => {
+    const { g, f, o } = field(true);
+    Object.assign(f, { windup: 9 });
+    settle(g, 1.5);
+    expect(o.scorch).toBeGreaterThan(0);
+    // Fire can still reach them by touch, as it does without the fusion, but the two stand too far apart for that.
+    expect(f.scorch).toBe(0);
+  });
+});
 describe('fusions together', () => {
   for (const w of both) it.each(fusionsFor(w))(`${w}: %s works beside every other upgrade and fusion`, (id) => {
     const weak: string[] = [], idle: string[] = [];
