@@ -16,7 +16,7 @@ export class UnlockUi {
     this.sheet.style.background = '#0a0d0c';
     this.sheet.append(page);
     document.getElementById('menu')!.after(this.sheet);
-    document.getElementById('btn-found')!.after(' ', this.open);
+    document.getElementById('lab-note')!.before(this.open, ' ');
     document.getElementById('controls')!.append(this.line);
     this.open.addEventListener('click', () => this.show());
     this.refresh();
