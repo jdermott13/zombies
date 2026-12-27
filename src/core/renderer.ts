@@ -178,7 +178,10 @@ precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 a
 in vec2 at; flat in vec4 bend; flat in vec4 end; layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
 ${SHEET}
 ${GLOW}
+uniform float uFade;
 void main(){
+  // An upper floor comes and goes a few dots at a time.
+  if(uFade<1.){ ivec2 b=ivec2(gl_FragCoord.xy)&3; if(float(((b.x^b.y)&1)*8+(b.y&1)*4+(((b.x^b.y)>>1)&1)*2+((b.y>>1)&1))/16.>=uFade) discard; }
   // The kind is a whole number; what follows the point is how brightly a living body shines.
   float body=min(1.,fract(misc.y)*2.5);
   vec2 n; float e; float s=sin(misc.x),k=cos(misc.x);
@@ -211,11 +214,11 @@ void main(){
 /** Lays the marks over the ground and floors, leaving their height alone. Fresh blood shines, and water thins it. */
 const FS_MARKS = `#version 300 es
 precision highp float; in vec2 uv; layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTide; uniform sampler2D uDecals,uLand,uFlood;
+uniform vec2 uRes,uCam,uWorld; uniform float uTide,uFade; uniform sampler2D uDecals,uLand,uFlood;
 void main(){
   vec2 w=floor(uCam+vec2(uv.x,1.-uv.y)*uRes)+.5; vec4 d=texture(uDecals,w/uWorld); if(d.a<.02||w!=clamp(w,vec2(0.),uWorld)) discard;
   float g=texture(uLand,w/uWorld).g; if(uTide>0.) g=max(g,.8*smoothstep(-20.,8.,texture(uFlood,w/uWorld).r*255.-${UNDER}.-(1.-uTide)*${SURGE}.)); float a=d.a*(1.-.35*smoothstep(.05,.15,g))*(1.-.9*smoothstep(.55,.75,g)); vec3 c=d.rgb/d.a;
-  surf=vec4(c,a); norm=vec4(.5,.5,c.r>c.g*2.2?.85:.15,a*.75);
+  a*=uFade; surf=vec4(c,a); norm=vec4(.5,.5,c.r>c.g*2.2?.85:.15,a*.75);
 }`;
 
 const FS_LIGHT = `#version 300 es
@@ -308,6 +311,8 @@ export class Renderer {
   private count = 0;
   /** Everything queued before this lies flat, under the marks. */
   private flat = 0;
+  /** An upper floor drawn over the rest: where in the queue it starts, where its own marks go, where it ends, its corner of the world, and how much of it shows. */
+  private storey?: { from: number; flat: number; to: number; x: number; y: number; k: number };
   private painting = false;
   private sheet: ImageBitmap[] = [];
   private art: WebGLTexture[] = [];
@@ -466,9 +471,13 @@ export class Renderer {
     this.fbLit = this.target(this.lit);
   }
 
-  begin() { this.count = this.flat = this.glow = 0; this.air.begin(this.width, this.height); }
+  begin() { this.count = this.flat = this.glow = 0; this.storey = undefined; this.air.begin(this.width, this.height); }
   /** Marks go on top of everything queued so far, and under everything queued after. */
-  marks() { this.flat = this.count; }
+  marks() { if (this.storey) this.storey.flat = this.count; else this.flat = this.count; }
+  /** Everything queued so far is on the ground. What follows, up to `level`, is a floor over it, and the ground is seen dimly past its edges. `k` from 0 to 1 is how much of it shows. */
+  storeyFrom(x: number, y: number, k: number) { this.storey = { from: this.count, flat: this.count, to: Infinity, x, y, k }; }
+  /** What follows is never faded. */
+  level() { if (this.storey) this.storey.to = this.count; }
   /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
   sprite(r: readonly [number, number, number, number], x: number, y: number, hw: number, hh: number, rot: number, z: number, red = 1, green = 1, blue = 1, gloss = 1, tall = 1) {
     if (this.painting) { this.stamps.push(x, this.world.h - y, hw, -hh, -rot, 2, 0, 0, red, green, blue, 0, r[0], r[1], r[2], r[3], 0, 0, 0, 0, 0, 0, 0, 0); return; }
@@ -549,21 +558,27 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * FLOATS);
     this.batch(0, this.flat);
-    const m = this.prog.marks;
-    gl.useProgram(m.p);
-    gl.uniform2f(m.u('uRes'), this.width, this.height);
-    gl.uniform2f(m.u('uCam'), camX, camY);
-    gl.uniform2f(m.u('uWorld'), this.world.w, this.world.h);
-    this.bind(0, this.decals, m.u('uDecals'));
-    this.bind(1, this.land, m.u('uLand'));
-    this.bind(2, this.flood ?? this.tracks, m.u('uFlood'));
-    gl.uniform1f(m.u('uTide'), this.flood ? this.tide : 0);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    gl.bindVertexArray(this.vaoEmpty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.BLEND);
-    this.batch(this.flat, this.count);
+    this.stains(camX, camY, 1);
+    const up = this.storey;
+    this.batch(this.flat, up?.from ?? this.count);
+    if (up) {
+      // The yard sinks into the dark, and everything on it is far below whatever stands up here.
+      const dim = 1 - 0.62 * up.k, to = Math.min(up.to, this.count);
+      gl.enable(gl.BLEND);
+      gl.blendColor(dim, dim, dim, 1 - up.k);
+      gl.blendFuncSeparate(gl.ZERO, gl.CONSTANT_COLOR, gl.ZERO, gl.CONSTANT_ALPHA);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+      gl.useProgram(this.prog.copy.p);
+      gl.bindVertexArray(this.vaoEmpty);
+      this.bind(0, this.lit, this.prog.copy.u('uSurf'));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.disable(gl.BLEND);
+      this.batch(up.from, up.flat, up.k);
+      this.stains(up.x, up.y, up.k);
+      this.batch(up.flat, to, up.k);
+      this.batch(to, this.count);
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbLit);
     const l = this.prog.light;
@@ -599,12 +614,32 @@ export class Renderer {
     gl.uniform1f(this.prog.copy.u('uBright'), this.brightness);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+  /** Lays what has been painted on the ground over what is drawn so far. */
+  private stains(x: number, y: number, fade: number) {
+    const gl = this.gl;
+    const m = this.prog.marks;
+    gl.useProgram(m.p);
+    gl.uniform2f(m.u('uRes'), this.width, this.height);
+    gl.uniform2f(m.u('uCam'), x, y);
+    gl.uniform2f(m.u('uWorld'), this.world.w, this.world.h);
+    this.bind(0, this.decals, m.u('uDecals'));
+    this.bind(1, this.land, m.u('uLand'));
+    this.bind(2, this.flood ?? this.tracks, m.u('uFlood'));
+    gl.uniform1f(m.u('uFade'), fade);
+    gl.uniform1f(m.u('uTide'), this.flood ? this.tide : 0);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.bindVertexArray(this.vaoEmpty);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+  }
   /** Draws a run of the queued shapes. */
-  private batch(from: number, to: number) {
+  private batch(from: number, to: number, fade = 1) {
     const gl = this.gl, { p, u } = this.prog.shape;
     if (to <= from) return;
     gl.useProgram(p);
     gl.uniform2f(u('uRes'), this.width, this.height);
+    gl.uniform1f(u('uFade'), fade);
     this.pin(u);
     gl.bindVertexArray(this.vaoShapes);
     this.from(from);

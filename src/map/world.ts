@@ -22,6 +22,17 @@ export interface Hatch { price: number; open: boolean; top: HatchEnd; foot: Hatc
 /** A floor beneath the map. It is laid out past the bottom edge, from `y` down, and only hatches join the two. */
 export interface Below { y: number; hatches: Hatch[]; /** The middle line of every gallery. */ galleries: Pt[][] }
 
+/** What stands over one place, drawn round the same middle, before it is laid out. */
+export interface Upper { id: string; blocks: Block[]; paint: Paint[]; lamps: Lamp[]; decor: Decor[] }
+/** An upper floor, laid out past the bottom edge. Take `dx` and `dy` off any point on it to get what it stands over. */
+export interface Loft { id: string; dx: number; dy: number; /** The stretch of the sheet that is its own. */ x0: number; x1: number }
+/** A flight of stairs: its middle on the ground, the way it climbs, and which upper floor it comes out on. */
+export interface Stairs extends Pt { a: number; loft: number }
+/** A line down from an upper floor. `from` is over the ground and `high` is the same post upstairs. */
+export interface Line { from: Pt; high: Pt; to: Pt; stand: Pt; land: Pt; name: string }
+/** Everything above the ground. The sheet belongs to it from `y` down. */
+export interface Over { y: number; floors: Loft[]; stairs: Stairs[]; lines: Line[] }
+
 export const FIELD = 10;
 /** The shape of the land, sampled every FIELD pixels. */
 export interface Terrain {
@@ -61,9 +72,13 @@ export interface WorldMap {
   road?: Pt[];
   terrain?: Terrain;
   below?: Below;
+  over?: Over;
   /** The middle line of each string of logs that floats up in a flood. */
   rafts?: Pt[][];
 }
+
+/** The upper floor a point is on, if it is on one. */
+export const loftAt = ({ over }: WorldMap, p: Pt) => over && p.y > over.y ? over.floors.find((f) => p.x < f.x1) ?? over.floors[over.floors.length - 1] : undefined;
 
 /** Distance from a point to a block's surface; negative inside. */
 export function blockDistance(b: Block, x: number, y: number) {

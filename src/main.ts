@@ -168,8 +168,9 @@ function pulse(id: string) {
 function gain(text: string) {
   const c = view.camera.corner(gfx.width, gfx.height, game.arena.w, game.floor.h, game.floor.y);
   $('gain').textContent = text;
-  $('gain').style.left = `${(game.player.x - c.x) / gfx.width * 100}%`;
-  $('gain').style.top = `${(game.player.y - c.y) / gfx.height * 100}%`;
+  const at = game.ground(game.player);
+  $('gain').style.left = `${(at.x - c.x) / gfx.width * 100}%`;
+  $('gain').style.top = `${(at.y - c.y) / gfx.height * 100}%`;
   pulse('gain');
 }
 let bannerTimer = 0;

@@ -3,14 +3,15 @@ import { Arena } from './arena';
 import { BARRIERS } from './barriers';
 import { audit } from './audit';
 import { dig } from './dig';
+import { raise } from './lofts';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
 import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
-import { FIELD, SWELL, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type WorldMap } from './world';
+import { FIELD, SWELL, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap } from './world';
 
 export interface Link { a: string; b: string; pts: Pt[]; /** From middle to middle, before trimming. */ whole?: Pt[]; r: number; road: boolean; open: boolean; gate?: Gate }
 /** Everything known about a map while it is being made, for the checks to look at. */
-export interface Draft { pack: MapPack; land: Land; sites: Site[]; links: Link[]; map: WorldMap; arena: Arena }
+export interface Draft { pack: MapPack; land: Land; sites: Site[]; links: Link[]; map: WorldMap; arena: Arena; /** What stands over the places, before `raise` lays it out. */ uppers: Upper[] }
 
 const TRAIL = 54;       // half the width of a trail
 const COARSE = 40;      // grid used to find routes
@@ -32,6 +33,11 @@ export function generate(pack: MapPack, rng: Rng, onReject?: (why: string) => vo
       const draft = attempt(pack, new Rng((rng.next() * 2 ** 31) | 0));
       const faults = audit(draft);
       if (!faults.length) {
+        if (draft.uppers.length) {
+          const map = raise(draft.map, draft.uppers);
+          if (!map) { onReject?.('no way upstairs'); continue; }
+          return { ...draft, map, arena: new Arena(map) };
+        }
         const under = pack.under?.();
         if (!under) return draft;
         const map = dig(draft.map, under, rng);
@@ -217,7 +223,7 @@ function oval(o: { x: number; y: number; rx: number; ry: number; a: number }, p:
 }
 
 // --- the ground itself ---
-function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng, noise: Noise): { map: WorldMap; arena: Arena } {
+function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng, noise: Noise): { map: WorldMap; arena: Arena; uppers: Upper[] } {
   const cols = Math.ceil(pack.w / FIELD), rows = Math.ceil(pack.h / FIELD), n = cols * rows;
   const walk = new Uint8Array(n), hard = new Uint8Array(n).fill(1), wet = new Float32Array(n), worn = new Float32Array(n), rock = new Float32Array(n), swift = new Uint8Array(n);
   const each = (x: number, y: number, rx: number, ry: number, fn: (i: number, px: number, py: number) => void) => {
@@ -247,6 +253,14 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
 
   // Places, cleared to fit what stands in them.
   const placed = sites.map((s) => ({ s, at: s.plan.placed(s.x, s.y, s.a, s.flip), margin: s.plan.margin }));
+  // Upper floors have a chance of their own, so drawing one never changes the ground.
+  const uppers = sites.flatMap((s): Upper[] => {
+    if (!s.plan.above) return [];
+    const q = new Plan(new Rng(Math.floor(s.x * 7 + s.y * 13)));
+    s.plan.above(q);
+    const { blocks, paint, lamps, decor } = q.placed(s.x, s.y, s.a, s.flip);
+    return [{ id: s.id, blocks, paint, lamps, decor }];
+  });
   const level = (at: ReturnType<Plan['placed']>, margin: number, x: number, y: number, rx: number, ry: number) => {
     const r = Math.max(rx, ry) + 30;
     each(x, y, r, r, (i, px, py) => {
@@ -369,8 +383,8 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   // Nothing grows where the logs come up.
   if (terrain.raft) blocks.push(...blocks.splice(built).filter((b) => sample(terrain, terrain.raft!, b.x, b.y) < -b.r - 14));
   drawGround(terrain, wet, swift, worn, rock, bare);
-  mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links);
-  return { map, arena: new Arena(map) };
+  mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links, uppers);
+  return { map, uppers, arena: new Arena(map) };
 }
 /**
  * Opens the thin tongues and scraps of growth that stick out over open ground. Too narrow for a tree, they looked like
@@ -534,7 +548,7 @@ function ruts(road: Pt[], wet: Float32Array, each: (x: number, y: number, rx: nu
   return tracks;
 }
 /** Flips the finished map, so the same bones never sit the same way round every run. */
-function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: Link[]) {
+function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: Link[], uppers: Upper[]) {
   if (!fx && !fy) return;
   const seen = new Set<object>(), m = (fx ? -1 : 1) * (fy ? -1 : 1);
   const turn = (o: Pt & { a?: number }, facing = false) => {
@@ -546,8 +560,9 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
   };
   for (const list of [map.blocks, map.stations, map.gates, map.decor, map.paint, map.lamps, map.places, map.road ?? [], ...(map.rafts ?? []), [map.start]]) for (const o of list) turn(o);
   for (const g of map.gates) g.blocks.forEach((b) => turn(b));
+  for (const u of uppers) for (const list of [u.blocks, u.paint, u.lamps, u.decor]) for (const o of list) turn(o);
   // Whatever has a front has to be turned round too, or a mirrored truck faces backwards.
-  if (fx) for (const d of [...map.decor, ...map.blocks]) if (d.a !== undefined) d.a += Math.PI;
+  if (fx) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined) d.a += Math.PI;
   for (const l of links) l.pts = l.pts.map((p) => ({ x: fx ? map.w - p.x : p.x, y: fy ? map.h - p.y : p.y }));
   for (const s of sites) turn(s);
   const t = map.terrain!, flip = <A extends Float32Array | Uint8Array>(f: A, wide: number) => {

@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { FIELD, SURGE, blockDistance, type Block, type Gate, type WorldMap } from './world';
+import { FIELD, SURGE, blockDistance, loftAt, type Block, type Gate, type WorldMap } from './world';
 
 export const CELL = 20;
 const FAR = 0xffff;
@@ -40,6 +40,7 @@ export class Arena {
     this.dist = new Uint16Array(n).fill(FAR);
     this.queues = Array.from({ length: STEPS }, () => new Int32Array(n * 2));
     this.index();
+    this.climbs();
   }
   get blocks(): readonly Block[] { return this.map.blocks; }
   get stations() { return this.map.stations; }
@@ -62,6 +63,24 @@ export class Arena {
     }
     this.chart();
   }
+  /** Stairs: from each cell of a flight to the same spot on its other floor, and which way to walk to get there. */
+  private links = new Map<number, { to: number; a: number }>();
+  private climbs() {
+    const { over } = this.map;
+    if (!over) return;
+    for (const s of over.stairs) {
+      const { dx, dy } = over.floors[s.loft], c = Math.cos(s.a), n = Math.sin(s.a);
+      for (let y = Math.floor((s.y - 60) / CELL); y <= (s.y + 60) / CELL; y++) for (let x = Math.floor((s.x - 60) / CELL); x <= (s.x + 60) / CELL; x++) {
+        const px = (x + 0.5) * CELL - s.x, py = (y + 0.5) * CELL - s.y;
+        if (Math.abs(px * c + py * n) > 40 || Math.abs(py * c - px * n) > 24) continue;
+        const from = y * this.cols + x, to = from + dy / CELL * this.cols + dx / CELL;
+        this.links.set(from, { to, a: s.a });
+        this.links.set(to, { to: from, a: s.a + Math.PI });
+      }
+    }
+  }
+  /** The same spot on the other floor, from a cell on the stairs. */
+  across(cell: number) { return this.links.get(cell)?.to; }
   /** Cells whose cost a flood can change. */
   private shore?: number[];
   /** Works out what each cell costs to cross, or only the ones listed. */
@@ -180,7 +199,9 @@ export class Arena {
   /** Distance along a ray to the first thing that stops a bullet, up to max. */
   ray(x: number, y: number, a: number, max: number) {
     const ux = Math.cos(a), uy = Math.sin(a);
-    let best = Math.min(max, ux > 0 ? (this.w - x) / ux : ux < 0 ? -x / ux : max, uy > 0 ? (this.h - y) / uy : uy < 0 ? -y / uy : max);
+    // Nothing flies from one floor to another.
+    const { over } = this.map, loft = loftAt(this.map, { x, y }), x0 = loft?.x0 ?? 0, x1 = loft?.x1 ?? this.w, y0 = loft ? over!.y : 0, y1 = loft || !over ? this.h : over.y;
+    let best = Math.min(max, ux > 0 ? (x1 - x) / ux : ux < 0 ? (x0 - x) / ux : max, uy > 0 ? (y1 - y) / uy : uy < 0 ? (y0 - y) / uy : max);
     // Visit only the buckets the ray passes through.
     let bx = Math.floor(x / BUCKET), by = Math.floor(y / BUCKET);
     const sx = ux > 0 ? 1 : -1, sy = uy > 0 ? 1 : -1, stepX = Math.abs(BUCKET / ux), stepY = Math.abs(BUCKET / uy);
@@ -256,7 +277,7 @@ export class Arena {
   }
   /** Floods from a point and every open cell within so many of it. Returns how many cells it reached. */
   private spread(x: number, y: number, reach: number) {
-    const { dist, queues, cols, rows, cost } = this, tail = new Array<number>(STEPS).fill(0);
+    const { dist, queues, cols, rows, cost, links } = this, tail = new Array<number>(STEPS).fill(0);
     let count = 0;
     dist.fill(FAR);
     for (let oy = -reach; oy <= reach; oy++) for (let ox = -reach; ox <= reach; ox++) {
@@ -281,6 +302,8 @@ export class Arena {
         if (cx < cols - 1) visit(c + 1);
         if (c >= cols) visit(c - cols);
         if (c < cols * (rows - 1)) visit(c + cols);
+        const over = links.size && links.get(c);
+        if (over) visit(over.to);
       }
     }
     return count;
@@ -299,6 +322,8 @@ export class Arena {
   heading(x: number, y: number) {
     const cx = clamp(Math.floor(x / CELL), 0, this.cols - 1), cy = clamp(Math.floor(y / CELL), 0, this.rows - 1);
     let best = FAR, a = 0;
+    const stairs = this.links.get(cy * this.cols + cx);
+    if (stairs && this.dist[stairs.to] < this.dist[cy * this.cols + cx]) return stairs.a;
     // Wedged somewhere tight: make for the best open cell nearby that isn't on the far side of a wall.
     if (!this.cost[cy * this.cols + cx]) {
       for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
