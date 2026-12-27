@@ -63,7 +63,8 @@ export class Still implements Part {
     if (!at) return;
     const x = at.x - c.cam.x, y = at.y - c.cam.y;
     if (x < -90 || y < -90 || x > c.gfx.width + 90 || y > c.gfx.height + 90) return;
-    place(c.gfx, warm > 0.4 ? 'stillLit' : 'still', x, y, at.a ?? 0, 0, { sx: SIZE });
+    // Kept low, so it throws no longer a shadow than it should for something people can see over.
+    place(c.gfx, warm > 0.4 ? 'stillLit' : 'still', x, y, at.a ?? 0, 0, { sx: SIZE, tall: 0.62 });
     if (warm <= 0) return;
     const f = this.spot(FIRE), j = this.spot(JAR), beat = 0.88 + 0.08 * Math.sin(c.time * 9) + 0.05 * Math.sin(c.time * 23);
     c.lights.push({ x: f.x - c.cam.x, y: f.y - c.cam.y, radius: 105, r: 0.95 * beat * warm, g: 0.46 * beat * warm, b: 0.14 * warm });
