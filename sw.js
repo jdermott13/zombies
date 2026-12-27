@@ -1,6 +1,6 @@
 const PREFIX = 'game-';
-const CACHE = PREFIX + '326c0254f584';
-const FILES = ["./","art/color.png","art/extra.png","art/form.png","assets/index-Dp1ktvW3.js","assets/index-xQuMyt6b.css","icon-180.png","icon-192.png","icon-512.png","index.html","manifest.webmanifest"];
+const CACHE = PREFIX + '3bdc7cfcbec1';
+const FILES = ["./","art/color.png","art/extra.png","art/form.png","assets/index-DHzKmsba.css","assets/index-DzsD5f5p.js","icon-180.png","icon-192.png","icon-512.png","index.html","manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE)
