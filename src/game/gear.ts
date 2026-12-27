@@ -44,7 +44,7 @@ export interface Blade extends Gear {
   gap: number; daze: number;
   /** Time from the cut to each one that repeats it. */
   echo: number;
-  /** With a chain on it: ticks to a whole swing, what the others are worth, and how long the chain catches in a kill. */
+  /** With a chain on it: ticks to a whole swing, what the others are worth, and how long the chain catches in a kill. A blade that is raised first comes out instead, and that is the wait before it can go up again. */
   bite: number; grind: number; caught: number;
   /** With Headlong: time from one charge to the next. */
   rush: number;
@@ -59,7 +59,7 @@ export const GUNS: Record<GunId, Gun> = {
   },
   nailGun: {
     name: 'Nail gun', text: 'Five heavy nails, slow to fire, with a short reach. Each pins a body where it stands, and few hear it.', round: 'nail',
-    capacity: 5, refill: 1, heft: 2, head: 1.25, every: 1.1, range: 360, loud: 230, pin: 1.2, tooth: 1.75, beam: 1, burn: 0.8, breath: 0.88, breathe: 1.75,
+    capacity: 5, refill: 1, heft: 2.25, head: 1.25, every: 1.1, range: 360, loud: 230, pin: 1.2, tooth: 1.75, beam: 1, burn: 0.8, breath: 0.88, breathe: 1.75,
   },
 };
 export const BLADES: Record<BladeId, Blade> = {
@@ -69,7 +69,7 @@ export const BLADES: Record<BladeId, Blade> = {
   },
   fellingAxe: {
     name: 'Felling axe', text: 'Wide, heavy swings you have to raise first. A kill brings the next one sooner. Getting hit throws the swing away.',
-    heft: 1.6, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, bite: 9, grind: 0.14, caught: 0.5, rush: 1.5, charge: 2.1,
+    heft: 1.8, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, bite: 9, grind: 0.2, caught: 0.35, rush: 1.5, charge: 2.1,
   },
 };
 export const FIRST: Kit = { gun: 'rifle', blade: 'hatchet' };

@@ -526,7 +526,7 @@ export class Game {
   spawn(only?: Kind) {
     const { rng } = this;
     const kinds = (Object.keys(INFECTED) as Kind[])
-      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit)
+      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round))
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
     const at = this.hidden(def.radius);

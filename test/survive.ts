@@ -23,10 +23,12 @@ export const masher = (g: Game): Commands => {
 /** The same, but with a heavy blade it keeps its distance: in to swing, and back while there is nothing to swing with. */
 const patient = (g: Game): Commands => {
   const c = masher(g), { d } = near(g), w = g.arsenal;
-  if (!w.bladeGear.wind || w.blade.form === 'saw') return c;
+  if (!w.bladeGear.wind) return c;
   const ready = w.cool < 0.15 || w.raised;
   // It isn't raised until somebody is about to be in reach, or it would come down on nothing and leave no swing for them.
   if (d > w.reach + 20) c.fire = false;
+  // A chain keeps cutting for as long as it is held in, so there is nothing to back away for.
+  if (w.blade.form === 'saw') return c;
   return d < 66 ? ready ? { ...c, move: d > 46 ? 1 : 0 } : { ...c, mx: -c.mx, my: -c.my } : c;
 };
 /** Whether a player who misses some warnings notices this one. The same every time for the same infected and moment. */
