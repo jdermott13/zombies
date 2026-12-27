@@ -7,7 +7,7 @@ const ROOM = 8;
 /** How far a killing shot, a splinter and a barb will carry, and how far a burst reaches. */
 const CARRY = 150, SPLINTER = 180, LEAP = 170, BLAST = 62, BURST = 46, CLASH = 38;
 /** How long before the same two bodies can be broken against each other again. */
-const CLASH_REST = 0.4;
+const CLASH_REST = 0.8;
 
 /** Something to do once the bodies in hand are dealt with, so one death can set off the next without tangling. */
 type Next = { t: 'carry'; x: number; y: number; n: number } | { t: 'bloom'; x: number; y: number } | { t: 'flash'; x: number; y: number } | { t: 'burr'; x: number; y: number; barbs: number };
@@ -37,8 +37,11 @@ export class Fusions {
   private around(x: number, y: number, range: number, not?: Foe) {
     return this.g.foes.filter((f) => f !== not && Math.hypot(f.x - x, f.y - y) < range + (f.haul ? 30 : 0) && this.g.arena.clear(x, y, f.x, f.y)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
   }
-  /** A wound no one flinches from. */
-  private wound(f: Foe, n: number, x: number, y: number, blade: boolean) { this.g.damage(f, { n, a: Math.atan2(f.y - y, f.x - x), zone: 'body', side: 0, blade, light: true }); }
+  /** A wound no one flinches from. The blade's can't finish off someone already attacking, or a crowd would die before it ever landed a blow. */
+  private wound(f: Foe, n: number, x: number, y: number, blade: boolean) {
+    if (blade && !f.haul && (f.windup > 0 || f.lunge > 0)) n = Math.min(n, f.hp - 0.1);
+    if (n > 0) this.g.damage(f, { n, a: Math.atan2(f.y - y, f.x - x), zone: 'body', side: 0, blade, light: true });
+  }
 
   update() {
     for (const q of this.next.splice(0)) this.act(q);
@@ -99,7 +102,7 @@ export class Fusions {
   /** How much harder a cut lands on this body, before it does. `extra` is for spray, which adds no weight of its own. */
   edge(f: Foe, extra: boolean) {
     const { blade } = this.w, { wound, millstone } = blade.fused;
-    const k = (wound ? 1 + 0.05 * wound * Math.min(WOUNDS, f.bleed / blade.bleed) : 1) * (millstone ? 1 + 0.15 * millstone * Math.min(WEIGHTS, this.through) : 1);
+    const k = (wound ? 1 + 0.04 * wound * Math.min(WOUNDS, f.bleed / blade.bleed) : 1) * (millstone ? 1 + 0.15 * millstone * Math.min(WEIGHTS, this.through) : 1);
     if (!extra) this.through++;
     return k;
   }
@@ -110,7 +113,8 @@ export class Fusions {
     if (!limbs || !limb) return;
     this.tally.limbs++;
     this.sign({ t: 'limbs', x, y });
-    for (const o of this.around(x, y, BURST, f)) if (Math.hypot(o.x - p.x, o.y - p.y) < BLADE_LIMIT) this.wound(o, n * (0.2 + 0.25 * limbs), x, y, true);
+    // Only two of them. Reaching the whole crowd cleared so much of it that careless play hardly ever died.
+    for (const o of this.around(x, y, BURST, f).slice(0, 2)) if (Math.hypot(o.x - p.x, o.y - p.y) < BLADE_LIMIT) this.wound(o, n * (0.1 + 0.15 * limbs), x, y, true);
   }
   /** How much hotter this body burns than the hatchet alone would make it. */
   fire(f: Foe) {

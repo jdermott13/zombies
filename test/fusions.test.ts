@@ -71,12 +71,12 @@ const gun = (set: (g: Game, n: number) => void, run: (g: Game) => void) => (id: 
 };
 const settle = (g: Game, seconds: number) => { const put = g.foes.map((f) => [f.x, f.y]); for (let i = 0; i < seconds * 60; i++) { g.update(STEP, idle()); g.foes.forEach((f, k) => Object.assign(f, { x: put[k][0], y: put[k][1], vx: 0, vy: 0 })); } };
 const die = (g: Game, more: object, blade = false) => { g.arsenal.killed({ ...g.foes[0], x: g.player.x + 40, y: g.player.y, hp: -1, ...more } as never, blade); settle(g, 3); };
-const fire = (g: Game, seconds = 8) => { const put = g.foes.map((f) => [f.x, f.y]); for (let i = 0; i < seconds * 60; i++) { const was = g.foes.map((f) => f.hp); g.arsenal.ammo = 8; g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); g.foes.forEach((f, k) => Object.assign(f, { x: put[k][0], y: put[k][1], vx: 0, vy: 0, arms: [true, true], legs: [true, true], crawling: false })); g.events.length = 0;
+const fire = (g: Game, seconds = 8) => { const put = g.foes.map((f) => [f.x, f.y]), { x, y } = g.player; for (let i = 0; i < seconds * 60; i++) { Object.assign(g.player, { x, y }); const was = g.foes.map((f) => f.hp); g.arsenal.ammo = 8; g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); g.foes.forEach((f, k) => Object.assign(f, { x: put[k][0], y: put[k][1], vx: 0, vy: 0, arms: [true, true], legs: [true, true], crawling: false })); g.events.length = 0;
   // A beheading counts as an ordinary heavy blow, or luck would drown out everything else.
-  g.foes.forEach((f, k) => { if (was[k] - f.hp > 50) f.hp = was[k] - 4; }); } };
+  g.foes.forEach((f, k) => { while (was[k] - f.hp >= 99) f.hp += 95; }); } };
 const chop = (g: Game) => { g.weapon = 'hatchet'; fire(g); };
 /** What the few seconds after a kill are worth. Six swings is as many as any stack here feeds. */
-const fed = (g: Game) => { g.weapon = 'hatchet'; g.arsenal.killed({ ...g.foes[0], hp: 0 } as never, true); fire(g, 3.6); };
+const fed = (g: Game) => { g.weapon = 'hatchet'; g.arsenal.killed({ ...g.foes[0], hp: 0 } as never, true); fire(g, 8.5 * g.arsenal.bladeGear.every); };
 const fused = (w: WeaponId, key: string) => (g: Game, n: number) => { (g.arsenal[w === 'rifle' ? 'gun' : 'blade'].fused as Record<string, number>)[key] = n; };
 const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   carryThrough: gun(fused('rifle', 'carry'), (g) => die(g, {})),
