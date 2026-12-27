@@ -63,7 +63,7 @@ pips('hp', MAX_HP);
 pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   if (key === shown) return;
   shown = key;
@@ -72,7 +72,8 @@ function hud() {
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
   $('round').textContent = g.round && !g.solo ? `Round ${g.round}` : '';
   $('scrip').textContent = g.solo ? '' : `${g.scrip} scrip`;
-  $('btn-use').hidden = !at && !block;
+  $('btn-use').hidden = !at && !block && !offer;
+  if (offer) { $('btn-use').textContent = offer.label; $('btn-use').classList.toggle('poor', offer.blocked === true); }
   if (block) {
     const { verb = 'Clear', name } = BARRIERS[block.kind];
     $('btn-use').textContent = `${verb} the ${name}: ${block.price} scrip`;
@@ -146,6 +147,7 @@ function step() {
       $('pain').style.setProperty('--py', `${50 + Math.sin(e.a) * 28}%`);
     }
     else if (e.t === 'death') setTimeout(ended, 1200);
+    else if (e.t === 'escape') setTimeout(ended, 2500);
   }
 }
 function frame(now: number) {
@@ -184,7 +186,7 @@ function ended() {
     writeSave(save);
   }
   if (sampling) menu('You died', 'Go again, or go back to the camp.', 'Back to the camp', false);
-  else menu('You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
+  else menu(game.escaped ? 'You got out' : 'You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
   game.over = true;
 }
 const showMap = (on: boolean) => {
@@ -213,7 +215,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);
-$('btn-use').addEventListener('pointerdown', () => { if (game.near) shopUi.use(); else if (!game.unblock()) sound.deny(); });
+$('btn-use').addEventListener('pointerdown', () => { const offer = game.offer; if (game.near) shopUi.use(); else if (offer && !offer.blocked) offer.act(); else if (!game.unblock()) sound.deny(); });
 $('btn-swap').addEventListener('pointerdown', () => { wantSwap = true; });
 $('btn-dodge').addEventListener('pointerdown', () => { wantDodge = true; });
 for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEventListener('click', () => {

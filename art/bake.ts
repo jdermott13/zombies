@@ -7,6 +7,8 @@ import * as F from './figures.ts';
 import * as R from './room.ts';
 import * as C from './camp.ts';
 
+/** Art from parts of the game that keep their own files. Each exports `pieces`. */
+const more: Record<string, Clay>[] = [];
 const pieces: Record<string, Clay> = {
   coat: F.playerTorso(), cap: F.playerHead(), arm: F.playerArm(), fist: F.fist(), boot: F.boot(hex('282821'), hex('402917'), 8), rifle: F.rifle(), hatchet: F.hatchet(),
   shBody: F.shamblerTorso(), shHead: F.shamblerHead(), shArm: F.shamblerArm(), shLeg: F.looseLeg(), legs0: F.lyingLegs(0), legs1: F.lyingLegs(1), legs2: F.lyingLegs(2), oneLeg0: F.lyingLegs(0, 1), oneLeg1: F.lyingLegs(2, 1), noLegs: F.lyingLegs(0, 2), shChest: F.shamblerChest(), shFace: F.shamblerFace(), shBoot: F.boot(hex('1e2024'), hex('332417'), 3, true), leg: F.trouser(hex('282821'), 12), shThigh: F.trouser(hex('1e2024'), 13),
@@ -22,6 +24,7 @@ const pieces: Record<string, Clay> = {
   workbench: C.workbench(), grindstone: C.grindstone(), aidbox: C.aidbox(), bandage: C.bandage(), bud0: C.bud(0), bud1: C.bud(1), bud2: C.bud(2), sidearm: C.sidearm(), mouth: C.mouth(), lung: C.lung(), lens: C.lens(), sawbar: C.sawbar(), backblade: C.backblade(), veins: C.veins(), quill: C.quill(),
   pool0: R.splat(0), pool1: R.splat(1), burst0: R.splat(2), burst1: R.splat(3), flash: R.flash(),
 };
+for (const set of more) for (const [name, c] of Object.entries(set)) { if (pieces[name]) throw new Error(`Two pieces of art are called ${name}`); pieces[name] = c; }
 /** The sheet keeps every second texel's worth: exactly what the game samples, at a quarter of the memory. */
 const KEEP = 2, W = 2048, GAP = 6;
 const size = (c: Clay) => [Math.ceil(c.cols / KEEP), Math.ceil(c.rows / KEEP)] as const;

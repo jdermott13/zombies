@@ -1,0 +1,24 @@
+import type { Light, Renderer } from '../core/renderer';
+import type { Event, Game } from './game';
+
+/** Something the player can do where they stand, offered on the same button as stations and blockages. */
+export interface Use { label: string; /** Shown greyed out, and does nothing. */ blocked?: boolean; act(): void }
+/** What a part gets when it is time to draw. Positions in the world become screen positions by subtracting `cam`. */
+export interface Canvas { gfx: Renderer; cam: { x: number; y: number }; time: number; lights: Light[] }
+/**
+ * A piece of the game that lives in its own file and plugs into a run. The rules half (`update`, `use`) must not touch
+ * sound or pictures; the picture half (`react`, `below`, `above`) must not change the rules.
+ */
+export interface Part {
+  update?(dt: number): void;
+  /** Asked every frame. Stations and blockages in reach come first. */
+  use?(): Use | undefined;
+  /** Hears everything that happens, for its own looks. */
+  react?(e: Event): void;
+  /** Drawn on the ground, before anyone stands on it. */
+  below?(c: Canvas): void;
+  /** Drawn over people's heads. Lights can be added in either. */
+  above?(c: Canvas): void;
+}
+/** Every part, made fresh for each run. Add one line here to plug one in. */
+export const PARTS: ((g: Game) => Part)[] = [];

@@ -77,6 +77,7 @@ export class View {
     const { g, sound, camera } = this, p = g.player;
     const pan = (x: number) => Math.max(-1, Math.min(1, (x - p.x) / 300));
     const dist = (e: { x: number; y: number }) => Math.hypot(e.x - p.x, e.y - p.y);
+    for (const e of events) for (const q of g.parts) q.react?.(e);
     for (const e of events) switch (e.t) {
       case 'shot':
         this.muzzle = 0.07;
@@ -230,6 +231,8 @@ export class View {
     this.scenery.floor(gfx, cam);
     gfx.marks();
     this.scenery.draw(gfx, cam, g.time, false);
+    const lights: Light[] = [], canvas = { gfx, cam, time: g.time, lights };
+    for (const q of g.parts) q.below?.(canvas);
     for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
     // Rings spread from anyone wading, so shallow water reads as something to walk through.
     for (const q of [p, ...g.foes]) if (g.arena.field('wet', q.x, q.y) > 0.15) for (let i = 0; i < 2; i++) {
@@ -244,9 +247,9 @@ export class View {
     for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
-    if (!g.over) this.playerShape(cam);
+    if (!g.over || g.escaped) this.playerShape(cam);
     this.scenery.draw(gfx, cam, g.time, true);
-    const lights: Light[] = [];
+    for (const q of g.parts) q.above?.(canvas);
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     if (this.muzzle > 0) lights.push({ ...at(58), radius: 300, r: 3, g: 2.1, b: 1.1, clear: 34 });
     // Foxfire: the opened growth glows faintly, so an attack from outside the flashlight can still be seen coming.

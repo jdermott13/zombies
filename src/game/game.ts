@@ -4,6 +4,7 @@ import { blockDistance, type Gate, type Station, type WorldMap } from '../map/wo
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
 import { Shop } from './shop';
+import { PARTS, type Part, type Use } from './parts';
 import { INFECTED, canStart, connects, type Kind } from './infected';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
@@ -15,7 +16,7 @@ export type Limb = 'head' | 'arm' | 'leg';
 export type Event =
   | { t: 'shot'; a: number; kick: number }
   | { t: 'fx'; name: 'beam' | 'breath' | 'grind' | 'saw' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
-  | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' }
+  | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'escape' }
   | { t: 'swing'; hit: boolean }
   | { t: 'wound'; x: number; y: number; a: number; heavy: boolean }
   | { t: 'sever'; x: number; y: number; a: number; limb: Limb; kind: Kind }
@@ -75,6 +76,9 @@ export class Game {
   toSpawn = 0;
   rest = 2;
   over = false;
+  /** Got out alive. */
+  escaped = false;
+  readonly parts: Part[];
   /** Sends a single infected at a time instead of rounds. */
   solo = false;
   time = 0;
@@ -97,6 +101,7 @@ export class Game {
     this.player.x = this.arena.map.start.x;
     this.player.y = this.arena.map.start.y;
     this.skipTo(startRound);
+    this.parts = PARTS.map((make) => make(this));
     this.arena.flood(this.player.x, this.player.y);
   }
   /** Starts at a later round, with what the earlier ones would have paid. Only before the run begins. */
@@ -122,6 +127,10 @@ export class Game {
     const p = this.player;
     return this.arena.gates.find((q) => q.blocks.some((b) => blockDistance(b, p.x, p.y) < 40));
   }
+  /** What a part offers here, if no station or blockage is in reach. */
+  get offer(): Use | undefined { if (!this.near && !this.barrier) for (const q of this.parts) { const use = q.use?.(); if (use) return use; } }
+  /** Ends the run alive. */
+  escape() { if (this.over) return; this.over = this.escaped = true; this.emit({ t: 'escape' }); }
   /** Pays to clear the blockage in reach. */
   unblock() {
     const gate = this.barrier;
@@ -145,6 +154,7 @@ export class Game {
       for (const f of this.foes) this.regroup(f);
     }
     this.runRound(dt);
+    for (const q of this.parts) q.update?.(dt);
     this.wave = Math.max(0, this.wave - dt);
     this.lull = this.attackers() ? Game.lull(this.round) : Math.max(0, this.lull - dt);
     for (const f of this.foes) this.moveFoe(f, dt);
