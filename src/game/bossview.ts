@@ -2,7 +2,7 @@ import type { Sound } from '../core/audio';
 import type { Renderer } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
 import { place, print, type Tint } from './art';
-import { ARC, watch, type HaulEvent, type Man, type Move } from './boss';
+import { ARC, MOVES, watch, type HaulEvent, type Man, type Move } from './boss';
 import { Frame, spin } from './figures';
 import type { Event, Foe, Game } from './game';
 import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
@@ -96,13 +96,15 @@ export class HaulRig {
       else if (swing) {
         // The blade is exactly where the rules say it is.
         const at = mix(from, to, h.swept);
-        rig.tool.set(at); rig.out.set(20); rig.across.set(0);
+        rig.tool.set(at); rig.out.to(20, dt, 45); rig.across.to(0, dt, 45);
+        // It keeps its speed past the end of the blow, so the weight of it carries him round before he can stop it.
+        rig.tool.v = (to - from) / MOVES[job].strike;
         rig.turn.to(at * (job === 'axe' ? 0.8 : 1), dt, 40); rig.lean.to({ x: 10, y: 0 }, dt, 30);
         return;
       } else if (after) { tool = to + over * 0.6; turn = to * (job === 'axe' ? 0.7 : 0.97); out = 19; across = 0; lean = { x: 7, y: 0 }; quick = 16; }
     }
     rig.across.to(across, dt, quick);
-    rig.tool.to(tool, dt, quick, 0.8); rig.out.to(out, dt, quick, 0.85); rig.turn.to(turn, dt, quick * 0.9, 0.75); rig.lean.to(lean, dt, 11, 0.7);
+    rig.tool.to(tool, dt, quick, h.phase === 'rest' || h.phase === 'walk' ? 0.62 : 0.8); rig.out.to(out, dt, quick, 0.85); rig.turn.to(turn, dt, quick * 0.9, 0.75); rig.lean.to(lean, dt, 11, 0.7);
     rig.nod.to(drift * 0.35 + jolt * 3 - this.curve.x * 0.03, dt, 6, 0.5);
   }
 }
