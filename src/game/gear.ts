@@ -67,7 +67,7 @@ export const BLADES: Record<BladeId, Blade> = {
   },
   fellingAxe: {
     name: 'Felling axe', text: 'Wide, heavy swings you have to raise first. A kill brings the next one sooner. Getting hit throws the swing away.',
-    heft: 1.6, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, bite: 9, grind: 0.14, caught: 0.6, rush: 1.4,
+    heft: 1.6, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, bite: 9, grind: 0.14, caught: 0.5, rush: 1.4,
   },
 };
 export const FIRST: Kit = { gun: 'rifle', blade: 'hatchet' };
