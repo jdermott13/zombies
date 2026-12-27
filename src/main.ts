@@ -130,7 +130,7 @@ function hud() {
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
   shown = key;
-  [...$('hp').children].forEach((e, i) => { e.classList.toggle('off', i >= g.player.hp); e.classList.toggle('taken', i >= g.fit); });
+  [...$('hp').children].forEach((e, i) => { e.classList.toggle('off', i >= g.player.hp && i < g.fit); e.classList.toggle('taken', i >= g.fit); });
   if ($('ammo').children.length !== g.arsenal.gunGear.capacity) pips('ammo', g.arsenal.gunGear.capacity);
   [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= ammo));
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');

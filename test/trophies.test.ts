@@ -132,7 +132,8 @@ describe('trophies keep the rules every upgrade keeps', () => {
     return n + 1e6 - crowd[0].hp;
   }, 0);
   const measure = (id: UpgradeId) => id === 'bearsPaw' ? waited : strength;
-  const mark = (o: UpgradeId[]) => o.length > 1 ? range(o).mark : single(o[0]).mark;
+  /** At the range with weak ones among them and without, and one waited swing, because nobody at the range ever waits. */
+  const mark = (o: UpgradeId[]) => `${o.length > 1 ? range(o).mark : single(o[0]).mark} ${range(o, 11, false).mark} ${UPGRADES[o[0]].weapon === 'hatchet' ? waited(o) : ''}`;
   it.each(TROPHIES)('%s: useful alone, and each of six stacks makes it stronger', (id) => {
     const m = measure(id), at = [0, 1, 2, 3, 4, 5, 6].map((n) => m(Array.from({ length: n }, () => id)));
     expect(at.slice(1).map((v, i) => v / at[i]).filter((r) => r < 1.02), at.map(Math.round).join()).toEqual([]);
@@ -185,7 +186,9 @@ describe('trophies never make the player untouchable', () => {
     expect(survey(build, masher, 15).hits).toBeGreaterThan(5);
     if (name !== 'alone') expect(survey(build, reader, 15).hits).toBeLessThan(2);
     for (const player of [masher, backer]) expect(lasts(build, player, 15).died).toBe(6);
-    if (name !== 'alone') expect(lasts(build, human, 15).time).toBeGreaterThan(lasts([], human, 15).time * 2.5);
+    // Lives differ a lot from one crowd to the next, so it takes many of them to compare.
+    const crowds = Array.from({ length: 18 }, (_, i) => i + 1);
+    if (name !== 'alone') expect(lasts(build, human, 15, crowds).time).toBeGreaterThan(lasts([], human, 15, crowds).time * 2.5);
   }, 240000);
   it.each(Object.entries(twice))('%s: even with two of everything, carelessness kills in the end', (_, build) => {
     for (const player of [masher, backer]) {

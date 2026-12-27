@@ -516,7 +516,9 @@ export class Arsenal {
     const { g, blade, prey } = this, p = g.player;
     if (!prey) return;
     const { f } = prey, d = Math.hypot(f.x - p.x, f.y - p.y), a = Math.atan2(f.y - p.y, f.x - p.x);
-    if ((prey.t -= dt) <= 0 || f.hp <= 0 || !g.foes.includes(f) || d > this.reach + girth(f, a + Math.PI) - 8 || !g.arena.clear(p.x, p.y, f.x, f.y)) { this.prey = undefined; return; }
+    if ((prey.t -= dt) <= 0 || f.hp <= 0 || !g.foes.includes(f)) { this.prey = undefined; return; }
+    // The swing itself knocks them back a step, so the saw waits for them to come on again.
+    if (d > this.reach + girth(f, a + Math.PI) - 8 || !g.arena.clear(p.x, p.y, f.x, f.y)) return;
     if ((prey.tick -= dt) > 0) return;
     prey.tick += SAWYER.tick;
     this.tally.saws++;
@@ -546,7 +548,7 @@ export class Arsenal {
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
     const n = (CUT + blade.add) * this.bladeGear.heft * blade.power * power * edge * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
     g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light });
-    if (!light && blade.sawyer) this.prey = { f, t: SAWYER.time, tick: this.prey?.f === f ? this.prey.tick : SAWYER.tick };
+    if (!light && blade.sawyer && f.hp > 0) this.prey = { f, t: SAWYER.time, tick: this.prey?.f === f ? this.prey.tick : SAWYER.tick };
     if (!light && f.stagger > 0 && !f.haul) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
     this.fusions.cut(f, x, y, n, power, stood && (f.haul ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));
     if (blade.hook && !spray) this.pull(f, 0.8);
