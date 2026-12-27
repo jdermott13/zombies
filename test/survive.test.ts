@@ -4,7 +4,7 @@ import { upgradesFor, type UpgradeId } from '../src/game/upgrades';
 import { BUILDS, backer, human, lasts, masher, reader, survey } from './survive';
 
 const STEP = 1 / 60;
-const { allTwice, sawTwice, ...once } = BUILDS;
+const { allTwice, ...once } = BUILDS;
 
 describe('no set of hatchet upgrades makes the player untouchable', () => {
   // Before the rework, all twelve gave 0 to 1 hits a minute here, whatever the player did.
@@ -19,7 +19,7 @@ describe('no set of hatchet upgrades makes the player untouchable', () => {
     const crowds = Array.from({ length: 18 }, (_, i) => i + 1);
     expect(lasts(build, human, 15, crowds).time).toBeGreaterThan(lasts([], human, 15, crowds).time * 2.5);
   }, 120000);
-  it.each(Object.entries({ allTwice, sawTwice }))('%s: even with two of everything, carelessness kills in the end', (_, build) => {
+  it.each(Object.entries({ allTwice }))('%s: even with two of everything, carelessness kills in the end', (_, build) => {
     for (const player of [masher, backer]) {
       expect(survey(build, player, 15).hits).toBeGreaterThan(1);
       expect(lasts(build, player, 15, [1, 2, 3], 1200).died).toBe(3);

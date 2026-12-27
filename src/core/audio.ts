@@ -150,11 +150,9 @@ export class Sound {
     this.burst('bandpass', 700, 0.16, 0.45, 0, 2200);
     if (hit) { this.burst('lowpass', 900, 0.14, 1, 0, 160, 0.05); this.tone('triangle', 190, 60, 0.14, 0.5); }
   }
-  play(name: 'beam' | 'breath' | 'grind' | 'saw' | 'rush' | 'spray' | 'tear' | 'heal') {
+  play(name: 'beam' | 'breath' | 'rush' | 'spray' | 'tear' | 'heal') {
     if (name === 'beam') { this.tone('sawtooth', 118, 124, 0.13, 0.13, 0, 900); this.burst('highpass', 4200, 0.12, 0.09); }
     else if (name === 'breath') { this.burst('bandpass', 300, 0.5, 0.9, 0, 900); this.tone('sawtooth', 70, 48, 0.45, 0.2, 0, 400); }
-    else if (name === 'saw') this.tone('sawtooth', 82, 88, 0.13, 0.2, 0, 1100);
-    else if (name === 'grind') { this.tone('sawtooth', 66, 58, 0.13, 0.26, 0, 900); this.burst('lowpass', 900, 0.12, 0.5, 0, 300); }
     else if (name === 'spray') this.burst('bandpass', 1900, 0.13, 0.4, 0, 700);
     else if (name === 'rush') { this.burst('bandpass', 600, 0.3, 0.6, 0, 1500); this.burst('bandpass', 900, 0.12, 0.3, 0, 1500, 0.2); }
     else if (name === 'tear') { this.gore(); this.burst('bandpass', 1500, 0.16, 0.8, 0, 500); }

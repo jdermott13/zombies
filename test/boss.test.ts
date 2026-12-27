@@ -171,15 +171,6 @@ describe('fighting it', () => {
     expect(h.lost).toBe(1);
     expect(g.arsenal.ammo).toBe(1);
   });
-  it('the chainsaw loads at about the pace of swings, not once for every tooth', () => {
-    const { g, f, h } = duel(1, 60);
-    g.arsenal.add('chainsaw');
-    g.weapon = 'hatchet';
-    g.arsenal.ammo = 0;
-    for (let i = 0; i < 30 * g.arsenal.bladeGear.bite; i++) { Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0, hp: h.max }); Object.assign(h, { phase: 'rest', t: 0, move: 'maul' }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); }
-    expect(g.arsenal.ammo).toBeGreaterThanOrEqual(3);
-    expect(g.arsenal.ammo).toBeLessThanOrEqual(6);
-  });
   it('can always be shot again once its crowd is dead', () => {
     const { log } = fight(1, both);
     expect(log.filter((e) => e.t === 'shot').length).toBeGreaterThan(12);
@@ -193,8 +184,8 @@ describe('fighting it', () => {
 });
 
 describe('no build is wasted on it', () => {
-  // These two only ever act when something dies, which the training dummy never does. Tearing a man off counts as a death.
-  const ON_KILL: UpgradeId[] = ['redHarvest', 'boneShrapnel'];
+  // These only ever act when something dies, which the training dummy never does. Tearing a man off counts as a death.
+  const ON_KILL: UpgradeId[] = ['redHarvest', 'boneShrapnel', 'rootRot'];
   // Homing shots earn their keep by finding a target the player missed, and a dummy can't be missed.
   const ON_MISS: UpgradeId[] = ['homingSpores'];
   const plain = { rifle: pummel('rifle', []).dealt, hatchet: pummel('hatchet', []).dealt };
@@ -218,7 +209,18 @@ describe('no build is wasted on it', () => {
     };
     expect(reach(['homingSpores'])).toBeGreaterThan(reach([]));
   });
-  it.each(ON_KILL)('%s goes off when a man is torn out of it', (id) => {
+  it('takes root where a man is torn out of it', () => {
+    const { g, f, h } = duel(1, 60);
+    g.arsenal.add('rootRot');
+    g.weapon = 'hatchet';
+    Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0 }); Object.assign(h, { phase: 'rest', t: 0 });
+    for (const m of h.men) m.hp = 0.1;
+    for (let i = 0; i < 40; i++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i === 0 });
+    expect(h.lost).toBe(1);
+    expect(g.arsenal.roots.patches.length).toBe(1);
+  });
+  // Roots are for the crowd it brings: it is too heavy for them to hold.
+  it.each(ON_KILL.filter((id) => id !== 'rootRot'))('%s goes off when a man is torn out of it', (id) => {
     const weapon = id === 'boneShrapnel' ? 'rifle' : 'hatchet';
     const after = (owned: UpgradeId[]) => {
       let total = 0;

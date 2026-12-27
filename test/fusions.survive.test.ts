@@ -4,8 +4,8 @@ import { backer, human, lasts, masher, reader, survey } from './survive';
 
 const ALL = fusionsFor('hatchet'), lead = (id: UpgradeId): UpgradeId[] => [...ALL.filter((o) => o !== id), id];
 /** Every hatchet upgrade fused, under each way of swinging, and then all of it twice. */
-const once: Record<string, UpgradeId[]> = { fusedSwing: ALL.filter((id) => id !== 'undertow' && id !== 'whiteHeat'), fusedRush: lead('undertow'), fusedSaw: lead('whiteHeat') };
-const twice: Record<string, UpgradeId[]> = { fusedTwice: [...ALL, ...lead('undertow')], fusedSawTwice: [...ALL, ...lead('whiteHeat')] };
+const once: Record<string, UpgradeId[]> = { fusedSwing: ALL.filter((id) => id !== 'undertow'), fusedRush: lead('undertow') };
+const twice: Record<string, UpgradeId[]> = { fusedTwice: [...ALL, ...lead('undertow')] };
 
 describe('fusing everything still leaves the player easy to hit', () => {
   it.each(Object.entries(once))('%s: ignoring every warning is punished, and reading them pays off', (_, build) => {

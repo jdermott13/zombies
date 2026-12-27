@@ -7,6 +7,7 @@ import type { Event, Game } from './game';
 import { haulPart } from './bossview';
 import { Still } from './still';
 import { Growth } from './growth';
+import { Undergrowth } from './roots';
 import { Trophies } from './trophies';
 import { Tunnels } from './tunnels';
 
@@ -43,4 +44,5 @@ export const PARTS: ((g: Game) => Part)[] = [
   (g) => new Still(g),
   (g) => new Trophies(g),
   (g) => new Growth(g),
+  (g) => new Undergrowth(g),
 ];

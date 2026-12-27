@@ -6,7 +6,7 @@ import { angleTo, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
 import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
-import { Effects, stuck } from './effects';
+import { Effects } from './effects';
 import { Scenery } from './scenery';
 import { CLIMB } from './tunnels';
 import { place, print, type Art, type Look, type Tint } from './art';
@@ -370,7 +370,7 @@ export class View {
   private waking(f: Foe) { return f.risen && f.stagger > 0 && this.risen.has(f.trait) ? f.stagger / 0.7 : 0; }
   private stance(): PlayerState {
     const { player: p, arsenal: w, weapon } = this.g;
-    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0 || stuck(this.g), rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, load: this.g.load, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
+    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, load: this.g.load, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
   }
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.
@@ -425,12 +425,9 @@ export class View {
       for (let i = 0; i < w.gun.teeth; i++) { const side = i % 2 ? -1 : 1; put('mouth', 5 + i * 5, side * 5.5, 25, { rot: side * 0.35, sx: 0.72, sy: 0.72 + 0.12 * Math.sin(g.time * 5 + i) }); }
       grow(...hold.grow, 3);
     } else {
-      const head = (axe.head - 1 + long) * SIZE, saw = w.blade.form === 'saw';
-      if (saw) put('chainsaw', head, stuck(g) ? Math.sin(g.time * 34) * 0.9 : w.sawing > 0 ? Math.sin(g.time * 120) * 0.4 : 0, 27, { sx: 0.86 });
+      const head = (axe.head - 1 + long) * SIZE;
       if (w.harvest > 0) put('veins', head, 0, 28, { sx: 0.8 + 0.08 * Math.sin(g.time * 16), tint: [1.7, 1.9, 0.9] });
-      if (!saw) {
-        if (w.blade.echo) put('backblade', head, me.edge.x < 0 ? -axe.edge : axe.edge, 26, { sx: 0.8 * axe.edge / 6, flip: me.edge.x > 0 });
-      }
+      if (w.blade.echo) put('backblade', head, me.edge.x < 0 ? -axe.edge : axe.edge, 26, { sx: 0.8 * axe.edge / 6, flip: me.edge.x > 0 });
       grow(4, head - 4, 2.5);
     }
   }

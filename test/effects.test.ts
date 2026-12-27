@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Air, MAX_AIR, MAX_COVER, type Piece } from '../src/core/air';
 import type { Light, Renderer } from '../src/core/renderer';
-import { Effects, GLOWS, stuck } from '../src/game/effects';
+import { Effects, GLOWS } from '../src/game/effects';
 import { Game, idle } from '../src/game/game';
 import { ALL, upgradesFor, type UpgradeId } from '../src/game/upgrades';
 
@@ -78,21 +78,6 @@ describe('weapon effects', () => {
     });
     expect(lit).toBeGreaterThan(5);
     expect(dark).toBeGreaterThan(50);
-  });
-  it('show the saw stuck after a kill, and never while it runs', () => {
-    const run = (hp: number) => {
-      const g = new Game(4, 8);
-      let caught = 0;
-      g.weapon = 'hatchet';
-      g.arsenal.add('chainsaw');
-      for (let i = 0; i < 900; i++) { g.player.safe = 1; for (const f of g.foes) f.hp = hp; g.update(1 / 60, { ...idle(), aim: 1, ax: 1, fire: true }); g.events.length = 0; if (stuck(g)) caught++; }
-      return { caught, kills: g.kills };
-    };
-    const kills = run(0.1), none = run(1000);
-    expect(kills.kills).toBeGreaterThan(0);
-    // Half a second each, less the moment before its next bite. A heavy one tears through instead.
-    if (new Game(4, 8).arsenal.bladeGear.wind) expect(kills.caught).toBe(0); else expect(kills.caught / kills.kills).toBeGreaterThan(8);
-    expect(none.caught).toBe(0);
   });
   it('clear away once the shooting stops', () => {
     const g = new Game(4, 1), fx = new Effects(g, () => {}), air = new Air();

@@ -114,7 +114,7 @@ describe('what each one does', () => {
     expect(crowd[0].hp).toBeGreaterThan(0);
   });
   it("Bear's Paw rewards one waited swing, in every form", () => {
-    for (const form of [[], ['chainsaw'], ['headlong']] as UpgradeId[][]) {
+    for (const form of [[], ['headlong']] as UpgradeId[][]) {
       const { step, tally } = around(['bearsPaw', ...form], 'hatchet', [[40, 0]]);
       step(PAW.wait + 0.1, false);
       step(4, true);
@@ -183,8 +183,8 @@ describe('trophies keep the rules every upgrade keeps', () => {
 
 describe('trophies never make the player untouchable', () => {
   const T = trophiesFor('hatchet'), plain = upgradesFor('hatchet'), lead = (id: UpgradeId) => [...plain.filter((o) => o !== id), id], fused = fusionsFor('hatchet');
-  const once: Record<string, UpgradeId[]> = { alone: T, swing: [...plain.filter((id) => UPGRADES[id].layer !== 'form'), ...T], rush: [...lead('headlong'), ...T], saw: [...lead('chainsaw'), ...T], fused: [...fused, ...T] };
-  const twice: Record<string, UpgradeId[]> = { rush: [...plain, ...lead('headlong'), ...T, ...T], saw: [...plain, ...lead('chainsaw'), ...T, ...T] };
+  const once: Record<string, UpgradeId[]> = { alone: T, swing: [...plain.filter((id) => UPGRADES[id].layer !== 'form'), ...T], rush: [...lead('headlong'), ...T], fused: [...fused, ...T] };
+  const twice: Record<string, UpgradeId[]> = { rush: [...plain, ...lead('headlong'), ...T, ...T] };
   it.each(Object.entries(once))('%s: ignoring every warning is punished, and reading them pays off', (name, build) => {
     expect(survey(build, masher, 15).hits).toBeGreaterThan(5);
     if (name !== 'alone') expect(survey(build, reader, 15).hits).toBeLessThan(2);

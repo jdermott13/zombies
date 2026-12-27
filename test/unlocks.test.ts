@@ -15,12 +15,12 @@ const haul = (what: 'come' | 'torn' | 'fall'): Event => ({ t: 'haul', what, move
 describe('upgrades held before', () => {
   it('keeps each one once, even after it is fused away, and joins two saves', () => {
     const { g, w } = start();
-    g.arsenal.add('ricochet'); g.arsenal.add('ricochet'); g.arsenal.add('chainsaw');
+    g.arsenal.add('ricochet'); g.arsenal.add('ricochet'); g.arsenal.add('rootRot');
     w.hear([]);
     g.arsenal.owned.length = 0;
     w.hear([]);
-    expect(feats.bought).toEqual(['ricochet', 'chainsaw']);
-    expect(joinFeats(feats, { bought: ['chainsaw', 'somethingNewer', 4] }).bought).toEqual(['ricochet', 'chainsaw', 'somethingNewer']);
+    expect(feats.bought).toEqual(['ricochet', 'rootRot']);
+    expect(joinFeats(feats, { bought: ['rootRot', 'somethingNewer', 4] }).bought).toEqual(['ricochet', 'rootRot', 'somethingNewer']);
     expect(readFeats({ limbs: 3 }).bought).toEqual([]);
   });
 });

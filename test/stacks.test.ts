@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game, idle } from '../src/game/game';
 import { ALL, UPGRADES, upgradesFor, type UpgradeId } from '../src/game/upgrades';
-import { range, strength } from './range';
+import { range, strength, wade } from './range';
 
 const STEP = 1 / 60;
 const times = (id: UpgradeId, n: number) => Array.from({ length: n }, () => id);
@@ -62,7 +62,7 @@ const wideOfAim = (o: UpgradeId[]) => {
   }
   return crowd.reduce((n, f) => n + 1e6 - f.hp, 0);
 };
-const measure: Partial<Record<UpgradeId, (o: UpgradeId[]) => number>> = { redHarvest: afterKill, boneShrapnel: burst, greasedBolt: shotsFired, homingSpores: wideOfAim };
+const measure: Partial<Record<UpgradeId, (o: UpgradeId[]) => number>> = { redHarvest: afterKill, boneShrapnel: burst, greasedBolt: shotsFired, homingSpores: wideOfAim, rootRot: wade };
 
 describe('stacking', () => {
   it.each(ALL)('%s: every one of six stacks makes it stronger', (id) => {
