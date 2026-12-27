@@ -1,0 +1,42 @@
+import type { Story } from './clues';
+
+/** What is kept between runs. */
+export interface Save { version: 2; bestRound: number; bestKills: number; story: Story }
+
+const MARK = 'ZOMBIES';
+const sum = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); };
+const count = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+
+/** The save as one line of text. It is scrambled so that copying it gives nothing in the journal away. */
+export function pack(save: Save) {
+  const body = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(save))));
+  return `${MARK}-${body}-${sum(body)}`;
+}
+/** Reads a line made by `pack`, whatever text surrounds it. Gives nothing if it was cut short or changed. */
+export function unpack(text: string): Partial<Save> | undefined {
+  const [, body, check] = text.replace(/\s+/g, '').match(new RegExp(`${MARK}-([A-Za-z0-9+/=]+)-([a-z0-9]+)`)) ?? [];
+  if (!body || sum(body) !== check) return undefined;
+  try {
+    const out: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0))));
+    return out && typeof out === 'object' && (out as Save).version === 2 ? out as Partial<Save> : undefined;
+  } catch { return undefined; }
+}
+const words = (v: unknown): string[] => Array.isArray(v) ? v.filter((e) => typeof e === 'string') : [];
+/** Both saves in one: the better of each record, and everything found or finished in either. Neither is changed. */
+export function combine(mine: Save, other: Partial<Save>, known: (id: string) => boolean): Save {
+  const ours: Story = mine.story, theirs = (other.story && typeof other.story === 'object' ? other.story : {}) as Partial<Story>;
+  // Every list in the story is a list of names, including any added later, so all of them join the same way.
+  const lists = Object.fromEntries([...new Set([...Object.keys(ours), ...Object.keys(theirs)])]
+    .map((k) => [k, (ours as unknown as Record<string, unknown>)[k], (theirs as Record<string, unknown>)[k]] as const)
+    .filter(([, a, b]) => Array.isArray(a) || Array.isArray(b))
+    .map(([k, a, b]) => [k, [...new Set([...words(a), ...words(b)])].filter((id) => k !== 'found' || known(id))]));
+  const ends = count(theirs.ends), l = theirs.last, whole = l && typeof l.place === 'string' && Number.isFinite(l.x) && Number.isFinite(l.y);
+  // Where a run last ended comes from whichever copy has ended more of them.
+  const last = whole && (!ours.last || ends > ours.ends) ? { place: l.place, x: l.x, y: l.y } : ours.last;
+  return {
+    ...mine,
+    bestRound: Math.max(mine.bestRound, count(other.bestRound)),
+    bestKills: Math.max(mine.bestKills, count(other.bestKills)),
+    story: { ...ours, ...lists, ends: Math.max(ours.ends, ends), ...(last ? { last } : {}) },
+  };
+}
