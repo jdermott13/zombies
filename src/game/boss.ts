@@ -30,7 +30,9 @@ const MAUL_STEP = 46, CHARGE = 440;
 /** How much harder a beheading lands on something with four heads. */
 export const BEHEAD = 4;
 /** How narrow a gap its body can shoulder through. */
-const GIRTH = 20;
+const GIRTH = 20, SQUEEZED = 9;
+/** More steps than any walk: there is no route. */
+const LOST = 65535;
 /** How much of its health each man takes with him. */
 const SHARE = 0.2;
 /** A burst of damage worth this much of its health makes it flinch, and then not again for a while. */
@@ -50,6 +52,9 @@ export class Haul {
   aim = 0;
   private cool = 1.6;
   private met = false;
+  /** How wide it is holding itself. Caught in a gap others fit through, it draws itself in until it is out. */
+  private wide = GIRTH;
+  private squeeze = 0;
   private poise = 0;
   private steady = 0;
   private last?: Move;
@@ -80,7 +85,8 @@ export class Haul {
     let speed = 0, way = f.a;
     if (this.phase === 'walk') {
       const straight = g.arena.path(f.x, f.y, p.x, p.y), open = straight && g.arena.clear(f.x, f.y, p.x, p.y);
-      way = straight ? to : g.arena.heading(f.x, f.y);
+      // Someone squeezed into a gap no route leads to is still somewhere it can see: it goes straight for them.
+      way = straight || g.arena.steps(f.x, f.y) >= LOST ? to : g.arena.heading(f.x, f.y);
       // Only something in between keeps it walking once it is this close: standing off across a log would never end.
       speed = !open || d > girth(f, to) + 16 ? this.speed : 0;
       // It never keeps anyone waiting, but only runs while it can't be seen.
@@ -121,7 +127,10 @@ export class Haul {
     f.x += f.vx * dt * footing;
     f.y += f.vy * dt * footing;
     if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || speed === 0) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
-    g.arena.push(f, GIRTH, true, true);
+    if (f.stuck > 0.5) this.squeeze = 1.2;
+    this.squeeze -= dt;
+    this.wide += clamp((this.squeeze > 0 ? SQUEEZED : GIRTH) - this.wide, -dt * 30, dt * 12);
+    g.arena.push(f, this.wide, true, true);
   }
   /** Nobody walks through a bear. */
   private shoulder(f: Foe, g: Game) {
@@ -169,7 +178,7 @@ export class Haul {
       const v = move === 'maul' ? MAUL_STEP / blow.strike : CHARGE, bx = f.x, by = f.y;
       f.vx = Math.cos(f.a) * v; f.vy = Math.sin(f.a) * v;
       f.x += f.vx * dt; f.y += f.vy * dt;
-      g.arena.push(f, GIRTH, true, true);
+      g.arena.push(f, this.wide, true, true);
       const dx = p.x - f.x, dy = p.y - f.y, ahead = dx * Math.cos(f.a) + dy * Math.sin(f.a), wide = Math.abs(dy * Math.cos(f.a) - dx * Math.sin(f.a));
       if (move === 'maul') hit = Math.hypot(dx, dy) < REACH.maul && Math.abs(angleTo(f.a, Math.atan2(dy, dx))) < 0.95;
       else {
