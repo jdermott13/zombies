@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BLADES, FIRST, GUNS, kit, type Kit } from '../src/game/gear';
 import { Game, idle, type Foe } from '../src/game/game';
-import { BLADE_LIMIT } from '../src/game/upgrades';
+import { BLADE_LIMIT, upgradesFor, type UpgradeId } from '../src/game/upgrades';
 import { INFECTED } from '../src/game/infected';
 import { choose, grant, has, loadout } from '../src/game/unlocks';
 
@@ -168,5 +168,32 @@ describe('a round after the slow weapons are picked up', () => {
       }
     }
     expect(hounds / all).toBeGreaterThan(0.45);
+  });
+});
+
+describe('paying for shots', () => {
+  const guns: Kit[] = [FIRST, HEAVY], all = upgradesFor('rifle');
+  const builds: UpgradeId[][] = [[], ...all.map((id) => [id]), all, [...all.filter((id) => id !== 'arcLamp'), 'arcLamp']];
+  const ready = (held: Kit, build: UpgradeId[]) => { const { g } = face(held, 'rifle', 200); for (const id of build) g.arsenal.add(id); g.arsenal.ammo = 5; return g; };
+  it.each(guns)('takes a round for every pull of the trigger, however short, with any upgrades: $gun', (held) => {
+    for (const build of builds) {
+      const g = ready(held, build);
+      for (let tap = 1; tap <= 5; tap++) {
+        g.update(STEP, press);
+        expect(g.arsenal.ammo, `${build.join('+')}, tap ${tap}`).toBe(5 - tap);
+        for (let i = 0; i < 90; i++) g.update(STEP, wait);
+      }
+      const { shots } = g.arsenal.tally;
+      g.update(STEP, press);
+      expect(g.arsenal.tally.shots, `${build.join('+')}, empty`).toBe(shots);
+    }
+  });
+  it.each(guns)('burns each round for its whole time while the beam is held, the last one too: $gun', (held) => {
+    const g = ready(held, ['arcLamp']);
+    let lit = 0;
+    for (let i = 0; i < 600; i++) { const { shots } = g.arsenal.tally; g.update(STEP, press); if (g.arsenal.tally.shots > shots) lit += 0.1; }
+    expect(g.arsenal.ammo).toBe(0);
+    expect(lit).toBeGreaterThan(5 * GUNS[held.gun].burn - 0.05);
+    expect(lit).toBeLessThan(5 * GUNS[held.gun].burn + 0.15);
   });
 });

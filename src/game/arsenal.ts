@@ -72,7 +72,9 @@ export class Arsenal {
   private echoes: { t: number; a: number; round: boolean; power: number }[] = [];
   private bursts: { x: number; y: number; depth: number }[] = [];
   private depth = 0;
-  private spent = 0;
+  /** How much longer the round now in the beam burns, and how long the beam lasts without another tick. Once it goes out, the rest of that round is lost. */
+  private burning = 0;
+  private alight = 0;
   private pulse = 0;
   private grind = 0;
   /** Whether the swing under way has touched the boss. */
@@ -149,6 +151,7 @@ export class Arsenal {
     this.harvest = Math.max(0, this.harvest - dt);
     this.sawing = Math.max(0, this.sawing - dt);
     this.down = Math.max(0, this.down - dt);
+    if ((this.alight -= dt) <= 0 || this.g.weapon !== 'rifle') this.burning = 0;
     this.lift(dt);
     this.hold(dt);
     for (const p of this.paths) p.life -= dt;
@@ -166,12 +169,15 @@ export class Arsenal {
   // --- rifle ---
   private fire() {
     const { g, gun, gunGear: held } = this;
-    if (this.ammo <= 0) { this.cool = 0.4; g.emit({ t: 'empty' }); return; }
+    if (this.ammo <= 0 && this.burning <= 0) { this.cool = 0.4; g.emit({ t: 'empty' }); return; }
     const p = g.player;
     this.tally.shots++;
     if (gun.form === 'lamp') {
       this.cool = TICK / gun.rate;
-      if ((this.spent += this.cool * gun.rate ** 0.5) >= held.burn) { this.spent -= held.burn; this.ammo--; }
+      // The round is paid for when it starts to burn, like any other shot.
+      if (this.burning <= 0) { this.burning += held.burn; this.ammo--; }
+      this.burning -= this.cool * gun.rate ** 0.5;
+      this.alight = this.cool + 0.05;
       g.makeNoise(held.loud * 0.6);
       this.fan((a) => {
         const end = this.trace(p.x, p.y, a, { kind: 'beam', range: 330, damage: (0.62 + gun.add * 0.3) * gun.power * held.beam, push: 14 });
