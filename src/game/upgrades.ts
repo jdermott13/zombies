@@ -56,8 +56,8 @@ export interface BladeBuild {
   paw: number;
 }
 
-type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr';
-type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'heat';
+type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr' | 'chest';
+type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'heat' | 'fury';
 
 interface Base {
   name: string;
@@ -84,6 +84,8 @@ export const MAX_TEETH = 3;
 export const MAX_VOLLEY = 5, CHATTER = 12;
 /** How far the hatchet's fusions can build up. */
 export const WOUNDS = 10, WEIGHTS = 6, HEATS = 8;
+/** The most bodies one roar can swell from. */
+export const CHEST = 6;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const times = (n: number) => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
@@ -123,11 +125,12 @@ const PLAIN = {
   headlong: { weapon: 'hatchet', name: 'Headlong', layer: 'form', text: 'Every swing is a heavy charge that cuts all you pass. It leaves you slow until the next.', tint: [0.55, 0.5, 0.42], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% blade damage` : 'Charges instead of swinging, +70% damage'}`, apply(b, n) { b.rush = n; b.power *= 1 + 0.35 * (n - 1); } },
 } satisfies Record<string, Upgrade>;
 type PlainId = keyof typeof PLAIN;
+type PartId = PlainId | TrophyId;
 
 /**
  * What the Mutagen Still makes. Each upgrade has exactly one partner, so what goes with what never has to be looked up.
  * A fusion still counts as one of each upgrade it was made from, so fusing never costs anything already owned. On top it adds one
- * new effect, and only that is in `level` and `apply`. The effects live in fusions.ts. They react to touches and kills, so every form and
+ * new effect, and only that is in `level` and `apply`. The effects live in fusions.ts. The two made of trophies build on the trophies' own blows, in the arsenal. The rest react to touches and kills, so every form and
  * every weapon has them. The hatchet's keep the hatchet's two rules above.
  */
 const FUSED = {
@@ -138,6 +141,7 @@ const FUSED = {
   fruitingBodies: { weapon: 'rifle', of: ['homingSpores', 'sporeLung'], name: 'Fruiting Bodies', layer: 'kill', text: 'Whatever you shoot dead bursts into a small cloud that rots the rest.', tint: [0.62, 0.75, 0.35], level: (n) => `Clouds ${20 + 25 * n}% as strong as a full breath`, apply(b, n) { b.fused.bloom = n; } },
   flashover: { weapon: 'rifle', of: ['pitchRounds', 'arcLamp'], name: 'Flashover', layer: 'kill', text: 'Anything that dies burning goes up all at once, whichever weapon lit it.', tint: [1, 0.55, 0.15], level: (n) => `${2 + 2 * n} damage to everything close by`, apply(b, n) { b.fused.flash = n; } },
   burrs: { weapon: 'rifle', of: ['barbedShot', 'boneShrapnel'], name: 'Burrs', layer: 'kill', text: 'When a body dies with barbs in it, they leap into the ones nearby.', tint: [0.72, 0.5, 0.38], level: (n) => `Into the ${n + 1} nearest, each barb doing ${(0.4 * n).toFixed(1)} damage as it lands`, apply(b, n) { b.fused.burr = n; } },
+  fullChest: { weapon: 'rifle', of: ['pikemansArm', 'bearsLungs'], name: 'Full Chest', layer: 'pattern', text: 'Every body the pike runs through swells the next roar.', tint: [0.68, 0.36, 0.28], level: (n) => `+${25 * n}% on the roar for each body, up to ${CHEST}`, apply(b, n) { b.fused.chest = n; } },
   // --- hatchet ---
   openWounds: { weapon: 'hatchet', of: ['whetstone', 'rust'], name: 'Open Wounds', layer: 'hit', text: 'The more a body is bleeding, the deeper the next cut goes.', tint: [0.68, 0.2, 0.14], level: (n) => `+${4 * n}% damage for each cut still bleeding, up to ${WOUNDS}`, apply(b, n) { b.fused.wound = n; } },
   millstone: { weapon: 'hatchet', of: ['longHaft', 'fullTurn'], name: 'Millstone', layer: 'pattern', text: 'A swing gathers weight with every body it goes through.', tint: [0.56, 0.48, 0.36], level: (n) => `+${15 * n}% damage for each body it has already cut, up to ${WEIGHTS}`, apply(b, n) { b.fused.millstone = n; } },
@@ -145,7 +149,8 @@ const FUSED = {
   redRuin: { weapon: 'hatchet', of: ['redSpray', 'butcher'], name: 'Red Ruin', layer: 'hit', text: 'A limb or head coming off bursts over the two bodies nearest to it.', tint: [0.85, 0.08, 0.1], level: (n) => `The burst hits ${10 + 15 * n}% as hard as the cut`, apply(b, n) { b.fused.limbs = n; } },
   undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
   whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'chainsaw'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
-} satisfies Record<string, Upgrade & { of: readonly [PlainId, PlainId] }>;
+  coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${60 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
+} satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
 
 /** How hard a trophy hits next to a shot or a cut, and how often each one comes. */
@@ -154,7 +159,7 @@ export const ROAR = { every: 6, range: 135, reel: 0.7, hit: (n: number) => 0.3 +
 export const SAWYER = { time: 2, tick: 0.2, hit: (n: number) => 0.3 + 0.3 * n } as const;
 export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
 /**
- * Parts of a boss, worn like any other upgrade and just as useful alone. They belong to no fusion. Each is cut from the boss itself,
+ * Parts of a boss, worn like any other upgrade and just as useful alone. Each is cut from the boss itself,
  * and now and then one grows at a station. The hatchet's keep the hatchet's two rules above. A new boss adds its own here.
  */
 const TROPHY = {
@@ -178,7 +183,7 @@ export const trophiesFor = (w: WeaponId) => TROPHIES.filter((id) => UPGRADES[id]
 export const upgradesFor = (w: WeaponId) => ALL.filter((id) => UPGRADES[id].weapon === w);
 export const fusionsFor = (w: WeaponId) => FUSIONS.filter((id) => UPGRADES[id].weapon === w);
 /** The two upgrades a fusion is made from, or nothing if it isn't one. */
-export const partsOf = (id: UpgradeId): readonly [PlainId, PlainId] | undefined => id in FUSED ? FUSED[id as FusedId].of : undefined;
+export const partsOf = (id: UpgradeId): readonly [PartId, PartId] | undefined => id in FUSED ? FUSED[id as FusedId].of : undefined;
 /** The one fusion an upgrade goes into. */
 export const fusionOf = (id: UpgradeId) => FUSIONS.find((f) => FUSED[f].of.some((o) => o === id));
 /** How many of an upgrade are at work, counting the ones inside fusions. */
@@ -197,8 +202,8 @@ export function fuse(owned: UpgradeId[], id: FusedId) {
 
 /** Builds both weapons from everything owned, in the order it was bought: the newest form leads. */
 export function compile(owned: readonly UpgradeId[]) {
-  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0 }, pike: 0, roar: 0 };
-  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0 }, sawyer: 0, paw: 0 };
+  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, chest: 0 }, pike: 0, roar: 0 };
+  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0, fury: 0 }, sawyer: 0, paw: 0 };
   const count = new Map<UpgradeId, number>();
   for (const id of owned.flatMap((o): UpgradeId[] => [...partsOf(o) ?? [], o])) {
     count.set(id, (count.get(id) ?? 0) + 1);

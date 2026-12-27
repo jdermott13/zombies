@@ -65,9 +65,9 @@ describe('taking a trophy', () => {
     expect(share()).toBeGreaterThan(0.02);
     expect(share()).toBeLessThan(0.15);
   });
-  it('gives both weapons something, and never needs another upgrade', () => {
+  it('gives both weapons something, and each can be fused', () => {
     for (const w of ['rifle', 'hatchet'] as const) expect(trophiesFor(w).length).toBe(2);
-    for (const id of TROPHIES) expect(fusionOf(id)).toBeUndefined();
+    for (const id of TROPHIES) expect(fusionOf(id)).toBeDefined();
   });
 });
 
@@ -98,10 +98,13 @@ describe('what each one does', () => {
     expect(tally.saws).toBeGreaterThan(2);
     step(2, false);
     expect(g.arsenal.prey).toBeUndefined();
-    step(0.6, true);
-    crowd[0].x = 800 + BLADE_LIMIT + 60;
-    g.update(STEP, idle());
-    expect(g.arsenal.prey).toBeUndefined();
+    step(0.6, true); step(0.6, false);
+    // It waits while they are out of reach, and goes on if they come back in time.
+    const left = crowd[0].hp;
+    for (let i = 0; i < 30; i++) { crowd[0].x = 800 + BLADE_LIMIT + 60; g.update(STEP, idle()); }
+    expect(crowd[0].hp).toBe(left);
+    step(0.4, false);
+    expect(crowd[0].hp).toBeLessThan(left);
   });
   it("Sawyer's Arm never finishes off someone already attacking", () => {
     const { g, crowd, step } = around(['sawyersArm'], 'hatchet', [[40, 0]]);

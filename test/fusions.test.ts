@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Game, idle } from '../src/game/game';
 import { STATIONS } from '../src/game/shop';
 import { grant } from '../src/game/unlocks';
-import { ALL, BLADE_LIMIT, FUSIONS, UPGRADES, compile, fusable, fuse, fusionsFor, partsOf, stacks, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from '../src/game/upgrades';
+import { ALL, BLADE_LIMIT, FUSIONS, PAW, TROPHIES, UPGRADES, compile, fusable, fuse, fusionsFor, partsOf, stacks, trophiesFor, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from '../src/game/upgrades';
 import { range, strength } from './range';
 
 const STEP = 1 / 60;
@@ -16,7 +16,7 @@ afterEach(() => grant());
 
 describe('what goes with what', () => {
   it('gives every upgrade exactly one partner, on the same weapon', () => {
-    expect(FUSIONS.flatMap(of).sort()).toEqual([...ALL].sort());
+    expect(FUSIONS.flatMap(of).sort()).toEqual([...ALL, ...TROPHIES].sort());
     for (const id of FUSIONS) for (const o of of(id)) expect(UPGRADES[o].weapon).toBe(UPGRADES[id].weapon);
   });
   it.each(FUSIONS)('%s keeps everything it was made from', (id) => {
@@ -27,9 +27,9 @@ describe('what goes with what', () => {
   });
   it('leaves the leading form in the lead, whatever is fused', () => {
     for (const w of both) for (const lead of upgradesFor(w).filter((id) => UPGRADES[id].layer === 'form')) {
-      const owned: UpgradeId[] = [...upgradesFor(w).filter((id) => id !== lead), lead], form = () => { const c = compile(owned); return w === 'rifle' ? c.gun.form : c.blade.form; }, before = form();
+      const owned: UpgradeId[] = [...upgradesFor(w).filter((id) => id !== lead), ...trophiesFor(w), lead], form = () => { const c = compile(owned); return w === 'rifle' ? c.gun.form : c.blade.form; }, before = form();
       for (const id of fusionsFor(w)) { expect(fuse(owned, id)).toBe(true); expect(form(), id).toBe(before); }
-      expect(owned.length).toBe(6);
+      expect(owned.length).toBe(7);
       expect(fusable(owned)).toEqual([]);
     }
   });
@@ -77,6 +77,8 @@ const fire = (g: Game, seconds = 8) => { const put = g.foes.map((f) => [f.x, f.y
 const chop = (g: Game) => { g.weapon = 'hatchet'; fire(g); };
 /** What the few seconds after a kill are worth. Six swings is as many as any stack here feeds. */
 const fed = (g: Game) => { g.weapon = 'hatchet'; g.arsenal.killed({ ...g.foes[0], hp: 0 } as never, true); fire(g, 8.5 * g.arsenal.bladeGear.every); };
+/** One swing that was waited for, and the two seconds of sawing after it. */
+const waited = (g: Game) => { g.weapon = 'hatchet'; settle(g, PAW.wait + 0.2); fire(g, 0.05); settle(g, 2.2); };
 const fused = (w: WeaponId, key: string) => (g: Game, n: number) => { (g.arsenal[w === 'rifle' ? 'gun' : 'blade'].fused as Record<string, number>)[key] = n; };
 const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   carryThrough: gun(fused('rifle', 'carry'), (g) => die(g, {})),
@@ -90,6 +92,8 @@ const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   redRuin: gun(fused('hatchet', 'limbs'), chop),
   undertow: gun(fused('hatchet', 'undertow'), chop),
   whiteHeat: gun(fused('hatchet', 'heat'), chop),
+  fullChest: gun(fused('rifle', 'chest'), fire),
+  coldFury: gun(fused('hatchet', 'fury'), (g) => waited(g)),
   grudge: gun((g, n) => { g.arsenal.blade.fed = 1 + n; }, fed),
 };
 describe('every fusion', () => {
@@ -108,11 +112,12 @@ describe('every fusion', () => {
 
 /** Enough about what a build does to tell it from another. In the usual crowd something dies every second, which would hide how long a kill's strength lasts. */
 const mark = (owned: UpgradeId[], id: FusedId) => {
-  if (id !== 'grudge') return range(owned).mark;
+  // Nobody at the range ever waits, either.
+  if (id !== 'grudge' && id !== 'coldFury') return range(owned).mark;
   const g = start();
   for (const o of owned) g.arsenal.add(o);
   g.foes = ring(g, g.player.x + 40, g.player.y, 32);
-  fed(g);
+  if (id === 'grudge') fed(g); else waited(g);
   return g.foes.map((f) => Math.round(f.hp * 100)).join();
 };
 describe('fusions together', () => {
