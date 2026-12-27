@@ -5,7 +5,7 @@ import { angleTo, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
 import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
-import { Effects } from './effects';
+import { Effects, stuck } from './effects';
 import { Scenery } from './scenery';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
@@ -232,7 +232,7 @@ export class View {
     }
     for (const q of g.parts) q.sounds?.(this.sound, dt);
     this.sprayQuiet = Math.max(0, this.sprayQuiet - dt);
-    this.effects.update(dt);
+    this.effects.update(dt, this.head());
     for (const q of this.puffs) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 1.3; }
     this.puffs = this.puffs.filter((q) => q.life > 0);
     for (const k of this.g.corpses) this.fell.set(k, (this.fell.get(k) ?? 0) + dt);
@@ -310,9 +310,8 @@ export class View {
 
   /** Everything the weapons have put into the world. */
   private arms(cam: { x: number; y: number }, lights: Light[]) {
-    const { g, gfx } = this, p = g.player;
+    const { g, gfx } = this;
     const glow = (x: number, y: number, radius: number, r: number, gr: number, b: number) => { if (lights.length < MAX_LIGHTS) lights.push({ x: x - cam.x, y: y - cam.y, radius, r, g: gr, b }); };
-    if (p.rush > 0) for (let i = 1; i < 6; i++) gfx.shape(0, p.x - cam.x - Math.cos(p.rushA) * i * 11, p.y - cam.y - Math.sin(p.rushA) * i * 11, 9 - i, 11 - i * 1.6, p.rushA, 12, 0.2, 0.25, 0.2);
     for (const b of g.bandages) {
       place(gfx, 'bandage', b.x - cam.x, b.y - cam.y, 0.3 + b.x, 1, { sx: 1.05, tint: [1.2, 1.2, 1.2] });
       glow(b.x, b.y, 38, 0.3, 0.27, 0.18);
@@ -355,7 +354,7 @@ export class View {
   private waking(f: Foe) { return f.risen && f.stagger > 0 && this.risen.has(f.trait) ? f.stagger / 0.7 : 0; }
   private stance(): PlayerState {
     const { player: p, arsenal: w, weapon } = this.g;
-    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0, rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
+    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0 || stuck(this.g), rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
   }
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Rot yellows whatever it has touched.
@@ -380,6 +379,11 @@ export class View {
     if (!this.me.walk.feet.length) this.me.update(1 / 60, now, 1);
     drawPlayer(gfx, p.x - cam.x, p.y - cam.y, now, this.me, [blink, blink, blink], () => this.growths(cam, now.long));
   }
+  /** Where the hatchet's head is in the world. */
+  private head() {
+    const { me } = this, p = this.g.player, a = p.a + me.whirl, turn = a + me.axe.x, far = (24 + this.g.arsenal.blade.reach * 0.7) * SIZE;
+    return { x: p.x + (Math.cos(a) * me.hand.x - Math.sin(a) * me.hand.y) * SIZE + Math.cos(turn) * far, y: p.y + (Math.sin(a) * me.hand.x + Math.cos(a) * me.hand.y) * SIZE + Math.sin(turn) * far };
+  }
   /** What the upgrades have grown on the weapon. */
   private growths(cam: { x: number; y: number }, long: number) {
     const { g, me } = this, p = g.player, w = g.arsenal, tints = w.tints(g.weapon), rifle = g.weapon === 'rifle';
@@ -398,9 +402,9 @@ export class View {
       grow(-14, 16, 3);
     } else {
       const head = (24 + long) * SIZE, saw = w.blade.form === 'saw';
-      if (saw) put('sawbar', head, w.sawing > 0 ? Math.sin(g.time * 120) * 0.4 : 0, 27, { sx: 0.8 });
-      else {
-        if (w.harvest > 0) put('veins', head, 0, 27, { sx: 0.75 + 0.1 * Math.sin(g.time * 9), tint: [1.5, 1.2, 1.2] });
+      if (saw) put('chainsaw', head, stuck(g) ? Math.sin(g.time * 34) * 0.9 : w.sawing > 0 ? Math.sin(g.time * 120) * 0.4 : 0, 27, { sx: 0.86 });
+      if (w.harvest > 0) put('veins', head, 0, 28, { sx: 0.8 + 0.08 * Math.sin(g.time * 16), tint: [1.7, 1.9, 0.9] });
+      if (!saw) {
         if (w.blade.echo) put('backblade', head, me.edge.x < 0 ? -6 : 6, 26, { sx: 0.8, flip: me.edge.x > 0 });
       }
       grow(4, head - 4, 2.5);

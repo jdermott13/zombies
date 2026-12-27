@@ -54,4 +54,26 @@ function scar() {
   q.blob(0, 0, 1.9, 1.7, 1, 0.3, hex('060505'));
   return q;
 }
-export const pieces: Record<string, Clay> = { casing: casing(), tooth: tooth(), shard0: shard(0), shard1: shard(1), shard2: shard(2), pitch0: pitch(0), pitch1: pitch(1), scorch: scorch(), scar: scar() };
+/** The saw grown onto the hatchet: a greasy engine held in by gristle, and a notched bar with its chain clogged. Forward is the tip. */
+function chainsaw() {
+  const q = new Clay(48, 20), d = new Dice(981), iron: Fill = (x, y, t) => dim(mix(hex('2c2f30'), hex('46291a'), smooth(0.45, 0.7, fbm(x * 0.4 + 3, y * 0.4))), 0.55 + t.dome * 0.55), steel: Fill = (x, y, t) => dim(mix(hex('565c5e'), hex('3b3430'), smooth(0.4, 0.75, fbm(x * 0.3, y * 0.6 + 8))), 0.6 + t.dome * 0.4);
+  q.slab(6, 0, 15.5, 2.9, 1.4, 1.5, 1.4, steel, { gloss: 0.8, rough: 0.4 });
+  q.crease(-7, 0, 18, 0, 0.6, -0.7, undefined, hex('17120f'), 0.8);
+  for (let x = -8; x < 21; x += 2.1) for (const s of [-1, 1]) q.limb(x, s * 3, 0.75, 2, x + 1.5, s * (4.1 + d.in(0, 0.6)), 0.25, 2, dim(hex('7d8382'), d.in(0.5, 1)), { gloss: 0.9 });
+  q.blob(21, 0, 2.2, 3.1, 1.4, 1.6, steel, { gloss: 0.8 });
+  q.slab(-14, 0.4, 6.6, 5, 1, 5, 2, iron, { gloss: 0.5, rough: 0.8 });
+  for (let i = 0; i < 5; i++) q.limb(-18.6 + i * 2.1, -3.6, 0.55, 5.6, -18.6 + i * 2.1, 2, 0.55, 6, dim(hex('4a4d4b'), 0.55 + (i % 2) * 0.25), { gloss: 0.6 });
+  q.limb(-12, 5, 1.4, 4, -8, 7.2, 1.1, 3, hex('1b1512'), { gloss: 0.3 }); q.blob(-13, 3.6, 1.5, 1.5, 5.6, 1, iron, { gloss: 0.7 });
+  // Gristle holds it on, and what it has cut hangs in the chain.
+  for (let i = 0; i < 7; i++) { const x = d.in(-9, -5), y = d.in(-5, 5); q.limb(x, y, 0.9, 4, x + d.in(-4, 5), y * 0.3, 0.5, 5, mix(hex('4e1714'), hex('6d3a2c'), d.next()), { gloss: 0.9 }); }
+  for (let i = 0; i < 15; i++) { const x = d.in(-5, 21); q.blob(x, d.in(-4, 4), d.in(0.6, 2), d.in(0.4, 1), 2.6, 0.5, mix(hex('2c0706'), hex('521210'), d.next()), { gloss: 1 }); }
+  return q;
+}
+/** Earth torn up by a boot dragged across it: long furrows with the soil thrown to either side. */
+function skid() {
+  const q = new Clay(56, 26), d = new Dice(973);
+  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) { const y = s * 6 + d.in(-3, 3), x = d.in(-25, -6); q.limb(x, y, d.in(0.6, 1.5), 0.15, x + d.in(14, 28), y + d.in(-1.5, 1.5), 0.3, 0.1, mix(hex('0f0b08'), hex('241a12'), d.next()), { rough: 0.3 }); }
+  for (let i = 0; i < 60; i++) { const s = d.in(0.4, 1.5); q.blob(d.in(-24, 26), (d.next() < 0.5 ? -1 : 1) * d.in(2, 11), s * 1.3, s, 0.2, s * 0.7, mix(hex('2c2118'), hex('4c3b2a'), d.next()), {}, d.in(0, TAU)); }
+  return q;
+}
+export const pieces: Record<string, Clay> = { casing: casing(), tooth: tooth(), shard0: shard(0), shard1: shard(1), shard2: shard(2), pitch0: pitch(0), pitch1: pitch(1), scorch: scorch(), scar: scar(), skid: skid(), chainsaw: chainsaw() };

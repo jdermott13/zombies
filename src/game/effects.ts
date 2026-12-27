@@ -10,7 +10,7 @@ type Spot = { x: number; y: number };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(of: readonly T[]) => of[Math.floor(Math.random() * of.length)];
 
-const POWDER: Rgb = [0.92, 0.9, 0.86], SOOT: Rgb = [0.13, 0.115, 0.1], DUST: Rgb = [0.42, 0.35, 0.27], SPORE: Rgb = [0.27, 0.29, 0.14], MIST: Rgb = [0.13, 0.014, 0.012], GORE: Rgb = [0.17, 0.008, 0.008];
+const POWDER: Rgb = [0.92, 0.9, 0.86], SOOT: Rgb = [0.13, 0.115, 0.1], DUST: Rgb = [0.42, 0.35, 0.27], EARTH: Rgb = [0.8, 0.68, 0.54], SPORE: Rgb = [0.27, 0.29, 0.14], MIST: Rgb = [0.13, 0.014, 0.012], GORE: Rgb = [0.17, 0.008, 0.008];
 const EMBER: Rgb = [1, 0.55, 0.16], STEEL: Rgb = [0.95, 1, 1.05], LAMP: Rgb = [1, 0.62, 0.2], WHITE: Rgb = [1, 0.86, 0.55];
 
 /** Most loose bits in the air at once. New ones give way when it is full, except those that say what hit where. */
@@ -19,6 +19,12 @@ const MOST = 260;
 export const GLOWS = 4;
 /** How long the pale edge of an echoed cut takes to pass and fade. */
 const GHOST = 0.16;
+/** Which side a saw throws what it cuts. */
+const p90 = (a: number) => a + Math.PI * 0.62;
+/** Whether the saw's chain has caught in someone it has just killed. It bites every tenth of a second otherwise. */
+export const stuck = (g: Game) => g.weapon === 'hatchet' && g.arsenal.blade.form === 'saw' && g.arsenal.cool > 0.11 / g.arsenal.blade.rate;
+/** The height of dust that rolls along the ground, round people's feet and never over them. */
+const LOW = 4;
 /** Where the muzzle is, measured from the middle of the player. */
 const MUZZLE = 53;
 const SHARDS: readonly Art[] = ['shard0', 'shard1', 'shard2'];
@@ -50,6 +56,16 @@ export class Effects {
   private ghosts: { a: number; round: boolean; side: number; age: number }[] = [];
   private echoes = 0;
   private cut = { a: 0, round: false };
+  /** How long the hatchet has been primed by a kill for, as last seen, and how many swings it had made. */
+  private primed = 0;
+  private swings = 0;
+  /** Above zero while a swing that carries a kill's strength is passing, and the same for a charge's weight. */
+  private heavy = 0;
+  private weight = 0;
+  private charge = 0;
+  private caught = false;
+  /** The middle of the hatchet's head, or of the saw's bar. */
+  private head: Spot = { x: 0, y: 0 };
 
   constructor(private g: Game, private mark: (art: Art, x: number, y: number, a: number, size: number, dark?: number) => void) {}
 
@@ -58,8 +74,8 @@ export class Effects {
     if (this.bits.length >= MOST) { if (!sure) return; this.bits.shift(); }
     this.bits.push({ vx: 0, vy: 0, max: b.life, hw: 2, hh: 2, grow: 0, drag: 3, rot: 0, spin: 0, alpha: 1, own: 0, z: 34, seed: Math.random(), layer: 1, ...b });
   }
-  private puff(x: number, y: number, a: number, v: number, size: number, life: number, c: Rgb, alpha: number, grow = 1.4) {
-    this.bit({ kind: 'puff', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, hw: size, hh: size, grow, life, c, alpha, layer: 0, rot: 0, z: 36 });
+  private puff(x: number, y: number, a: number, v: number, size: number, life: number, c: Rgb, alpha: number, grow = 1.4, z = 36) {
+    this.bit({ kind: 'puff', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, hw: size, hh: size, grow, life, c, alpha, layer: 0, z });
   }
   private spark(x: number, y: number, a: number, v: number, life: number, c: Rgb = EMBER) {
     this.bit({ kind: 'streak', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, hw: 5, hh: 0.8, life, c, own: 1, drag: 4.5, layer: 2 });
@@ -76,6 +92,7 @@ export class Effects {
 
   react(e: Event) {
     const { g } = this, p = g.player, gun = g.arsenal.gun;
+    this.spend();
     if (e.t === 'shot') {
       this.flare = { t: 0.075, a: e.a, kick: e.kick, seed: Math.random() };
       this.eject = 0.2 / gun.rate;
@@ -83,11 +100,14 @@ export class Effects {
       for (let i = 0; i < 5; i++) this.puff(tip.x, tip.y, e.a + rand(-0.5, 0.5), 20 + i * 38 + rand(0, 20), rand(4, 7) * big, rand(0.5, 1.05), POWDER, 0.42);
       for (let i = 0; i < 6 + e.kick; i++) this.spark(tip.x, tip.y, e.a + rand(-0.35, 0.35), rand(160, 420), rand(0.07, 0.2));
     } else if (e.t === 'wound') {
-      const n = e.heavy ? 8 : 5, blade = g.weapon === 'hatchet';
+      const blade = g.weapon === 'hatchet', n = (e.heavy ? 8 : 5) + (blade && this.heavy > 0 ? 5 : 0);
       for (let i = 0; i < n; i++) this.drop(e.x, e.y, e.a + rand(-0.5, 0.5) * (blade ? 1.4 : 0.8), rand(130, 380), rand(0.7, 1.25));
       for (let i = 0; i < (e.heavy ? 3 : 2); i++) this.puff(e.x, e.y, e.a + rand(-0.4, 0.4), rand(40, 120), rand(3.5, 6), rand(0.25, 0.45), MIST, 0.5);
       if (blade && g.arsenal.blade.spark) for (let i = 0; i < 7; i++) this.spark(e.x, e.y, e.a + rand(-1.2, 1.2), rand(80, 300), rand(0.15, 0.4));
-    } else if (e.t === 'swing') this.cut = { a: p.a, round: g.arsenal.spinning > 0 };
+    } else if (e.t === 'swing') {
+      this.cut = { a: p.a, round: g.arsenal.spinning > 0 };
+      if (g.arsenal.blade.form === 'rush') this.land();
+    }
     else if (e.t === 'fx') this.fx(e.name, e.x, e.y, e.a ?? p.a);
   }
   private fx(name: string, x: number, y: number, a: number) {
@@ -107,14 +127,72 @@ export class Effects {
       const tip = this.at(MUZZLE - 6, a);
       for (let i = 0; i < 4; i++) this.puff(tip.x, tip.y, a + rand(-0.5, 0.5), rand(60, 190), rand(5, 9), rand(0.4, 0.7), SPORE, 0.5);
       for (let i = 0; i < 5; i++) this.mote(tip.x, tip.y, a + rand(-0.5, 0.5), rand(60, 200));
+    } else if (name === 'rush') {
+      const { player: p } = g;
+      this.mark('skid', p.x + Math.cos(p.a) * 6, p.y + Math.sin(p.a) * 6, p.a, 0.95);
+      for (let i = 0; i < 5; i++) this.clod(p.x, p.y, p.a + Math.PI + rand(-0.6, 0.6));
+    } else if (name === 'grind') {
+      // The chain throws what it cuts back along the bar, to one side.
+      const side = p90(a), { x: hx, y: hy } = this.head;
+      for (let i = 0; i < 3; i++) this.drop(hx, hy, side + rand(-0.5, 0.35), rand(150, 380), rand(0.8, 1.3));
+      this.puff(hx, hy, side, rand(30, 80), rand(4, 6), 0.35, MIST, 0.5);
+      if (Math.random() < 0.5) this.spark(hx, hy, side + rand(-0.4, 0.4), rand(150, 320), rand(0.1, 0.25));
+    } else if (name === 'saw') {
+      if (Math.random() < 0.4) { const back = this.at(14); this.puff(back.x, back.y, a + Math.PI * 0.6, rand(14, 34), rand(3, 5), 0.7, SOOT, 0.5); }
     } else if (name === 'beam') this.lamp = 0.14;
+  }
+  /** Notices a swing that uses up a kill's strength, whichever form it takes. */
+  private spend() {
+    const w = this.g.arsenal;
+    if (w.tally.swings > this.swings && this.primed > 0) this.heavy = 0.26;
+    this.swings = w.tally.swings;
+    this.primed = w.harvest;
+  }
+  /** A charge ends all at once: its weight goes into the ground, and the dust rolls on ahead. */
+  private land() {
+    const { player: p } = this.g;
+    this.weight = 0.26;
+    this.mark('skid', p.x, p.y, p.a, 1.15);
+    for (let i = 0; i < 9; i++) { const a = p.a + (i / 8 - 0.5) * 2.6; this.puff(p.x + Math.cos(a) * 16, p.y + Math.sin(a) * 16, a, rand(90, 190), rand(5, 9), rand(0.5, 0.95), EARTH, 0.75, 1.4, LOW); }
+    for (let i = 0; i < 9; i++) this.clod(p.x, p.y, p.a + rand(-1, 1));
+  }
+  /** A lump of earth. */
+  private clod(x: number, y: number, a: number) { this.bit({ kind: 'streak', x: x + Math.cos(a) * 9, y: y + Math.sin(a) * 9, vx: Math.cos(a) * rand(70, 210), vy: Math.sin(a) * rand(70, 210), hw: 2, hh: 1.4, life: rand(0.18, 0.36), c: [0.2, 0.14, 0.09], drag: 4 }); }
+  /** What the hatchet does between its events: charging, catching, and holding a kill's strength. */
+  private wield(dt: number) {
+    const { g } = this, p = g.player, w = g.arsenal, { head } = this;
+    this.heavy = Math.max(0, this.heavy - dt);
+    this.weight = Math.max(0, this.weight - dt);
+    this.spend();
+    if (g.weapon !== 'hatchet') { this.caught = false; return; }
+    if (p.rush > 0) {
+      const back = p.rushA + Math.PI;
+      if ((this.charge -= dt) <= 0) { this.charge = 0.022; for (const s of [-1, 1]) this.puff(p.x + Math.cos(back + s) * 10, p.y + Math.sin(back + s) * 10, back + s * 0.5, rand(20, 60), rand(5, 8), rand(0.45, 0.8), EARTH, 0.8, 1.4, LOW); this.clod(p.x, p.y, back + rand(-0.7, 0.7)); }
+    }
+    const caught = stuck(g);
+    if (caught && Math.random() < dt * 16) this.puff(head.x, head.y, rand(0, TAU), rand(6, 22), rand(2, 3.5), rand(0.5, 0.8), POWDER, 0.26);
+    if (this.caught && !caught) {
+      // It tears free, and everything that had wound into it goes with it.
+      const side = p90(p.a);
+      for (let i = 0; i < 7; i++) this.drop(head.x, head.y, side + rand(-0.8, 0.8), rand(160, 380), rand(0.8, 1.3));
+      for (let i = 0; i < 5; i++) this.spark(head.x, head.y, side + rand(-0.6, 0.6), rand(140, 340), rand(0.12, 0.3));
+    }
+    this.caught = caught;
+    // A primed blade is hot with what it has drunk: it steams and drips.
+    if (w.harvest > 0) {
+      if (Math.random() < dt * 9) this.puff(head.x, head.y, -Math.PI / 2 + rand(-0.5, 0.5), rand(12, 26), rand(2, 3), 0.6, POWDER, 0.24);
+      if (Math.random() < dt * 5) this.mark(pick(['pool0', 'pool1'] as const), head.x + rand(-3, 3), head.y + rand(-3, 3), rand(0, TAU), 0.07);
+    }
   }
   /** A single spore, pale and drifting. */
   private mote(x: number, y: number, a: number, v: number) { this.bit({ kind: 'shine', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, hw: 2.2, hh: 2.2, life: rand(0.5, 1.1), c: [0.5, 0.62, 0.3], alpha: 0.75, own: 0.5, layer: 1 }); }
   private at(d: number, a = this.g.player.a) { const p = this.g.player; return { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d }; }
 
-  update(dt: number) {
+  /** `head` is where the hatchet's head is in the world. */
+  update(dt: number, head: Spot = this.at(46)) {
     const { g } = this, w = g.arsenal;
+    this.head = head;
+    this.wield(dt);
     this.flare.t -= dt;
     for (; this.echoes < w.tally.echoes; this.echoes++) this.ghosts.push({ ...this.cut, side: this.echoes % 2 ? w.swingSide : -w.swingSide, age: 0 });
     for (const q of this.ghosts) q.age += dt;
@@ -277,6 +355,11 @@ export class Effects {
     }
     if (this.lamp > 0 && g.weapon === 'rifle') { const tip = this.at(MUZZLE - 2), r = 17 + 3 * Math.sin(g.time * 47); air.add('shine', { x: tip.x - cam.x, y: tip.y - cam.y, hw: r, hh: r, c: LAMP, alpha: 0.9, own: 1, z: 60, layer: 2 }); glow(tip.x, tip.y, 120, 1.1, 0.72, 0.32); }
     this.smear(air, p.x - cam.x, p.y - cam.y, trail);
+    if (g.weapon === 'hatchet' && w.harvest > 0) {
+      // It beats like a heart, faster as it runs out. Gold, because it is the player's own strength.
+      const beat = Math.sin(g.time * (w.harvest < 1.2 ? 17 : 8)) ** 2, r = 7 + 2.5 * beat;
+      air.add('shine', { x: this.head.x - cam.x, y: this.head.y - cam.y, hw: r, hh: r, c: [1, 0.66, 0.22], alpha: 0.38 + 0.3 * beat, own: 1, z: 60, layer: 2 });
+    }
     if (g.weapon === 'hatchet') { this.echo(air, p.x - cam.x, p.y - cam.y); this.sinew(air, cam, trail); }
     for (const q of glows.sort((a, b) => b.r * b.radius - a.r * a.radius).slice(0, GLOWS)) if (lights.length < most) lights.push(q);
   }
@@ -325,7 +408,7 @@ export class Effects {
   private echo(air: Air, x: number, y: number) {
     const { blade } = this.g.arsenal;
     for (const { a, round, side, age } of this.ghosts) {
-      const wide = round ? TAU : HATCHET.arc * 2, reach = (HATCHET.reach + blade.reach) * (round ? 1.12 : 1), n = Math.ceil(wide / 0.17), step = wide / n, head = age / GHOST * 1.7;
+      const wide = round ? TAU : HATCHET.arc * 2, reach = (HATCHET.reach + blade.reach), n = Math.ceil(wide / 0.17), step = wide / n, head = age / GHOST * 1.7;
       for (let i = 0; i < n; i++) {
         // Each part shows as the edge reaches it, then dies away behind it.
         const past = (k: number) => (head - k / n) * 1.5, from = past(i + 1), to = past(i);
@@ -352,11 +435,11 @@ export class Effects {
     for (let i = 0; i + 1 < trail.length; i++) {
       const q = trail[i], r = trail[i + 1], a0 = Math.atan2(q.y, q.x), sweep = angleTo(a0, Math.atan2(r.y, r.x)), r0 = Math.hypot(q.x, q.y), grow = Math.hypot(r.x, r.y) - r0, n = Math.max(1, Math.ceil(Math.abs(sweep) / 0.16)), side = sweep < 0 ? -1 : 1;
       for (let j = 0; j < n; j++) {
-        const a = a0 + sweep * (j + 0.5) / n, d = r0 + grow * (j + 0.5) / n, deep = 8;
+        const a = a0 + sweep * (j + 0.5) / n, d = r0 + grow * (j + 0.5) / n, deep = this.heavy > 0 ? 15 : this.weight > 0 ? 13 : 8;
         const old = (k: number) => (q.age + (r.age - q.age) * k) / 0.075;
         // A strip runs against the clock, so its front end is on the left when the swing goes the other way.
         const from = old(j / n), to = old((j + 1) / n);
-        air.add('smear', { x: x + Math.cos(a) * (d + 4 - deep), y: y + Math.sin(a) * (d + 4 - deep), hw: Math.abs(sweep) * (d + 4) / n / 2 + 0.6, hh: deep, rot: a - Math.PI / 2, c: STEEL, alpha: 0.95, own: 0.42, age: side > 0 ? to : from, shift: side > 0 ? from : to, z: 44, seed: 0.3, layer: 1 });
+        air.add('smear', { x: x + Math.cos(a) * (d + 4 - deep), y: y + Math.sin(a) * (d + 4 - deep), hw: Math.abs(sweep) * (d + 4) / n / 2 + 0.6, hh: deep, rot: a - Math.PI / 2, c: this.heavy > 0 ? [1.1, 0.82, 0.42] : STEEL, alpha: 0.95, own: this.heavy > 0 ? 0.75 : 0.42, age: side > 0 ? to : from, shift: side > 0 ? from : to, z: 44, seed: 0.3, layer: 1 });
       }
     }
   }
