@@ -2,7 +2,7 @@ import type { Sound } from './core/audio';
 import type { Game } from './game/game';
 import { DEEP, STATIONS, type StationId } from './game/shop';
 import { knife, type Trophies } from './game/trophies';
-import { UPGRADES, fusable, fusionOf, fusionsFor, isTrophy, partsOf, stacks, trophiesFor, upgradesFor, type UpgradeId } from './game/upgrades';
+import { UPGRADES, fusable, fusionOf, fusionsFor, isTrophy, partsOf, stacks, trophiesFor, upgradesFor, type FusedId, type UpgradeId } from './game/upgrades';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const names = (ids: readonly UpgradeId[]) => [...new Set(ids)].map((id) => {
@@ -36,6 +36,13 @@ function card(id: UpgradeId, feet: string[], onTap?: () => void) {
   return e;
 }
 
+/** Names the cards after it, across the whole width. */
+function heading(text: string) {
+  const e = Object.assign(document.createElement('h2'), { textContent: text });
+  e.style.cssText = 'grid-column:1/-1;font:18px/1.2 var(--painted);margin:6px 0 0';
+  return e;
+}
+
 /** The station screens. The world holds still while one is open, so there is time to read. */
 export class ShopUi {
   /** Growths are being let in rather than paid for. */
@@ -64,9 +71,12 @@ export class ShopUi {
       const into = fusionOf(id), other = into && partsOf(into)!.find((o) => o !== id)!;
       return into && !ready.includes(into) ? [`${UPGRADES[id].name} goes with ${UPGRADES[other!].name}, to make ${UPGRADES[into].name}.`] : [];
     });
-    const note = ready.length ? `${poor ? 'You need' : 'Fuse two for'} ${price} scrip. You have ${g.scrip}. Both keep doing what they did.`
+    // The first few fill the screen, so with fusions for both weapons it says that there are more further down.
+    const sides = ([['Gun', 'rifle'], ['Blade', 'hatchet']] as const).map(([name, w]) => ({ name, ids: ready.filter((u) => UPGRADES[u].weapon === w) })).filter((s) => s.ids.length);
+    const more = sides.length > 1 ? ` ${sides[0].ids.length} for the gun, then ${sides[1].ids.length} for the blade further down.` : '';
+    const note = ready.length ? `${poor ? 'You need' : 'Fuse two for'} ${price} scrip. You have ${g.scrip}. Both keep doing what they did.${more}`
       : owned.length ? 'Nothing you have goes together yet.' : 'It joins two upgrades into something new. You have none yet.';
-    this.show(STATIONS.still.name, note, ready.map((u) => {
+    const offer = (u: FusedId) => {
       const own = stacks(owned, u), { level } = UPGRADES[u], c = card(u, own ? [`Now: ${level(own)}`, `With ${own + 1}: ${level(own + 1)}`] : [level(1)], () => {
         if (!shop.fuse(u)) return this.sound.deny();
         this.sound.graft();
@@ -76,7 +86,8 @@ export class ShopUi {
       c.prepend(Object.assign(document.createElement('i'), { textContent: partsOf(u)!.map((o) => UPGRADES[o].name).join(' + ') }));
       c.disabled = poor;
       return c;
-    }), wants);
+    };
+    this.show(STATIONS.still.name, note, sides.flatMap(({ name, ids }) => [...(more ? [heading(name)] : []), ...ids.map(offer)]), wants);
     $('btn-reroll').hidden = this.letIn.hidden = true;
   }
   private choose(id: StationId) {
