@@ -441,9 +441,20 @@ export function growth(seed: number) {
 /** Where water took the road: torn banks round black water. */
 export function washout() {
   const q = new Clay(92, 84), d = new Dice(521);
-  q.all((i, x, y) => { const a = Math.atan2(y / 0.92, x), r = Math.hypot(x, y / 0.92) / (38 + 5 * noise(Math.cos(a) * 2 + 5, Math.sin(a) * 2) + 2 * noise(a * 7 + 30, 1)); if (r > 1) return; const lip = smooth(0.72, 1, r), n = fbm(x * 0.3, y * 0.3); put(q, i, 0.2 + lip * (3 + n * 3), dim(mix(hex('050709'), mix(hex('2f2418'), hex('4b3a28'), n), smooth(0.66, 0.86, r)), 0.9), r < 0.74 ? 1 : 0.2); });
+  q.all((i, x, y) => { const a = Math.atan2(y / 0.92, x), r = Math.hypot(x, y / 0.92) / (38 + 5 * noise(Math.cos(a) * 2 + 5, Math.sin(a) * 2) + 2 * noise(a * 7 + 30, 1)); if (r > 1) return; const lip = smooth(0.72, 1, r), n = fbm(x * 0.3, y * 0.3); put(q, i, 0.2 + lip * (3 + n * 3), dim(mix(hex('050709'), mix(hex('2f2418'), hex('4b3a28'), n), smooth(0.66, 0.86, r)), 0.9), r < 0.74 ? 0.35 : 0.2); });
   for (let i = 0; i < 24; i++) { const a = d.in(0, TAU), r = d.in(28, 37); q.blob(Math.cos(a) * r, Math.sin(a) * r * 0.92, d.in(1.4, 4), d.in(1.2, 3), 1.5, d.in(1, 3), (x, y, t) => dim(hex('55524b'), 0.6 + noise(x, y) * 0.3 + t.dome * 0.3), { rough: 0.6 }, d.in(0, 3)); }
   for (let i = 0; i < 9; i++) { const a = d.in(0, TAU); q.path([[Math.cos(a) * 38, Math.sin(a) * 34, 0.9, 4], [Math.cos(a + 0.2) * 28, Math.sin(a + 0.2) * 25, 0.5, 3], [Math.cos(a + 0.1) * 20, Math.sin(a + 0.1) * 18, 0.2, 1]], hex('46321f')); }
+  return q;
+}
+/** The ground eaten away between two pits: flat mud and standing water far down, with crumbling sides. */
+export function gully() {
+  const q = new Clay(84, 72), d = new Dice(523);
+  q.all((i, x, y) => {
+    const edge = 27 + 5 * (noise(x * 0.09 + 3, y > 0 ? 4 : 9) - 0.5) + 4 * (noise(x * 0.33, y > 0 ? 14 : 19) - 0.5), r = Math.abs(y) / edge; if (r > 1) return;
+    const n = fbm(x * 0.22, y * 0.3), lip = smooth(0.7, 1, r), silt = smooth(0.5, 0.72, n) * 0.5;
+    put(q, i, 0.2 + lip * (3 + n * 3), dim(mix(mix(hex('040506'), hex('0c0a08'), silt), mix(hex('2f2418'), hex('4b3a28'), n), smooth(0.7, 0.9, r)), 0.9), 0.35);
+  });
+  for (let i = 0; i < 4; i++) q.blob(d.in(-36, 36), d.in(-15, 15), d.in(1.6, 4), d.in(1.3, 3), 0.4, d.in(0.8, 2), (x, y, t) => dim(hex('3a3732'), 0.16 + noise(x, y) * 0.12 + t.dome * 0.14), { rough: 0.6 }, d.in(0, 3));
   return q;
 }
 export function firepit() {

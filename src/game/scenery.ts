@@ -193,8 +193,13 @@ export class Scenery {
       SOLID[b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
       if (b.kind === 'firepit') for (let i = 0; i < 5; i++) gfx.shape(0, b.x - cam.x + Math.cos(i * 1.3) * 5, b.y - cam.y + Math.sin(i * 1.3) * 5, 2 + Math.sin(t * 9 + i * 2), 2.4 + Math.sin(t * 13 + i), 0, 8, 2.2, 0.8 + 0.3 * Math.sin(t * 7 + i), 0.15);
     }
-    // The pits of a washout run together into one gully of black water.
-    if (!over) for (const b of this.map.blocks) if (b.kind === 'washout' && Math.abs(b.x - cam.x - gfx.width / 2) < gfx.width && Math.abs(b.y - cam.y - gfx.height / 2) < gfx.height) gfx.shape(0, b.x - cam.x, b.y - cam.y, b.r * 1.02, b.r * (0.62 + 0.14 * pick(b.x, b.y)), (b.gate?.a ?? 0) + HALF, 0, 0.014, 0.018, 0.022, 0.95);
+    // The pits of a washout run together into one gully.
+    if (!over) this.map.blocks.forEach((b, i, all) => {
+      const p = all[i - 1];
+      if (b.kind !== 'washout' || p?.gate !== b.gate || p?.kind !== b.kind) return;
+      const x = (p.x + b.x) / 2, y = (p.y + b.y) / 2, r = (p.r + b.r) / 2;
+      putter(x, y, Math.atan2(b.y - p.y, b.x - p.x))('gully', 0, 0, 1, { sx: Math.hypot(b.x - p.x, b.y - p.y) / 74, sy: r / 34, rot: pick(x, y) < 0.5 ? 0 : Math.PI });
+    });
     if (over) loose();
   }
 }
