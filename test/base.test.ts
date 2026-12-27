@@ -7,6 +7,7 @@ import { Small } from '../src/base/small';
 import { desk, freshStory } from '../src/game/clues';
 import { idle, type Commands } from '../src/game/game';
 import { FIRST } from '../src/game/gear';
+import { Air, MAX_COVER } from '../src/core/air';
 import { Watcher, choose, follow, freshFeats, grant } from '../src/game/unlocks';
 import { UPGRADES, type UpgradeId } from '../src/game/upgrades';
 import { blockDistance } from '../src/map/world';
@@ -25,7 +26,7 @@ function open() {
   const use = (q?: { x: number; y: number }) => { if (q) stand(q); const o = g.offer; if (o && !o.blocked) o.act(); step(0.02); return o?.label; };
   return { base, g, pages, seen, part, step, stand, use };
 }
-const AT = { rack: { x: 735, y: 308 }, survey: { x: 906, y: 312 }, ledger: { x: 860, y: 432 }, truck: { x: 664, y: 606 }, stove: { x: 500, y: 372 }, lever: { x: 684, y: 468 }, desk: { x: 941, y: 406 }, wall: { x: 818, y: 306 }, table: { x: 529, y: 440 }, dish: { x: 522, y: 330 }, tin: { x: 566, y: 290 }, step: { x: 238, y: 412 }, sill: { x: 976, y: 456 }, far: { x: 1105, y: 838 } };
+const AT = { rack: { x: 735, y: 308 }, survey: { x: 906, y: 312 }, ledger: { x: 860, y: 432 }, truck: { x: 664, y: 606 }, stove: { x: 500, y: 372 }, lever: { x: 684, y: 468 }, desk: { x: 941, y: 406 }, wall: { x: 818, y: 306 }, table: { x: 503, y: 455 }, dish: { x: 522, y: 330 }, tin: { x: 566, y: 290 }, step: { x: 238, y: 412 }, sill: { x: 976, y: 456 }, far: { x: 1105, y: 838 } };
 
 describe('the yard', () => {
   it('is the same every time, and all of it can be reached', () => {
@@ -51,12 +52,20 @@ describe('the yard', () => {
     expect(g.foes.every((f) => f.prop)).toBe(true);
     expect([g.round, g.player.hp, g.attackers()]).toEqual([0, 5, 0]);
   });
+  it('counts only the fog that shows, so there is room for smoke over it', () => {
+    const air = new Air(), fog = { x: 300, y: 100, hw: 999, hh: 719, c: [1, 1, 1] as const, alpha: 1, shift: 215 };
+    air.begin(874, 402);
+    expect(air.add('bank', fog)).toBe(true);
+    expect(air.cover).toBe(874 * 402);
+    expect(air.add('puff', { ...fog, hw: 60, hh: 60 })).toBe(true);
+    expect(air.cover).toBeLessThan(MAX_COVER);
+  });
   it('leaves every way through open, whatever is parked there', () => {
     for (const ends of [0, 4, 40]) {
       desk.story.ends = ends;
       const { g } = open(), cabs = g.arena.blocks.filter((b) => b.kind === 'cab');
       expect(cabs.length).toBe(4 + Math.min(12, ends));
-      for (const a of cabs) for (const b of g.arena.blocks) if (a !== b && b.kind !== 'trailer') expect(blockDistance(b, a.x, a.y), `${b.kind} ${b.x},${b.y}`).toBeGreaterThan(50);
+      for (const a of cabs) for (const b of g.arena.blocks) if (a !== b && b.kind !== 'trailer' && b.kind !== 'hitch') expect(blockDistance(b, a.x, a.y), `${b.kind} ${b.x},${b.y}`).toBeGreaterThan(50);
       g.arena.flood(g.player.x, g.player.y);
       for (const q of Object.values(AT)) expect(g.arena.reachable(q.x, q.y)).toBe(true);
     }

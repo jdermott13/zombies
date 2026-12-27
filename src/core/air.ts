@@ -25,6 +25,8 @@ export const AIR = {
   wisp: 7,
   /** A length of something wet and solid, such as sinew. */
   cord: 8,
+  /** Fog standing round the outside of a place: thickest at the rim of the piece, and gone `shift` pixels in from it. */
+  bank: 9,
 } as const;
 export type AirKind = keyof typeof AIR;
 export interface Piece {
@@ -77,7 +79,7 @@ void main(){
 
 const FS = `#version 300 es
 precision highp float; in vec2 q; in vec3 lit; flat in vec4 col; flat in vec4 misc; flat in vec4 more; flat in vec2 size; out vec4 o;
-uniform sampler2D uSurf,uNorm; uniform float uTime;
+uniform sampler2D uSurf,uNorm; uniform float uTime; uniform vec2 uRes; uniform vec3 uFlash;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -115,6 +117,15 @@ void main(){
     vec2 p=vec2(q.x*.5+.5,q.y*.5); float r=length(p), t=atan(p.y,p.x); float n=noise(vec2(t*5.6+seed*19.,seed*7.)), f=noise(vec2(t*9.+seed*5.,r*5.-seed*3.));
     float far=min(.93,(.2+.7*smoothstep(.35,.9,n)*(.75+.5*f))*pow(max(0.,cos(t)),.7)+.42*exp(-t*t*30.)+.12); float h=(1.-r/max(far,.02))*1.25+f*.3-age*.7; if(h<.08) discard;
     c=fire(h); a=smoothstep(.08,.3,h); over=.6;
+  } else if(kind==9){
+    vec2 e=max(abs(l)-size+shift,0.); float k=length(e)/shift; if(k<=.01) discard;
+    // Wide, slow folds, with a finer one laid over them.
+    float t=uTime*.012, n=noise(l*.0058+vec2(t,-t*.6))*.55+noise(l*.0135+vec2(-t*.9,t*.7)+7.)*.3+noise(l*.031+vec2(t*1.3,t)+3.)*.15;
+    a=smoothstep(.02,.95,k*(.62+.9*n))*smoothstep(.0,.3,k); if(a<.02) discard;
+    // Lit for itself, because its corners are far too wide apart to light it from.
+    vec2 p=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), v=p-uFlash.xy; float far=length(v)+.001;
+    vec3 glow=vec3(own)*(.25+1.5*n); glow+=smoothstep(.5,.12,acos(clamp(dot(v/far,vec2(cos(uFlash.z),sin(uFlash.z))),-1.,1.)))*smoothstep(420.,40.,far)*.5*vec3(1.,.9,.7);
+    c*=glow;
   } else if(kind==8){ float y=abs(q.y); if(y>.85) discard; a=1.; c*=mix(lit,vec3(1.),own)*(1.25-y*.9)*(.75+.6*step(.6,noise(vec2(shift+l.x,seed*9.)*.5))); }
   else {
     float s=shift+l.x, n=noise(vec2(s*.055+seed*5.,seed*9.+uTime*.4)), m=noise(vec2(s*.17+seed*3.,l.y*.35-uTime*.8)); float y=abs(q.y+(n-.5)*1.1);
@@ -123,8 +134,8 @@ void main(){
   // Rounded to the same shades as the light pass, with the same trace of dithering.
   ivec2 b=ivec2(at.x,at.y)&3; float dither=float(((b.x^b.y)&1)*8+(b.y&1)*4+(((b.x^b.y)>>1)&1)*2+((b.y>>1)&1))/16.-.47;
   if(kind!=3){
-    if(own<.99&&kind!=1&&kind!=6){ c=c/(c+.62)*1.5; c=pow(max(c,0.),vec3(.86)); }
-    a=clamp(a*col.a*behind,0.,1.); a=floor(a*14.+.5+dither*.8)/14.; if(a<=0.) discard; o=vec4(c*a,a*over);
+    if(own<.99&&kind!=1&&kind!=6&&kind!=9){ c=c/(c+.62)*1.5; c=pow(max(c,0.),vec3(.86)); }
+    a=clamp(a*col.a*behind,0.,1.); float steps=kind==9?40.:14.; a=floor(a*steps+.5+dither*.8)/steps; if(a<=0.) discard; o=vec4(c*a,a*over);
   }
   o=vec4(floor(o.rgb*48.+.5+dither*.6)/48.,o.a);
 }`;
@@ -162,7 +173,9 @@ export class Air {
   begin(w: number, h: number) { this.w = w; this.h = h; this.count = this.cover = 0; for (const r of this.rows) r.length = 0; }
   /** Queues a piece at a place on the screen. Returns whether there was room for it. */
   add(kind: AirKind, p: Piece) {
-    const m = Math.max(p.hw, p.hh) * 1.5, area = 4 * p.hw * p.hh;
+    const m = Math.max(p.hw, p.hh) * 1.5, across = (at: number, half: number, end: number) => Math.max(0, Math.min(end, at + half) - Math.max(0, at - half));
+    // A bank is far larger than the screen, so only what shows of it counts.
+    const area = kind === 'bank' ? across(p.x, p.hw, this.w) * across(p.y, p.hh, this.h) : 4 * p.hw * p.hh;
     if (p.alpha <= 0.01 || p.x < -m || p.y < -m || p.x > this.w + m || p.y > this.h + m) return true;
     if (this.count >= MAX_AIR || this.cover + area > MAX_COVER) return false;
     this.count++;

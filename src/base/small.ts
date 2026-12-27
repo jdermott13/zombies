@@ -2,11 +2,12 @@ import type { Sound } from '../core/audio';
 import { angleTo, turn } from '../core/math';
 import { place, type Art } from '../game/art';
 import { desk, type Story } from '../game/clues';
-import { HoundRig, drawHound } from '../game/figures';
+import { HoundRig } from '../game/figures';
 import type { Foe } from '../game/game';
 import type { Canvas, Part } from '../game/parts';
 import type { Pt } from '../map/world';
 import { STATION } from '../maps/station';
+import { drawCoat } from './coat';
 import { heard, type Home } from './home';
 import type { Scale } from './scale';
 
@@ -49,6 +50,7 @@ export class Small implements Part {
     this.stage = this.open ? 'home' : 'none';
     const at = this.open ? MAT : AWAY;
     this.it = { kind: 'hound', ...at, vx: 0, vy: 0, a: this.open ? 0.5 : -Math.PI / 2, hp: 1, step: 0, trait: 0.31, arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0, mode: 0, clock: 0, tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0 };
+    this.rig.update(1 / 60, this.it, { coil: this.open ? 0.8 : 0, leap: false, reel: 0, call: 0 });
     if (this.has('b') && !this.open) this.walkOff();
     spots.add(
       { at: [dish], r: 40, label: () => this.carried ? undefined : this.dish === 'over' ? 'Turn it over' : this.dish === 'up' ? 'Pick it up' : undefined, act: () => { if (this.dish === 'over') this.dish = 'up'; else { this.dish = 'carried'; this.carried = 'dish'; } this.cues.push('tin'); } },
@@ -149,7 +151,7 @@ export class Small implements Part {
     if (this.dish !== 'carried') put(this.dish === 'over' ? 'dish0' : this.has('a') && !this.has('b') ? 'dish2' : 'dish1', this.dish === 'step' ? step : dish, 0.4, 0.5);
     if (this.carried !== 'bell') put('handBell', sill, -0.7, 18);
     put(this.open ? 'hatch1' : 'hatch0', hatch, 0, 0.5, 0.8);
-    if (this.stage === 'coming' || this.stage === 'resting' || this.stage === 'going' || this.stage === 'home') drawHound(gfx, this.it.x - cam.x, this.it.y - cam.y, this.it, this.rig, true, [1.1, 1, 0.85]);
+    if (this.stage === 'coming' || this.stage === 'resting' || this.stage === 'going' || this.stage === 'home') drawCoat(gfx, this.it.x - cam.x, this.it.y - cam.y, this.it, this.rig, this.rig.coil.x / 0.8);
   }
   above({ gfx, cam }: Canvas) {
     const p = this.h.g.player, a = p.a + 0.9;

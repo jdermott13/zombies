@@ -13,7 +13,7 @@ const pin = (q: Clay, x: number, y: number, z: number, c = hex('7c2620')) => q.b
 
 /** Letters for painted signs, five wide and seven high. */
 const LETTERS: Record<string, string> = {
-  D: '11110100011000110001100011000111110', L: '10000100001000010000100001000011111', V: '10001100011000110001100010101000100',
+  M: '10001110111010110101100011000110001', D: '11110100011000110001100011000111110', L: '10000100001000010000100001000011111', V: '10001100011000110001100010101000100',
   A: '01110100011000111111100011000110001', C: '01110100011000010000100001000101110', E: '11111100001000011110100001000011111', G: '01110100011000010111100011000101110', H: '10001100011000111111100011000110001', I: '11111001000010000100001000010011111',
   N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100', W: '10001100011000110101101011101110001', '.': '00000000000000000000000000110001100',
 };
@@ -84,15 +84,52 @@ function barrier() {
   for (const x of [20, 74]) { q.slab(x, 0, 1.4, 4.4, 26, 3, 0.5, steel, { gloss: 0.7 }); q.blob(x, 0, 2, 2, 29, 2, hex('7c1a12'), { gloss: 1 }); }
   return q;
 }
-/** Leaning against the wall: pegs, felt and room for more than hangs there. */
-function rack() {
-  const q = new Clay(148, 52);
-  for (let i = 0; i < 4; i++) q.slab(0, -16.5 + i * 11, 70, 5.2, 5 + (3 - i) * 2.4, 3, 0.7, grain(hex('4b3725'), 60 + i), { id: 1, rough: 0.4 });
-  for (const y of [-23, 23]) q.slab(0, y, 72, 2.2, y < 0 ? 14 : 5, 4, 0.7, grain(hex('5f4a30'), y), { id: 2 });
-  for (const x of [-71, 0, 71]) q.slab(x, 0, 2.2, 24, 8, 8, 0.7, grain(hex('5f4a30'), x), { id: 2 });
-  // Pale shapes where things used to hang.
-  q.paint((x, y, c, _z, id) => { if (id !== 1) return; const g = Math.abs(y - 9) < 2 && x > -60 && x < -16, b = (Math.abs(y - 9) < 1.4 && x > 16 && x < 50) || Math.hypot((x - 54) / 1, (y - 9) / 1.5) < 5; return g || b ? mix(c, hex('7d6746'), 0.35) : undefined; });
-  for (const y of [-10, 9]) for (const x of [-52, -24, 22, 48]) { q.limb(x, y, 1.3, 14, x, y + 4.4, 1.3, 18, brass, { gloss: 0.9 }); q.blob(x, y + 4.6, 1.8, 1.8, 18, 1.4, brass, { gloss: 1 }); }
+/** A steel locker for whatever there is to carry: four shut doors, so it looks the same however much is in it. */
+function locker() {
+  const q = new Clay(152, 56), d = new Dice(931);
+  q.slab(0, 0, 73, 25, 0, 14, 1.6, painted(24, hex('2f3b36')), { id: 1, gloss: 0.4 });
+  for (let i = 0; i < 4; i++) {
+    const x = -53.4 + i * 35.6;
+    q.slab(x, 1, 16.4, 21.4, 14, 3, 1, (px, py, t) => dim(mix(hex('43534a'), rust, smooth(0.54, 0.68, fbm(px * 0.1 + i * 3, py * 0.14 + 5))), 0.68 + noise(px * 0.6, py * 0.6) * 0.18 + t.dome * 0.16), { id: 2, gloss: 0.45 });
+    for (let k = 0; k < 4; k++) q.crease(x - 8, -16 + k * 3, x + 8, -16 + k * 3, 0.7, -1.4, 2, hex('0f1412'), 0.9);
+    // Hinges on one side, a latch on the other, and the paint worn off round it.
+    const s = i % 2 ? 1 : -1; for (const y of [-14, 15]) q.slab(x + s * 15.6, y, 1.4, 3.4, 16, 2.4, 0.5, steel, { gloss: 0.8 });
+    q.paint((px, py, c, _z, id) => id === 2 ? mix(c, hex('7f8684'), 0.6 * (1 - smooth(1.5, 5, Math.hypot(px - x + s * 12, (py - 13) * 0.8)))) : undefined, [x - 17, 5, x + 17, 21]);
+    q.limb(x - s * 12, 11, 1.2, 19, x - s * 12, 16, 1.2, 19, steel, { gloss: 1 });
+  }
+  write(q, 'ARMS', 0, 1, 1.9, hex('b3aa86'));
+  q.slab(0, -24.4, 74, 2.4, 13, 6, 0.8, painted(25, hex('2f3b36')), { id: 3, gloss: 0.4 });
+  for (let i = 0; i < 6; i++) { const x = d.in(-64, 64), y = d.in(-10, 18); q.crease(x, y, x + d.in(-7, 7), y + d.in(-3, 3), 0.4, -0.4, 2, hex('8a8f8b'), 0.5); }
+  return q;
+}
+/** A bare table: three boards and nothing else. */
+function bareTable() {
+  const q = new Clay(82, 36), d = new Dice(937);
+  for (const x of [-33, 33]) q.slab(x, 0, 2.4, 13, 0, 12, 0.6, grain(hex('46331f'), x));
+  for (let i = 0; i < 3; i++) q.slab(0, -9.6 + i * 9.6, 37.6, 4.6, 12, 4, 0.7, grain(mix(hex('553b25'), hex('644a30'), d.next()), 140 + i), { id: 1, rough: 0.3 });
+  for (const x of [-33, 33]) for (let i = 0; i < 3; i++) q.blob(x, -9.6 + i * 9.6, 0.8, 0.8, 15.6, 0.8, steel, { gloss: 0.8 });
+  return q;
+}
+/** What a tractor pulls with: the bare frame behind the cab, two driven axles, and the greased plate a trailer locks onto. Faces right, like the cab. */
+function hitch() {
+  const q = new Clay(124, 112), d = new Dice(939), tyre: Fill = (x, y) => dim(hex('191a1b'), 0.7 + 0.45 * Math.abs(Math.sin(x * 1.05)) + noise(x, y) * 0.1), frame = iron(hex('3a3b3a')), plate: Fill = (x, y, t) => dim(hex('34383a'), 0.72 + fbm(x * 0.3, y * 0.3) * 0.25 + t.dome * 0.2);
+  for (const x of [8, -31]) {
+    q.limb(x, -34, 4.6, 6, x, 34, 4.6, 6, frame, { id: 1, gloss: 0.4 }); q.blob(x, 0, 9, 8, 3, 12, frame, { id: 1, gloss: 0.5 });
+    // Two tyres to a side.
+    for (const s of [-1, 1]) for (const y of [26.5, 41.5]) { q.slab(x, s * y, 18, 7, 0, 22, 3.4, tyre, { id: 2 }); for (const g of [-3, 0, 3]) q.crease(x - 16, s * y + g, x + 16, s * y + g, 0.5, -1.2, 2, hex('08090a')); }
+  }
+  for (const s of [-1, 1]) { q.slab(0, s * 14, 58, 3.4, 9, 9, 0.8, frame, { id: 3, gloss: 0.45 }); for (let x = -52; x < 56; x += 9) q.blob(x, s * 14, 0.9, 0.9, 18, 0.8, steel, { gloss: 0.8 }); }
+  for (const x of [-56, -12, 28, 48]) q.slab(x, 0, 2.6, 13, 9, 7, 0.6, frame, { id: 3, gloss: 0.4 });
+  // Flaps behind the last wheels, and a lamp by each.
+  for (const s of [-1, 1]) { q.slab(-54, s * 34, 1.6, 13, 4, 16, 0.6, hex('141413'), { id: 4 }); q.slab(-57, s * 34, 1.6, 12, 14, 4, 0.6, frame, { gloss: 0.4 }); q.blob(-58, s * 25, 1.6, 2.6, 16, 3, hex('6d1712'), { gloss: 1 }); }
+  // The plate, on its two feet, with the slot that guides a pin in from behind.
+  for (const s of [-1, 1]) q.slab(-10, s * 17, 8, 4, 16, 5, 0.8, steel, { gloss: 0.6 });
+  q.slab(-8, 0, 17, 20, 20, 4, 4, plate, { id: 5, gloss: 0.55 }); for (const s of [-1, 1]) q.slab(-29, s * 11.5, 8, 6.5, 19, 4, 3, plate, { id: 5, gloss: 0.55 }, s * 0.16);
+  q.paint((x, y, c, _z, id) => id === 5 && (Math.hypot(x + 6, y) < 4 || (x < -6 && Math.abs(y) < 3 + Math.max(0, -16 - x) * 0.3)) ? hex('050505') : id === 5 && Math.abs(Math.hypot(x + 6, y) - 11) < 1.6 ? mix(c, hex('5d6365'), 0.6) : undefined);
+  // Hoses for a trailer's brakes, hooked up behind the cab.
+  for (const [y, c] of [[-6, '6a1f18'], [0, '26323a'], [6, '2a2a28']] as const) q.path([[56, y, 1.3, 22], [44, y * 1.7, 1.3, 25], [36, y * 0.6, 1.3, 22], [46, y * 0.2, 1.3, 27]], hex(c), { gloss: 0.6 });
+  q.paint((x, y, c, _z, id) => id === 2 || id === 3 ? mix(c, hex('3b2d1f'), 0.6 * smooth(0.45, 0.66, fbm(x * 0.09 + 21, y * 0.09))) : undefined);
+  for (let i = 0; i < 26; i++) { const x = d.in(-50, 52), y = d.in(-16, 16), a = d.in(0, TAU); q.limb(x, y, 0.35, 18, x + Math.cos(a) * 4, y + Math.sin(a) * 4, 0.2, 18, dim(hex('5a4022'), d.in(0.6, 1.1))); }
   return q;
 }
 /** Boards on the wall with the company's sheets pinned over one another, and room left for more. */
@@ -208,5 +245,5 @@ function cot() {
   return q;
 }
 export const pieces: Record<string, Clay> = {
-  siding0: siding(0), siding1: siding(1), siding2: siding(2), sidingEnd: corner(), stationSign: sign(), scaleDeck: deck(), barrier: barrier(), gunRack: rack(), surveyWall: survey(), payDesk: desk(), noticeBoard: notices(), findShelf: shelf(), radio: radio(), weighBeam: beam(), weighWindow: window(), yardLamp: yardLamp(), dummy: dummy(), bottle0: bottle('2f4a34'), bottle1: bottle('4d3116'), can: can(), cot: cot(), roadSign: roadSign(), ...small,
+  siding0: siding(0), siding1: siding(1), siding2: siding(2), sidingEnd: corner(), stationSign: sign(), scaleDeck: deck(), barrier: barrier(), armsLocker: locker(), bareTable: bareTable(), hitch: hitch(), surveyWall: survey(), payDesk: desk(), noticeBoard: notices(), findShelf: shelf(), radio: radio(), weighBeam: beam(), weighWindow: window(), yardLamp: yardLamp(), dummy: dummy(), bottle0: bottle('2f4a34'), bottle1: bottle('4d3116'), can: can(), cot: cot(), roadSign: roadSign(), ...small,
 };

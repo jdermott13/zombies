@@ -23,14 +23,14 @@ export class Toys implements Part {
   private cues: ('click' | 'lever' | 'stove' | 'horn' | 'dial')[] = [];
   private honk = 9;
   constructor(private h: Home) {
-    const { spots, lamps } = h, { stove, lever, desk, wallLamp, radio, truck } = STATION;
+    const { spots, lamps } = h, { stove, lever, desk, wallLamp, radio, hook, truck } = STATION;
     const lamp = (id: LampId, cue: 'click' | 'lever' | 'stove', words: (on: boolean) => string, at: { x: number; y: number }, r?: number) => spots.add({ at: [at], r, label: () => words(lamps.on[id]), act: () => { lamps.turn(id); this.cues.push(cue); } });
     const lantern = (on: boolean) => on ? 'Put out the lantern' : 'Light the lantern';
     lamp('stove', 'stove', (on) => on ? 'Shut the stove' : 'Open the stove', stove, 48);
     lamp('yard', 'lever', (on) => on ? 'Turn off the yard lamps' : 'Turn on the yard lamps', { x: lever.x, y: lever.y - 28 }, 34);
     lamp('desk', 'click', lantern, { x: desk.x + 76, y: desk.y + 18 });
     lamp('wall', 'click', lantern, { x: wallLamp.x, y: wallLamp.y + 46 }, 32);
-    lamp('table', 'click', lantern, { x: radio.x - 46, y: radio.y - 34 }, 30);
+    lamp('table', 'click', lantern, { x: hook.x, y: hook.y - 36 }, 30);
     spots.add({ at: [{ x: radio.x + 14, y: radio.y - 34 }], r: 34, label: () => this.dial ? 'Turn the dial' : 'Turn on the radio', act: () => { this.dial = (this.dial + 1) % (STATIC + 1); this.note = this.beats = this.wait = 0; this.cues.push('dial'); } });
     spots.add({ at: [{ x: truck.x + 224, y: truck.y + 72 }], r: 44, label: () => 'Sound the horn', act: () => { this.honk = 0; this.cues.push('horn'); } });
   }

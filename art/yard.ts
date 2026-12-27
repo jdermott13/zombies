@@ -112,6 +112,50 @@ function tinBox() { const q = new Clay(18, 18); q.blob(0, 0, 6.6, 6.6, 0, 12, (x
 /** A hand bell on its side. */
 function handBell() { const q = new Clay(26, 16); q.limb(-11, 0, 1.6, 3, -2, 0, 1.3, 4, grain(hex('5d3a20'), 4), { gloss: 0.6 }); q.limb(-2, 0, 2.2, 1.6, 7, 0, 4.4, 0.8, brass, { gloss: 1 }); q.limb(7, 0, 5, 0.4, 9, 0, 6, 0.2, brass, { gloss: 1 }); return q; }
 function paw() { const q = new Clay(10, 10), c = hex('2a2119'); q.blob(-1.2, 0, 1.9, 2.2, 0, 0.3, c, { gloss: 0.3 }); for (const [x, y] of [[1.4, -2.3], [2.6, -0.8], [2.6, 0.8], [1.4, 2.3]] as const) q.blob(x, y, 0.95, 0.8, 0, 0.3, c, { gloss: 0.3 }); return q; }
+/** Short, clean hair, russet over the back and pale underneath. */
+const hair = (pale = 0): Fill => (x, y, t) => {
+  const lie = noise(x * 0.5, y * 2.4) * 0.6 + noise(x * 1.2 + 5, y * 4.2) * 0.4;
+  return dim(mix(mix(hex('5a3018'), hex('9a5f30'), lie), hex('b3a184'), clamp(pale + (1 - t.dome) * 0.2)), 0.72 + t.dome * 0.34);
+};
+/** Rump at -19, chest at 13, as the spine bends it. */
+function coatBody() {
+  const q = new Clay(60, 30), d = new Dice(761);
+  q.path([[-19, 0, 7.2, 2], [-10, 0, 6.6, 3], [-2, 0, 7, 3.2], [8, 0, 8.4, 3], [15, 0, 7.4, 3]], hair(), { id: 1, rough: 0.7 }); q.path([[14, 0, 6.4, 4], [22, 0, 5, 5]], hair(), { id: 1, rough: 0.6 });
+  for (const s of [-1, 1]) { q.blob(-15, s * 5, 6.8, 4, 3, 4.6, hair(), { id: 1, rough: 0.5 }, s * 0.2); q.blob(9.5, s * 5.4, 6, 3.6, 4.4, 4, hair(), { id: 1, rough: 0.5 }, -s * 0.3); }
+  q.paint((x, y, c) => mix(c, hex('32190d'), 0.5 * (1 - smooth(0.6, 2.8, Math.abs(y) + fbm(x * 0.3, y * 0.3) * 1.6)) * smooth(18, 8, x)));
+  for (let i = 0; i < 110; i++) { const x = d.in(-24, 17), s = d.next() < 0.5 ? -1 : 1, w = 6.4 + 1.4 * smooth(0, 9, x); q.limb(x, s * w, 0.5, 4, x - d.in(1.4, 3), s * (w + d.in(0.3, 1.5)), 0.15, 2.5, dim(hex('87603a'), d.in(0.6, 1.2)), { id: 1 }); }
+  // A leather collar, with something brass hung on it.
+  q.all((i, x, y) => { if (q.z[i] < 0 || Math.abs(x - 19.2) > 1.3) return; q.z[i] += 0.7; q.rgb.set(dim(hex('5e1d14'), 0.8 + noise(x * 2, y * 2) * 0.4), i * 3); q.gloss[i] = 0.7; q.id[i] = 5; });
+  q.blob(19.4, 0, 1, 1, 10.4, 1, brass, { gloss: 1 }); q.blob(20.6, 5.6, 1.7, 1.7, 5, 2.4, brass, { gloss: 1 });
+  return q;
+}
+/** Head and closed muzzle, ears folded, nose at +15. */
+function coatHead() {
+  const q = new Clay(40, 26), d = new Dice(763);
+  q.blob(-2, 0, 7, 6.2, 1, 6.4, hair(), { id: 1, rough: 0.5 }); q.limb(-8, 0, 5.4, 1, -2, 0, 5.4, 1, hair(), { id: 1 });
+  q.path([[2, 0, 4.6, 2.4], [8, 0, 3.6, 2.6], [13, 0, 2.9, 2.4]], hair(0.25), { id: 1, rough: 0.4 }); q.blob(14.8, 0, 1.7, 2, 3.4, 1.8, hex('14100e'), { gloss: 1 });
+  // A white blaze between the eyes, gone grey about the mouth.
+  q.paint((x, y, c, _z, id) => id === 1 ? mix(c, hex('b9ad97'), Math.max(0.85 * (1 - smooth(0.9, 2, Math.abs(y) + noise(x, y) * 0.7)) * smooth(-7, -3, x), 0.55 * smooth(8, 13, x))) : undefined);
+  for (const s of [-1, 1]) {
+    q.path([[-3.4, s * 4.8, 2.6, 6], [-5.4, s * 7.8, 2.9, 5], [-4.6, s * 10, 1.4, 3]], (x, y, t) => dim(hair()(x, y, t), 0.6), { id: 2, rough: 0.5 });
+    q.blob(3, s * 3.3, 1.1, 1, 5.2, 1, hex('1c0f08'), { gloss: 1 }); q.blob(3.3, s * 3.1, 0.35, 0.35, 6.2, 0.4, hex('d9cfae'), { gloss: 1 }); q.limb(0.4, s * 3.3, 0.8, 7, 4.2, s * 2.3, 0.5, 5.6, hair(), { id: 1 });
+  }
+  for (let i = 0; i < 14; i++) { const s = i % 2 ? 1 : -1, x = d.in(9, 12); q.limb(x, s * 2.4, 0.2, 3.4, x + d.in(-1, 1.5), s * d.in(4.6, 6), 0.1, 2.4, hex('8d8473')); }
+  return q;
+}
+/** Hip at -14, paw at 12, with a white foot. */
+function coatLeg() {
+  const q = new Clay(38, 14);
+  q.path([[-14, 0, 5.2, 1], [-7, 0, 4.3, 1], [1, 0, 3, 1], [10, 0, 2.6, 0.8]], hair(0.1), { id: 1, rough: 0.4 }); q.blob(12.6, 0, 3.6, 3.1, 0.3, 2.4, hair(0.7), { id: 1 });
+  q.paint((x, y, c) => mix(c, hex('b0a48d'), 0.8 * smooth(4, 9, x + noise(x, y) * 3))); for (const y of [-1.1, 1.1]) q.crease(13, y, 16, y * 1.2, 0.4, -0.7, 1, hex('4a3a2c'));
+  return q;
+}
+function coatTail() {
+  const q = new Clay(34, 16), d = new Dice(765);
+  q.path([[-13, 0, 2.8, 1.2], [-3, 0, 3.2, 1.2], [6, 0, 2.8, 1], [12, 0, 1.2, 1]], hair(), { id: 1, rough: 0.5 });
+  for (let i = 0; i < 120; i++) { const x = d.in(-11, 12), s = d.next() < 0.5 ? -1 : 1, w = 2.8 - Math.max(0, x) * 0.1; q.limb(x, s * w * 0.6, 0.5, 2, x + d.in(1.6, 3.6), s * (w + d.in(0.2, 1.9)), 0.15, 1, dim(mix(hex('87603a'), hex('b3a184'), smooth(5, 11, x)), d.in(0.65, 1.2)), { id: 1 }); }
+  return q;
+}
 /** A steel plate. */
 function hatch(open: boolean) {
   const q = new Clay(open ? 60 : 44, 78);
@@ -129,5 +173,5 @@ function beamArm() { const q = new Clay(92, 18); q.limb(-41, 0, 1.5, 3, 41, 0, 1
 function tuft() { const q = new Clay(10, 6), d = new Dice(761); for (let i = 0; i < 6; i++) q.limb(d.in(-4, 0), d.in(-1.6, 1.6), 0.35, 0.6, d.in(0, 4), d.in(-1.6, 1.6), 0.25, 1, dim(hex('9a8344'), d.in(0.7, 1.1))); q.blob(0, 0, 1.6, 1.2, 0.4, 0.8, cloth(hex('4a3f2a'), hex('6f6146'))); return q; }
 
 export const pieces: Record<string, Clay> = {
-  slips: slips(), tag: tag(), below: below(), spike: spike(), mark: mark(), dish0: dish(0), dish1: dish(1), dish2: dish(2), tinBox: tinBox(), handBell: handBell(), paw: paw(), hatch0: hatch(false), hatch1: hatch(true), throwSwitch: throwSwitch(), knock: knock(), beamArm: beamArm(), tuft: tuft(),
+  slips: slips(), tag: tag(), below: below(), spike: spike(), mark: mark(), dish0: dish(0), dish1: dish(1), dish2: dish(2), tinBox: tinBox(), handBell: handBell(), paw: paw(), hatch0: hatch(false), hatch1: hatch(true), throwSwitch: throwSwitch(), knock: knock(), beamArm: beamArm(), tuft: tuft(), coat0: coatBody(), coat1: coatHead(), coat2: coatLeg(), coat3: coatTail(),
 };

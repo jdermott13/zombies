@@ -50,10 +50,10 @@ export class Sheets {
       if (owned(id)) {
         e.append(make('b', { textContent: GEAR[id].name }), picture(HOLDS[id].art), make('span', { textContent: GEAR[id].text }));
         e.addEventListener('click', () => { choose(slot, id === FIRST[slot] ? undefined : id); this.on.armed(picked()); this.rack(); });
-      } else if (f) e.append(make('b', { textContent: 'Empty hook' }), make('span', { textContent: `${UNLOCKS[f].goal}${progress(f)}.` }));
+      } else if (f) e.append(make('b', { textContent: 'Not earned yet' }), make('span', { textContent: `${UNLOCKS[f].goal}${progress(f)}.` }));
       body.append(e);
     }
-    this.show('Weapon rack', 'One gun and one blade go with you. Every upgrade works on all of them.', body);
+    this.show('Weapon locker', 'One gun and one blade go with you. Every upgrade works on all of them.', body);
   }
   survey() {
     const now = chosen(), open = DESTINATIONS.filter((d) => d.open()), body = make('div', { className: 'hooks' });
