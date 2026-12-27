@@ -60,6 +60,8 @@ export const landing: MapPack = {
   },
   finds: L.finds,
   low: ({ river, place, noise }) => place === 'barge' || place === 'dock' ? river < 60 : place === 'street' || place === 'warehouse' || (place !== 'chapel' && river < 210 + noise * 150),
+  // The street never quite drains.
+  pools: ({ place, noise }) => place === 'street' ? Math.min(0.42, Math.max(0, (noise - 0.4) * 3.4)) : 0,
   // One string of logs runs along the river from deck to deck, past whatever has been blocked on land.
   rafts(land, sites) {
     const at = (id: string, x: number, y: number) => { const s = sites.find((q) => q.id === id)!, c = Math.cos(s.a), n = Math.sin(s.a), m = s.flip ? -1 : 1; return { x: s.x + x * m * c - y * n, y: s.y + x * m * n + y * c }; };

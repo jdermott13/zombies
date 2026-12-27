@@ -48,8 +48,9 @@ export class Plan {
       }
       run(from, half);
     }
+    const n = this.paint.length;
     if (floor) this.floor(x, y, w, h, floor);
-    return this;
+    return kind === 'wall' ? this.roofed(n) : this;
   }
   /** A doorway in a wall. What is left of its door is worked out once everything else is in place. */
   door(x: number, y: number, wide: number, into: Side) {
@@ -109,6 +110,8 @@ export class Plan {
     }
     return this;
   }
+  /** Puts a roof over the floors laid so far, or over those since the nth board. */
+  roofed(from = 0) { for (const f of this.paint.slice(from)) f.roof = true; return this; }
   /** Moves everything so far, to put a lopsided place back in the middle of its ground. */
   shift(dx: number, dy: number) {
     for (const list of [this.blocks, this.paint, this.lamps, this.decor, this.clearings, this.spots, this.doors]) for (const o of list) { o.x += dx; o.y += dy; }

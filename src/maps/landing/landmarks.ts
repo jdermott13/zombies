@@ -42,7 +42,7 @@ export const barge: Version[] = [
   },
   // Broken across the middle, with the two halves lying at an angle.
   (p) => {
-    p.floor(-200, -10, 360, 220).wall(-380, -120, -30, -120).wall(-380, -120, -380, -30).wall(-380, 60, -380, 100).wall(-380, 100, -260, 100).wall(-172, 100, -20, 100);
+    p.floor(-200, -10, 360, 220).roofed().wall(-380, -120, -30, -120).wall(-380, -120, -380, -30).wall(-380, 60, -380, 100).wall(-380, 100, -260, 100).wall(-172, 100, -20, 100);
     p.door(-380, 15, 90, 'e').door(-216, 100, 88, 'n');
     p.room(215, 20, 330, 210, [['w', 10, 110], ['s', 60, 84], ['e', 0, 84]]);
     for (const x of [-325, -222, -119]) bunk(p, x, -93);

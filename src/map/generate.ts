@@ -436,7 +436,9 @@ function soak(t: Terrain, pack: MapPack, land: Land, sites: Site[], dry: Uint8Ar
     // Neighbouring points along a river are close together, so every sixth is near enough.
     for (const s of wide) for (let k = 0; k < s.pts.length; k += 6) river = Math.min(river, Math.hypot(s.pts[k].x - x, s.pts[k].y - y) - s.r);
     const place = sites.find((s) => gap(s, { x, y }) < reach(s, { x, y }) + 30)?.id;
-    if (pack.low!({ river, place, noise: noise(x / 190 + 5, y / 190 + 90) })) under[i] = 1;
+    if (!pack.low!({ river, place, noise: noise(x / 190 + 5, y / 190 + 90) })) continue;
+    under[i] = 1;
+    if (pack.pools && t.walk[i] > 0) t.wet[i] = Math.max(t.wet[i], pack.pools({ place, noise: noise(x / 120 + 33, y / 120 + 7) * 0.8 + noise(x / 40, y / 40 + 60) * 0.2 }));
   }
   t.flood = scaled(signedDistance(under, t.cols, t.rows));
   for (let i = 0; i < n; i++) t.flood[i] = Math.min(SWELL, t.flood[i]);
