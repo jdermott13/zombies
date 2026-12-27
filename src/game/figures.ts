@@ -11,7 +11,7 @@ export const SIZE = 0.88;
 const ARM = [17, 17.8] as const;
 
 /** Draws parts in a body's own frame: +x is forward and +y is its right hand. */
-class Frame {
+export class Frame {
   private c: number;
   private s: number;
   constructor(private gfx: Renderer, private x: number, private y: number, readonly a: number, private tint: Tint, private size = SIZE) { this.c = Math.cos(a); this.s = Math.sin(a); }
@@ -27,7 +27,7 @@ class Frame {
   /** A new frame turned about this one's middle. */
   turned(by: number, x = 0, y = 0, size = 1) { const p = this.at({ x, y }); return new Frame(this.gfx, p.x, p.y, this.a + by, this.tint, this.size * size); }
 }
-const spin = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
+export const spin = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 
 /** Legs that show under a walking body: cloth from hip to ankle, then the boot, which points between the way it faces and the way it goes. */
 function legs(f: Frame, walk: Walker, x: number, y: number, a: number, leg: Art, boot: Art, turnOut: readonly [number, number], heading: number, size = SIZE) {
@@ -162,7 +162,7 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
 }
 
 // --- people, and what each kind of infection has made of them ---
-export type Person = Exclude<Kind, 'hound'>;
+export type Person = Exclude<Kind, 'hound' | 'haul'>;
 interface Build {
   body: Art; chest: Art; head: Art; face: Art; arm: Art; thigh: Art; foot: Art; loose: Art; legs: readonly Art[]; oneLeg: readonly Art[]; noLegs: Art;
   size: number; /** How far each foot turns out. */ turnOut: readonly [number, number]; /** Half the width across its shoulders. */ broad: number;

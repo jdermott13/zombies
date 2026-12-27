@@ -1,9 +1,9 @@
 import { Game, MAX_HP, idle } from '../src/game/game';
-import { INFECTED, type Kind } from '../src/game/infected';
+import { CROWD } from '../src/game/infected';
 import type { UpgradeId } from '../src/game/upgrades';
 
 const STEP = 1 / 60;
-const KINDS = Object.keys(INFECTED) as Kind[];
+const KINDS = CROWD;
 
 /** Fires a build into the same crowd every time: rifle, swap, hatchet, swap. Reports what it did, in enough detail to compare. */
 export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4) {

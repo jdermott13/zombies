@@ -4,6 +4,7 @@ import type { Sound } from '../core/audio';
 import { angleTo, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
+import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
 import { Scenery } from './scenery';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
@@ -46,7 +47,7 @@ export class View {
   private lays = new WeakMap<Corpse, Lay>();
   /** Bodies that got up again, and how they had been lying. */
   private risen = new Map<number, Lay>();
-  private rigs = new WeakMap<Foe, PersonRig | HoundRig>();
+  private rigs = new WeakMap<Foe, PersonRig | HoundRig | HaulRig>();
   private me = new PlayerRig();
   /** A freeze that waits until the blade is seen to land. */
   private bite = 0;
@@ -109,6 +110,7 @@ export class View {
         break;
       case 'wound': this.spray(e.x, e.y, e.a, e.heavy ? 14 : 8); break;
       case 'sever': {
+        if (e.kind === 'haul') break;
         this.spray(e.x, e.y, e.a, 12);
         if (e.kind === 'hound') this.fling(e.x, e.y, e.a, e.limb === 'head' ? 'hdHead' : 'hdLeg', SIZE);
         else { const b = BUILDS[e.kind]; this.fling(e.x, e.y, e.a, e.limb === 'arm' ? b.arm : e.limb === 'leg' ? b.loose : b.head, b.size); }
@@ -133,10 +135,18 @@ export class View {
         }
         break;
       case 'round': sound.whistle(); break;
-      case 'voice': case 'rise': sound.voice(e.kind, pan(e.x), dist(e)); break;
+      case 'voice': case 'rise': if (e.kind !== 'haul') sound.voice(e.kind, pan(e.x), dist(e)); break;
       case 'lunge': sound.snap(pan(e.x)); break;
       case 'strike': if (!e.hit) sound.miss(pan(e.x)); break;
-      case 'windup': sound.coil(e.kind, pan(e.x), INFECTED[e.kind].windup); break;
+      case 'windup': if (e.kind !== 'haul') sound.coil(e.kind, pan(e.x), INFECTED[e.kind].windup); break;
+      case 'haul':
+        if (e.what === 'crash' || e.what === 'torn' || e.what === 'fall') { camera.kick(e.a, 6); this.freeze = e.what === 'crash' ? 0 : 0.07; }
+        else if (e.what === 'miss' && e.move === 'maul') camera.kick(e.a, 3);
+        if (e.what === 'torn' || e.what === 'fall') {
+          this.spray(e.x, e.y, e.a, 26);
+          for (let i = 0; i < 9; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.6, 1.5));
+        }
+        break;
       case 'death': sound.voice('listener', 0, 0); break;
     }
   }
@@ -150,6 +160,8 @@ export class View {
   private falls(k: Corpse, a: number, blade: boolean): Lay {
     // A dog just rolls onto its side where it was heading.
     if (k.foe.kind === 'hound') return { a: k.a + (k.foe.trait - 0.5) * 0.5, up: false, pose: Math.floor(k.foe.trait * 997) };
+    // The boss drops where it stands.
+    if (k.foe.haul) return { a: k.a, up: false, pose: 0 };
     const front = Math.cos(a - k.a) < 0.2, slump = front && blade && k.foe.trait < 0.35;
     return { a: (slump ? k.a : a) + (k.foe.trait - 0.5) * 0.7, up: front && !slump, pose: Math.floor(k.foe.trait * 997) };
   }
@@ -171,7 +183,10 @@ export class View {
     this.sinceShot += dt;
     if (this.bite > 0 && (this.bite -= dt) <= 0) this.freeze = 0.05;
     this.me.update(dt, this.stance(), (this.sinceShot - 0.17) / 0.33);
-    for (const f of this.g.foes) this.rig(f).update(dt, f, this.doing(f));
+    for (const f of this.g.foes) {
+      const rig = this.rig(f);
+      if (rig instanceof HaulRig) { rig.look = angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x)); rig.update(dt, f); } else rig.update(dt, f, this.doing(f));
+    }
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
@@ -219,7 +234,7 @@ export class View {
     }
   }
   private settle(k: Corpse) {
-    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.kind === 'hound' ? 0.6 : 0.95 });
+    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.haul ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95 });
     this.pressed.push(k);
   }
 
@@ -333,10 +348,10 @@ export class View {
     place(this.gfx, kind === 'bench' ? 'workbench' : kind === 'grindstone' ? 'grindstone' : 'aidbox', x, y, a, 0, { sx: kind === 'aid' ? 1.15 : 1.26 });
   }
   /** 0 to 1 as an attack gets closer. The body tells it: it coils back, shudders, and the growth splits open. */
-  private coil(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / INFECTED[f.kind].windup : 0; }
+  private coil(f: Foe) { return f.haul ? f.haul.coil : f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / (f.elite?.act === 'crouch' ? f.elite.long : INFECTED[f.kind].windup) : 0; }
   /** Darkens under a body until the ground around it is soaked. */
   private bleed(cam: { x: number; y: number }, k: Corpse, age: number) {
-    const size = (k.foe.kind === 'hound' ? 0.6 : 0.95) * (1 - Math.exp(-age * 0.9)) + 0.12;
+    const size = (k.foe.haul ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95) * (1 - Math.exp(-age * 0.9)) + 0.12;
     place(this.gfx, k.foe.trait > 0.5 ? 'pool0' : 'pool1', k.x - cam.x + Math.cos(this.lay(k).a) * 8, k.y - cam.y + Math.sin(this.lay(k).a) * 8, k.foe.trait * 6, 0, { sx: size });
   }
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
@@ -347,7 +362,8 @@ export class View {
   }
   private resting(x: number, y: number, k: Corpse, flat: number, tint: Tint) {
     const has = { arms: k.foe.arms, legs: k.foe.legs, head: k.head };
-    if (k.foe.kind === 'hound') drawDeadHound(this.gfx, x, y, this.lay(k), flat, has, tint); else drawLying(this.gfx, x, y, k.foe.kind, this.lay(k), flat, has, tint);
+    if (k.foe.kind === 'haul') { const rig = this.rigs.get(k.foe); drawDeadHaul(this.gfx, x, y, k.foe, rig instanceof HaulRig ? rig : undefined, this.lay(k).a, flat, tint); }
+    else if (k.foe.kind === 'hound') drawDeadHound(this.gfx, x, y, this.lay(k), flat, has, tint); else drawLying(this.gfx, x, y, k.foe.kind, this.lay(k), flat, has, tint);
   }
   private lay(k: Corpse): Lay {
     let lay = this.lays.get(k);
@@ -356,7 +372,7 @@ export class View {
   }
   private rig(f: Foe) {
     let rig = this.rigs.get(f);
-    if (!rig) this.rigs.set(f, rig = f.kind === 'hound' ? new HoundRig() : new PersonRig(f.kind));
+    if (!rig) this.rigs.set(f, rig = f.kind === 'haul' ? new HaulRig() : f.kind === 'hound' ? new HoundRig() : new PersonRig(f.kind));
     return rig;
   }
   private doing(f: Foe): Doing { return { coil: f.lunge > 0 ? 0 : this.coil(f), leap: f.lunge > 0 || f.swipe > 0, reel: this.waking(f) ? 0 : Math.min(1, f.stagger / 0.16) }; }
@@ -369,6 +385,7 @@ export class View {
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Rot yellows whatever it has touched.
     const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
+    if (rig instanceof HaulRig) { if (!rig.walk.feet.length) rig.update(1 / 60, f); drawHaul(this.gfx, x, y, f, rig, tint); this.quills(f, x, y, 24); return; }
     if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
     if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
     else {
@@ -376,7 +393,12 @@ export class View {
       if (wake > 0.45 && lay) drawLying(this.gfx, x, y, rig.kind, lay, (wake - 0.45) / 0.4, has, tint);
       else drawPerson(this.gfx, x, y, f, rig, has, tint, wake / 0.45, lay ? lay.a - f.a : 0);
     }
-    for (let i = 0; i < Math.min(5, f.barbs); i++) { const a = i * 2.2 + f.trait * 6; place(this.gfx, 'quill', x + Math.cos(f.a + a) * 8, y + Math.sin(f.a + a) * 8, f.a + a, 34, { sx: 0.8 }); }
+    if (f.elite) drawCrest(this.gfx, x, y, f, this.g.time, tint);
+    this.quills(f, x, y, 8);
+  }
+  /** Barbs left standing in a body. */
+  private quills(f: Foe, x: number, y: number, r: number) {
+    for (let i = 0; i < Math.min(5, f.barbs); i++) { const a = i * 2.2 + f.trait * 6; place(this.gfx, 'quill', x + Math.cos(f.a + a) * r, y + Math.sin(f.a + a) * r, f.a + a, 34, { sx: 0.8 }); }
   }
   private playerShape(cam: { x: number; y: number }) {
     const { g, gfx } = this, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? 1.7 : 1;
