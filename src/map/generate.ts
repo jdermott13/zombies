@@ -16,6 +16,8 @@ const TRAIL = 54;       // half the width of a trail
 const COARSE = 40;      // grid used to find routes
 const STEP = 14;        // spacing of points along trails and roads
 const EDGE = 170;       // woods left around the outside
+/** A river wider than this from its middle is never bridged. */
+const WIDE = 90;
 const PRICES = [500, 750, 1000, 1250, 1500];
 
 export class Reject extends Error {}
@@ -182,7 +184,7 @@ function terrainCost(pack: MapPack, land: Land, noise: Noise) {
     }
   };
   // Creeks are crossed squarely or not at all, and the road never.
-  for (const s of land.streams) paint(s.pts, 55, (c) => c && Math.max(c, 16));
+  for (const s of land.streams) if (s.r > WIDE) paint(s.pts, s.r + 60, () => 0); else paint(s.pts, 55, (c) => c && Math.max(c, 16));
   paint(land.road, land.roadWidth + 90, () => 0);
   return cost;
 }
