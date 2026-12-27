@@ -180,8 +180,8 @@ export class Arena {
         o.y += gy / g * (r - d);
       }
     }
-    // Rising water nudges. It never throws.
-    if (tidal) { const d = Math.hypot(o.x - x, o.y - y), k = Math.min(1, 10 / (d || 1)); o.x = x + (o.x - x) * k; o.y = y + (o.y - y) * k; }
+    // Rising water nudges, too gently to force him through a gap. It never throws.
+    if (tidal) { const d = Math.hypot(o.x - x, o.y - y), k = Math.min(1, (this.rising ? 3 : 10) / (d || 1)); o.x = x + (o.x - x) * k; o.y = y + (o.y - y) * k; }
     for (const b of this.around(o.x, o.y)) {
       if (foe && (b.gate ? !b.gate.shut : climbing && b.low)) continue;
       const [c, s] = this.spin.get(b)!, wx = o.x - b.x, wy = o.y - b.y, lx = wx * c + wy * s, ly = wy * c - wx * s;
