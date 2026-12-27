@@ -286,9 +286,15 @@ export class Game {
     p.step += pace * dt * 0.07;
     if (pace > 110) this.makeNoise(110);
 
-    if (c.aim) p.a = turn(p.a, this.assist(Math.atan2(c.ay, c.ax)), dt * 16);
-    else if (c.move) p.a = turn(p.a, Math.atan2(c.my, c.mx), dt * 7);
-    if (c.fire && !this.load && this.arsenal.cool <= 0 && p.dodge <= 0) this.arsenal.attack();
+    const starting = c.fire && !this.load && this.arsenal.cool <= 0 && p.dodge <= 0, on = this.arsenal.beaming;
+    let facing = true;
+    if (c.aim) {
+      // An attack always goes where it is pointed. It whips round first, and never starts halfway through a turn.
+      const to = this.assist(Math.atan2(c.ay, c.ax));
+      p.a = turn(p.a, to, dt * (starting && !on ? 60 : 16));
+      facing = on || Math.abs(angleTo(p.a, to)) < 0.05;
+    } else if (c.move) p.a = turn(p.a, Math.atan2(c.my, c.mx), dt * 7);
+    if (starting && facing) this.arsenal.attack();
     if (!this.healthy) for (const b of this.bandages) if (Math.hypot(b.x - p.x, b.y - p.y) < 24) { this.bandages.splice(this.bandages.indexOf(b), 1); this.heal(1); break; }
   }
   makeNoise(loud: number) {
@@ -299,11 +305,12 @@ export class Game {
   /** Bends the aim toward a target already close to the line of attack. */
   private assist(a: number) {
     if (!this.helped) return a;
-    const p = this.player, blade = this.weapon === 'hatchet';
-    let best = blade ? 0.6 : 0.2, out = a;
+    const p = this.player, blade = this.weapon === 'hatchet', charge = blade && this.arsenal.blade.form === 'rush';
+    // A charge takes the player with it, so it is bent no more than a shot is.
+    let best = blade && !charge ? 0.6 : 0.2, out = a;
     for (const f of this.foes) {
       const d = Math.hypot(f.x - p.x, f.y - p.y), diff = angleTo(a, Math.atan2(f.y - p.y, f.x - p.x));
-      if (d < (blade ? (this.arsenal.blade.form === 'rush' ? 150 : 34 + this.arsenal.bladeGear.reach) : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
+      if (d < (blade ? (charge ? 150 : 34 + this.arsenal.bladeGear.reach) : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
     }
     return out;
   }

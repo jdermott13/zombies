@@ -37,8 +37,9 @@ export interface BladeBuild {
   reach: number;
   echo: number;
   echoPower: number;
-  /** Every how many swings one goes all the way round; 0 for never. */
+  /** Whether every swing goes all the way round, by how many are owned. */
   turn: number;
+  /** How hard a full turn hits whoever an ordinary swing would miss, next to the ones ahead. */
   turnPower: number;
   spray: number;
   hook: number;
@@ -84,8 +85,8 @@ export const MAX_TEETH = 3;
 export const MAX_VOLLEY = 5, CHATTER = 12;
 /** How far the hatchet's fusions can build up. */
 export const WOUNDS = 10, WEIGHTS = 6;
-/** The most bodies one roar can swell from. */
-export const CHEST = 6;
+/** The most bodies one roar can swell from, and how much each is worth. */
+export const CHEST = { most: 6, each: 0.5 } as const;
 
 /** What is left of a walk through roots this deep. */
 export const drag = (n: number) => 1 / (1 + 0.6 * n);
@@ -116,8 +117,8 @@ const PLAIN = {
   // --- hatchet ---
   whetstone: { weapon: 'hatchet', name: 'Whetstone', layer: 'numbers', text: 'More damage.', tint: [0.6, 0.62, 0.66], level: (n) => `+${45 * n}% damage`, apply(b, n) { b.add += 1.125 * n; } },
   longHaft: { weapon: 'hatchet', name: 'Long Haft', layer: 'numbers', text: 'A little more reach, heavier hits, slower swing.', tint: [0.42, 0.28, 0.15], level: (n) => `+${Math.min(3, n) * 10}% reach, +${35 * n}% damage, 15% slower`, apply(b, n) { b.reach += 4.6 * Math.min(3, n); b.add += 0.875 * n; b.rate *= 0.85; } },
-  secondEdge: { weapon: 'hatchet', name: 'Second Edge', layer: 'pattern', text: 'Every cut lands again on the way back.', tint: [0.5, 0.5, 0.55], level: (n) => `Cuts again ${times(Math.min(n, 3))}, ${50 + 50 * Math.max(0, n - 3)}% as hard`, apply(b, n) { b.echo += Math.min(n, 3); b.echoPower = 0.5 + 0.5 * Math.max(0, n - 3); } },
-  fullTurn: { weapon: 'hatchet', name: 'Full Turn', layer: 'pattern', text: 'Every third swing goes all the way round.', tint: [0.45, 0.4, 0.3], level: (n) => `${['Every third swing', 'Every second swing', 'Every swing'][Math.min(n, 3) - 1]} goes all the way round${over(n, 1, 25, 'damage on those')}`, apply(b, n) { b.turn = Math.max(1, 4 - n); b.turnPower = 1 + 0.25 * (n - 1); } },
+  secondEdge: { weapon: 'hatchet', name: 'Second Edge', layer: 'pattern', text: 'Every cut ahead of you lands again on the way back.', tint: [0.5, 0.5, 0.55], level: (n) => `Cuts again ${times(Math.min(n, 3))}, ${50 + 50 * Math.max(0, n - 3)}% as hard`, apply(b, n) { b.echo += Math.min(n, 3); b.echoPower = 0.5 + 0.5 * Math.max(0, n - 3); } },
+  fullTurn: { weapon: 'hatchet', name: 'Full Turn', layer: 'pattern', text: 'Every swing goes all the way round.', tint: [0.45, 0.4, 0.3], level: (n) => `Cuts behind and beside you too, ${10 + 30 * n}% as hard as ahead`, apply(b, n) { b.turn = n; b.turnPower = 0.1 + 0.3 * n; } },
   redSpray: { weapon: 'hatchet', name: 'Red Spray', layer: 'path', text: 'Blood from every cut flies on and slices whatever stands behind.', tint: [0.75, 0.05, 0.08], level: (n) => `Spray hits ${25 + 15 * n}% as hard as the cut`, apply(b, n) { b.spray += n; } },
   hook: { weapon: 'hatchet', name: 'Hook', layer: 'path', text: 'Drags the infected toward you, into the next cut.', tint: [0.3, 0.3, 0.33], level: (n) => `Reaches ${plural(n, 'step')} past the blade. Dragged bodies take +${20 * n}% from cuts`, apply(b, n) { b.hook += n; } },
   rust: { weapon: 'hatchet', name: 'Rust', layer: 'hit', text: 'Cuts keep bleeding.', tint: [0.55, 0.25, 0.1], level: (n) => `Bleeds ${(0.7 * n).toFixed(1)} damage a second for each cut`, apply(b, n) { b.bleed += n; } },
@@ -144,7 +145,7 @@ const FUSED = {
   fruitingBodies: { weapon: 'rifle', of: ['homingSpores', 'sporeLung'], name: 'Fruiting Bodies', layer: 'kill', text: 'Whatever you shoot dead bursts into a small cloud that rots the rest.', tint: [0.62, 0.75, 0.35], level: (n) => `Clouds ${20 + 25 * n}% as strong as a full breath`, apply(b, n) { b.fused.bloom = n; } },
   flashover: { weapon: 'rifle', of: ['pitchRounds', 'arcLamp'], name: 'Flashover', layer: 'kill', text: 'Anything that dies burning goes up all at once, whichever weapon lit it.', tint: [1, 0.55, 0.15], level: (n) => `${2 + 2 * n} damage to everything close by`, apply(b, n) { b.fused.flash = n; } },
   burrs: { weapon: 'rifle', of: ['barbedShot', 'boneShrapnel'], name: 'Burrs', layer: 'kill', text: 'When a body dies with barbs in it, they leap into the ones nearby.', tint: [0.72, 0.5, 0.38], level: (n) => `Into the ${n + 1} nearest, each barb doing ${(0.4 * n).toFixed(1)} damage as it lands`, apply(b, n) { b.fused.burr = n; } },
-  fullChest: { weapon: 'rifle', of: ['pikemansArm', 'bearsLungs'], name: 'Full Chest', layer: 'pattern', text: 'Every body the pike runs through swells the next roar.', tint: [0.68, 0.36, 0.28], level: (n) => `+${25 * n}% on the roar for each body, up to ${CHEST}`, apply(b, n) { b.fused.chest = n; } },
+  fullChest: { weapon: 'rifle', of: ['pikemansArm', 'bearsLungs'], name: 'Full Chest', layer: 'pattern', text: 'Every body the pike runs through swells the roar that follows it.', tint: [0.68, 0.36, 0.28], level: (n) => `+${100 * CHEST.each * n}% on the roar for each body, up to ${CHEST.most}`, apply(b, n) { b.fused.chest = n; } },
   // --- hatchet ---
   openWounds: { weapon: 'hatchet', of: ['whetstone', 'rust'], name: 'Open Wounds', layer: 'hit', text: 'The more a body is bleeding, the deeper the next cut goes.', tint: [0.68, 0.2, 0.14], level: (n) => `+${4 * n}% damage for each cut still bleeding, up to ${WOUNDS}`, apply(b, n) { b.fused.wound = n; } },
   millstone: { weapon: 'hatchet', of: ['longHaft', 'fullTurn'], name: 'Millstone', layer: 'pattern', text: 'A swing gathers weight with every body it goes through.', tint: [0.56, 0.48, 0.36], level: (n) => `+${15 * n}% damage for each body it has already cut, up to ${WEIGHTS}`, apply(b, n) { b.fused.millstone = n; } },
@@ -156,9 +157,10 @@ const FUSED = {
 } satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
 
-/** How hard a trophy hits next to a shot or a cut, and how often each one comes. */
-export const PIKE = { reach: 90, wide: 16, every: 1.1, hit: (n: number) => 0.5 + 0.5 * n } as const;
-export const ROAR = { every: 6, range: 135, reel: 0.7, hit: (n: number) => 0.3 + 0.5 * n } as const;
+/** How hard a trophy hits next to a shot or a cut. The gun's come with every round, so no shot differs from the last. */
+export const PIKE = { reach: 90, wide: 16, hit: (n: number) => 0.2 + 0.4 * n } as const;
+/** `soak` is how much of a barb each roar leaves behind. */
+export const ROAR = { range: 135, push: 120, soak: 0.17, hit: (n: number) => 0.05 + 0.1 * n } as const;
 export const SAWYER = { time: 2, tick: 0.2, hit: (n: number) => 0.3 + 0.3 * n } as const;
 export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
 /**
@@ -166,8 +168,8 @@ export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
  * and now and then one grows at a station. The hatchet's keep the hatchet's two rules above. A new boss adds its own here.
  */
 const TROPHY = {
-  pikemansArm: { weapon: 'rifle', boss: 'haul', name: "Pikeman's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. Fire with something close ahead and it jabs a broken pike through everything in line.', tint: [0.62, 0.5, 0.36], level: (n) => `Hits ${Math.round(PIKE.hit(n) * 100)}% as hard as a shot, about once a second`, apply(b, n) { b.pike = n; } },
-  bearsLungs: { weapon: 'rifle', boss: 'haul', name: "Bear's Lungs", layer: 'pattern', text: 'Every sixth round leaves the gun as a roar. It throws back everything close and leaves it reeling.', tint: [0.5, 0.24, 0.2], level: (n) => `The roar hits ${Math.round(ROAR.hit(n) * 100)}% as hard as a shot`, apply(b, n) { b.roar = n; } },
+  pikemansArm: { weapon: 'rifle', boss: 'haul', name: "Pikeman's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. Whenever you fire with something close ahead, it jabs a broken pike through everything in line.', tint: [0.62, 0.5, 0.36], level: (n) => `Hits ${Math.round(PIKE.hit(n) * 100)}% as hard as a shot, with every round`, apply(b, n) { b.pike = n; } },
+  bearsLungs: { weapon: 'rifle', boss: 'haul', name: "Bear's Lungs", layer: 'pattern', text: 'Every round leaves the gun with a roar that pushes back whoever is close, all round you.', tint: [0.5, 0.24, 0.2], level: (n) => `The roar hits ${Math.round(ROAR.hit(n) * 100)}% as hard as a shot`, apply(b, n) { b.roar = n; } },
   sawyersArm: { weapon: 'hatchet', boss: 'haul', name: "Sawyer's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. It goes on sawing at the last body you cut for two seconds, while it stays in reach.', tint: [0.56, 0.52, 0.44], level: (n) => `Does ${Math.round(SAWYER.hit(n) * 100)}% of a cut every second`, apply(b, n) { b.sawyer = n; } },
   bearsPaw: { weapon: 'hatchet', boss: 'haul', name: "Bear's Paw", layer: 'numbers', text: 'Hold the blade still for a second, and the next swing comes down like the bear\u2019s.', tint: [0.36, 0.22, 0.14], level: (n) => `+${100 * n}% damage on a swing you waited for`, apply(b, n) { b.paw = n; } },
 } satisfies Record<string, Upgrade & { boss: string }>;

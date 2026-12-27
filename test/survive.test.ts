@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game, idle } from '../src/game/game';
 import { upgradesFor, type UpgradeId } from '../src/game/upgrades';
-import { BUILDS, backer, human, lasts, masher, reader, survey } from './survive';
+import { BUILDS, backer, gunner, human, lasts, masher, reader, survey } from './survive';
 
 const STEP = 1 / 60;
 const { allTwice, ...once } = BUILDS;
@@ -26,6 +26,14 @@ describe('no set of hatchet upgrades makes the player untouchable', () => {
     }
     expect(lasts(build, reader, 15, [1, 2, 3], 300).died).toBe(0);
   }, 240000);
+});
+
+describe('a gun that roars and stabs with every round', () => {
+  it.each<[string, UpgradeId[]]>([['twice', ['pikemansArm', 'pikemansArm', 'bearsLungs', 'bearsLungs']], ['fused', ['fullChest', 'fullChest']], ['fused and quick', ['fullChest', 'fullChest', 'greasedBolt', 'greasedBolt']]])('%s: still can\'t hold a crowd off for good', (_, build) => {
+    const r = lasts(build, gunner, 15, [1, 2, 3, 4, 5, 6], 900);
+    expect(r.died).toBe(6);
+    expect(r.time).toBeLessThan(300);
+  }, 120000);
 });
 
 describe('what upgrades may not do', () => {

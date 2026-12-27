@@ -82,3 +82,10 @@ export function lasts(owned: UpgradeId[], player: (g: Game) => Commands, round: 
   }
   return { time, kills, died };
 }
+/** Stands its ground and shoots whatever is nearest, and chops only to load the gun again. It never reads a warning. */
+export const gunner = (g: Game): Commands => {
+  const { f, d } = near(g), p = g.player, w = g.arsenal, rifle = g.weapon === 'rifle';
+  if (!f || !d) return idle();
+  const x = (f.x - p.x) / d, y = (f.y - p.y) / d, close = !rifle && d > 30;
+  return { ...idle(), swap: rifle ? w.ammo <= 0 && w.cool <= 0 : w.ammo >= w.gunGear.capacity / 2, ax: x, ay: y, aim: 1, fire: d < (rifle ? 300 : 75), mx: x, my: y, move: close ? 1 : 0 };
+};

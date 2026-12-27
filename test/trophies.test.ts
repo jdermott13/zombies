@@ -4,7 +4,7 @@ import { Frame } from '../src/game/figures';
 import { Game, idle } from '../src/game/game';
 import { Trophies, knife } from '../src/game/trophies';
 import { grant } from '../src/game/unlocks';
-import { ALL, BLADE_LIMIT, PAW, ROAR, TROPHIES, UPGRADES, fusionOf, fusionsFor, trophiesFor, trophiesOf, upgradesFor, type UpgradeId } from '../src/game/upgrades';
+import { ALL, BLADE_LIMIT, PAW, TROPHIES, UPGRADES, fusionOf, fusionsFor, trophiesFor, trophiesOf, upgradesFor, type UpgradeId } from '../src/game/upgrades';
 import { range, single, strength } from './range';
 import { backer, human, lasts, masher, reader, survey } from './survive';
 
@@ -74,17 +74,16 @@ describe('what each one does', () => {
   it("Pikeman's Arm runs through everyone in line, only when someone is close", () => {
     const near = around(['pikemansArm'], 'rifle', [[60, 0], [100, 0]]), far = around(['pikemansArm'], 'rifle', [[260, 0]]);
     near.step(3, true); far.step(3, true);
-    expect(near.tally.stabs).toBeGreaterThanOrEqual(2);
-    expect(near.tally.stabs).toBeLessThanOrEqual(3);
+    expect(near.tally.stabs).toBe(near.tally.shots);
     expect(near.crowd[1].hp).toBeLessThan(1e6);
     expect(far.tally.stabs).toBe(0);
   });
-  it("Bear's Lungs roars once for every six rounds, whatever form they leave in", () => {
+  it("Bear's Lungs roars with every round, whatever form it leaves in", () => {
     for (const form of [[], ['arcLamp'], ['sporeLung']] as UpgradeId[][]) {
       const { g, crowd } = around(['bearsLungs', ...form], 'rifle', [[-80, 0]]);
       let spent = 0, roars = 0;
-      for (let i = 0; i < 60 * 40 && spent < ROAR.every * 2; i++) { const a = g.arsenal, had = a.ammo = 5; Object.assign(crowd[0], { x: g.player.x - 80, y: g.player.y }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); spent += had - a.ammo; roars += g.events.splice(0).filter((e) => e.t === 'trophy' && e.what === 'roar').length; }
-      expect([spent, roars], form.join()).toEqual([ROAR.every * 2, 2]);
+      for (let i = 0; i < 60 * 40 && spent < 6; i++) { const a = g.arsenal, had = a.ammo = 5; Object.assign(crowd[0], { x: g.player.x - 80, y: g.player.y }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); spent += had - a.ammo; roars += g.events.splice(0).filter((e) => e.t === 'trophy' && e.what === 'roar').length; }
+      expect([spent, roars], form.join()).toEqual([6, 6]);
       expect(crowd[0].hp).toBeLessThan(1e6);
     }
   });

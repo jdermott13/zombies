@@ -15,7 +15,7 @@ const REACH = 92;
 
 type Blow = Extract<Event, { t: 'trophy' }>;
 interface Seen extends Blow { age: number; seed: number; /** Which way round the blade went, and whether the ground is torn yet. */ side: number; torn: boolean }
-const LASTS: Record<Blow['what'], number> = { stab: 0.34, roar: 0.5, saw: 0.24, maul: 0.34 };
+const LASTS: Record<Blow['what'], number> = { stab: 0.34, roar: 0.32, saw: 0.24, maul: 0.34 };
 const DUST = [0.42, 0.35, 0.27] as const, BREATH = [0.5, 0.5, 0.48] as const, GORE = [0.17, 0.008, 0.008] as const, BONE = [0.85, 0.78, 0.66] as const, HORN = [0.045, 0.014, 0.01] as const;
 /** The bear's four claws: how far out each one runs as a share of the blade's reach, and where in the sweep it bites and lets go. */
 const CLAWS = [{ r: 0.5, from: 0.16, to: 0.8 }, { r: 0.66, from: 0.04, to: 0.95 }, { r: 0.82, from: 0, to: 1 }, { r: 0.97, from: 0.12, to: 0.9 }] as const;
@@ -76,7 +76,7 @@ export class Trophies implements Part {
     for (const s of this.seen) {
       if (s.age) continue;
       s.age = 1e-6;
-      if (s.what === 'roar') { sound.tone('sawtooth', 96, 44, 0.75, 0.5, 0, 620); sound.tone('sawtooth', 143, 61, 0.6, 0.24, 0, 900); sound.burst('bandpass', 420, 0.7, 0.9, 0, 180); }
+      if (s.what === 'roar') { sound.tone('sawtooth', 96, 50, 0.3, 0.2, 0, 560); sound.burst('bandpass', 420, 0.28, 0.32, 0, 180); }
       else if (s.what === 'stab') { sound.burst('bandpass', 1200, 0.14, 0.6, 0, 2900); sound.burst('lowpass', 800, 0.16, 0.8, 0, 160, 0.06); }
       else if (s.what === 'saw') sound.burst('bandpass', 1500, 0.15, 0.2, 0, 2300);
       else { sound.tone('sine', 88, 34, 0.32, 0.7); sound.burst('lowpass', 520, 0.24, 0.9, 0, 110); }
@@ -123,7 +123,7 @@ export class Trophies implements Part {
       this.arm(f, 'haulArm2', SAW.root, hand, -1);
     }
     if (gun.pike) {
-      const { pike } = this, s = this.latest('stab'), out = s && s.age < 0.5 ? 1 : 0, ready = g.weapon === 'rifle' && !g.load, rest = ready ? POLE.ready : POLE.stowed;
+      const { pike } = this, s = this.latest('stab'), out = s && s.age * LASTS.stab < Math.min(0.17, g.arsenal.tempo * 0.4) ? 1 : 0, ready = g.weapon === 'rifle' && !g.load, rest = ready ? POLE.ready : POLE.stowed;
       // It strikes where he aims. At the ready it lies along the gun, though his shoulders are turned from it.
       const tip = mine(p.x + Math.cos(p.a) * PIKE.reach, p.y + Math.sin(p.a) * PIKE.reach), aim = Math.atan2(tip.y - POLE.out.hand.y, tip.x - POLE.out.hand.x);
       pike.hand.to(out ? POLE.out.hand : { x: rest.hand.x, y: rest.hand.y + breath * 0.5 }, dt, out ? 46 : 14, 0.82);
@@ -146,10 +146,10 @@ export class Trophies implements Part {
     for (const s of this.seen) {
       const k = 1 - s.age, out = 1 - k * k;
       if (s.what === 'roar') {
-        // Breath and dust driven outward along the ground, thin enough to see through.
+        // Breath and dust driven outward along the ground. It comes with every round, so it stays faint.
         const d = 24 + (ROAR.range - 24) * out, x = s.x - cam.x, y = s.y - cam.y;
-        for (let i = 0; i < 16; i++) { const a = i * TAU / 16 + s.seed * 6; air.add('puff', { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, hw: 11 + 9 * out, hh: 7 + 5 * out, rot: a, c: i % 2 ? DUST : BREATH, alpha: 0.8 * Math.min(1, k * 1.6), age: s.age * 0.55, own: 0.14, seed: s.seed + i * 0.13, z: 20, layer: 0 }); }
-        for (let i = 0; i < 10; i++) { const a = i * TAU / 10 + s.seed * 9; air.add('streak', { x: x + Math.cos(a) * d * 0.9, y: y + Math.sin(a) * d * 0.9, hw: 6 + 13 * k, hh: 1.7, rot: a, c: BREATH, alpha: 0.9 * k, own: 0.25, z: 34, layer: 1 }); }
+        for (let i = 0; i < 9; i++) { const a = i * TAU / 9 + s.seed * 6; air.add('puff', { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, hw: 11 + 9 * out, hh: 7 + 5 * out, rot: a, c: i % 2 ? DUST : BREATH, alpha: 0.42 * Math.min(1, k * 1.6), age: s.age * 0.55, own: 0.14, seed: s.seed + i * 0.13, z: 20, layer: 0 }); }
+        for (let i = 0; i < 5; i++) { const a = i * TAU / 5 + s.seed * 9; air.add('streak', { x: x + Math.cos(a) * d * 0.9, y: y + Math.sin(a) * d * 0.9, hw: 6 + 13 * k, hh: 1.7, rot: a, c: BREATH, alpha: 0.5 * k, own: 0.25, z: 34, layer: 1 }); }
         continue;
       }
       const x = p.x - cam.x, y = p.y - cam.y, c = Math.cos(s.a), n = Math.sin(s.a);

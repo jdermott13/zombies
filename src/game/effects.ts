@@ -48,9 +48,9 @@ export class Effects {
   private eject = 0;
   private lamp = 0;
   /** Cuts that land without the hatchet itself being there, such as the Second Edge on its way back. */
-  private ghosts: { a: number; round: boolean; side: number; age: number }[] = [];
+  private ghosts: { a: number; side: number; age: number }[] = [];
   private echoes = 0;
-  private cut = { a: 0, round: false };
+  private cut = { a: 0 };
   /** How long the hatchet has been primed by a kill for, as last seen, and how many swings it had made. */
   private primed = 0;
   private swings = 0;
@@ -108,7 +108,7 @@ export class Effects {
       for (let i = 0; i < (e.heavy ? 3 : 2); i++) this.puff(e.x, e.y, e.a + rand(-0.4, 0.4), rand(40, 120), rand(3.5, 6), rand(0.25, 0.45), MIST, 0.5);
       if (blade && g.arsenal.blade.spark) for (let i = 0; i < 7; i++) this.spark(e.x, e.y, e.a + rand(-1.2, 1.2), rand(80, 300), rand(0.15, 0.4));
     } else if (e.t === 'swing') {
-      this.cut = { a: p.a, round: g.arsenal.spinning > 0 };
+      this.cut = { a: p.a };
       if (g.arsenal.blade.form === 'rush') this.land();
     }
     else if (e.t === 'fx') this.fx(e.name, e.x, e.y, e.a ?? p.a);
@@ -400,8 +400,8 @@ export class Effects {
   /** The edge of an echoed cut runs through exactly the ground it covers, dimmer than the blade that made it. */
   private echo(air: Air, x: number, y: number) {
     const { bladeGear, reach } = this.g.arsenal;
-    for (const { a, round, side, age } of this.ghosts) {
-      const wide = round ? TAU : bladeGear.arc * 2, n = Math.ceil(wide / 0.17), step = wide / n, head = age / GHOST * 1.7;
+    for (const { a, side, age } of this.ghosts) {
+      const wide = bladeGear.arc * 2, n = Math.ceil(wide / 0.17), step = wide / n, head = age / GHOST * 1.7;
       for (let i = 0; i < n; i++) {
         // Each part shows as the edge reaches it, then dies away behind it.
         const past = (k: number) => (head - k / n) * 1.5, from = past(i + 1), to = past(i);
