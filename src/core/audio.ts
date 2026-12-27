@@ -5,7 +5,10 @@
  */
 export class Sound {
   private ctx?: AudioContext;
+  /** Everything that happens, and what is always there. Each has its own volume. */
   private out!: GainNode;
+  private around!: GainNode;
+  private volume = { effects: 1, surroundings: 1 };
   private noise!: AudioBuffer;
   private suspect = false;
   rebuilds = 0;
@@ -22,13 +25,25 @@ export class Sound {
     const ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' });
     const squash = ctx.createDynamicsCompressor();
     this.out = ctx.createGain();
-    this.out.gain.value = 0.8;
-    this.out.connect(squash).connect(ctx.destination);
+    this.around = ctx.createGain();
+    this.out.connect(squash);
+    this.around.connect(squash);
+    squash.connect(ctx.destination);
+    // Here as well as when they change, because the sound is sometimes rebuilt.
+    this.level(this.volume.effects, this.volume.surroundings);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     void ctx.resume();
     this.wind();
+  }
+
+  /** Sets both volumes, where 1 is as the game was made. */
+  level(effects: number, surroundings: number) {
+    this.volume = { effects, surroundings };
+    if (!this.ctx) return;
+    this.out.gain.value = 0.8 * effects;
+    this.around.gain.value = 0.8 * surroundings;
   }
 
   private async recover() {
@@ -104,7 +119,7 @@ export class Sound {
     lfo.connect(depth).connect(f.frequency);
     const g = ctx.createGain();
     g.gain.value = 0.22;
-    src.connect(f).connect(g).connect(this.out);
+    src.connect(f).connect(g).connect(this.around);
     src.start();
     lfo.start();
   }

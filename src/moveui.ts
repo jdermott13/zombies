@@ -4,8 +4,11 @@ import { combine, pack, unpack, type Save } from './game/progress';
 
 const make = <K extends 'section' | 'div' | 'textarea' | 'p' | 'button' | 'h1'>(tag: K, props: object = {}): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
 
-/** Moves what is kept between two copies of the game on one phone, which cannot see each other's saves. */
-export function moveProgress(save: Save) {
+/**
+ * Moves what is kept between two copies of the game on one phone, which cannot see each other's saves.
+ * Its button goes into `home`. `running` says whether a run is under way, even a paused one, because pasting would end it.
+ */
+export function moveProgress(save: Save, home: HTMLElement, running: () => boolean) {
   const sheet = make('section', { className: 'sheet', hidden: true }), page = make('div');
   const box = make('textarea', { rows: 2, spellcheck: false, autocapitalize: 'off', placeholder: 'If the paste button does nothing, hold here and choose Paste.' });
   // 16 pixels or more, or the iPhone zooms in on it.
@@ -20,7 +23,7 @@ export function moveProgress(save: Save) {
     catch { box.value = line; box.focus(); box.select(); say('The phone would not copy it by itself. Hold on the text above and choose Copy.'); }
   };
   const take = (text: string) => {
-    if (!document.getElementById('btn-quit')!.hidden) return say('End your run first. Nothing was changed.');
+    if (running()) return say('End your run first. Nothing was changed.');
     const other = unpack(text);
     if (!other) return say('That is not a whole piece of copied progress. Nothing was changed. Copy it again and try once more.');
     if (!writeSave(combine(save, other, (id) => id in ATLAS))) return say('The phone would not save it. Nothing was changed.');
@@ -39,5 +42,5 @@ export function moveProgress(save: Save) {
   sheet.style.background = '#0a0d0c';
   sheet.append(page);
   document.getElementById('menu')!.after(sheet);
-  document.getElementById('btn-lab')!.after(' ', button('Move progress', () => { box.value = ''; say(''); sheet.hidden = false; }));
+  home.prepend(make('p', { textContent: 'Everything is kept on this phone. Moving it copies your best round, unlocks and journal to another copy of the game.' }), button('Move progress', () => { box.value = ''; say(''); sheet.hidden = false; }));
 }

@@ -2,6 +2,8 @@ import { Sound } from './core/audio';
 import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
+import { Preferences } from './core/settings';
+import { BLADES, GUNS } from './game/gear';
 import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { freshSave, migrate } from './game/progress';
@@ -13,20 +15,27 @@ import { sample } from './maps/sample';
 import { artFiles } from './game/art';
 import { drawMap } from './mapview';
 import { View } from './game/view';
-import { Lab, ShopUi, effects } from './shopui';
+import { Lab, ShopUi, effects, names } from './shopui';
 import { FoundUi } from './foundui';
 import { moveProgress } from './moveui';
 import { UnlockUi } from './unlockui';
 import { ArmsUi } from './armsui';
+import { SettingsUi } from './settingsui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const save = loadSave(freshSave(), migrate);
 desk.story = save.story;
 follow(save.feats, () => writeSave(save));
-moveProgress(save);
+const prefs = new Preferences();
+/** What the menu is over: nothing yet, a run under way, or one that has ended. */
+type Mode = 'main' | 'run' | 'ended';
+let mode: Mode = 'main';
+const settingsUi = new SettingsUi(prefs, () => { writeSave(freshSave()); location.reload(); }, () => { $('menu').hidden = false; refresh(); });
+settingsUi.extras.Testing.append($('testing'));
+moveProgress(save, settingsUi.extras.Progress, () => mode === 'run');
 const unlockUi = new UnlockUi();
-const armsUi = new ArmsUi();
+const armsUi = new ArmsUi($('testing-kit'));
 
 const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textContent = `Something went wrong: ${msg}`; };
 addEventListener('error', (e) => fail(e.message));
@@ -53,11 +62,29 @@ const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   game.solo = sampling;
   watcher = new Watcher(game, camp.id);
   view = new View(game, gfx, sound);
+  suit();
   named.clear();
 };
 /** Places already named this run. Each is named once. */
 const named = new Set<string>();
+/** Fits the run in hand to the player's settings. */
+function suit() {
+  const s = prefs.value;
+  game.helped = s.assist;
+  view.camera.shake = s.shake;
+  view.soft = s.soft;
+}
 newRun();
+prefs.follow((s) => {
+  suit();
+  sound.level(s.effects, s.surroundings);
+  gfx.brightness = s.brightness;
+  input.arrange(s.sticks, s.lefty);
+  const { style, classList } = $('controls');
+  style.setProperty('--sticks', String(s.sticks));
+  style.setProperty('--buttons', String(s.buttons));
+  classList.toggle('lefty', s.lefty);
+});
 
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -74,7 +101,7 @@ pips('hp', MAX_HP);
 let shown = '';
 function hud() {
   const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit, g.arsenal.gunGear.name, g.arsenal.bladeGear.name].join();
-  $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
+  $('pain').style.opacity = String(Math.max(view.pain * (view.soft ? 0.45 : 1), g.player.hp === 1 ? 0.35 : 0));
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
   shown = key;
@@ -136,7 +163,7 @@ function arrive() {
 }
 function step() {
   if (view.freeze > 0) { view.freeze -= STEP; return; }
-  const l = input.left.value, r = input.right.value;
+  const l = input.move.value, r = input.aim.value;
   const c: Commands = { mx: l.x, my: l.y, move: l.mag, ax: r.x, ay: r.y, aim: r.mag, fire: r.fire, swap: wantSwap, dodge: wantDodge };
   wantSwap = wantDodge = false;
   game.view = { hw: gfx.width / 2, hh: gfx.height / 2 };
@@ -178,25 +205,41 @@ function frame(now: number) {
     owed = Math.min(owed + ms / 1000, 0.1);
     while (owed >= STEP) { step(); owed -= STEP; }
   }
+  // Behind the main menu the fog still drifts and the lamps still burn, with the man off to one side of the buttons.
+  if (mode === 'main') { view.drift += Math.min(ms, 100) / 1000; view.camera.snap(game.player.x - gfx.width * 0.2, game.player.y); }
   view.draw();
   hud();
 }
 
 // --- menu ---
-function menu(title: string, note: string, button: string, paused: boolean) {
+function menu(now: Mode, title: string, note: string, button: string) {
   playing = false;
+  mode = now;
   input.reset();
+  $('menu').dataset.mode = now;
   $('menu-title').textContent = title;
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
-  $('btn-quit').hidden = !paused;
-  unlockUi.refresh();
-  armsUi.refresh(paused);
-  $('btn-map-new').hidden = $('btn-sample').hidden = paused;
-  $('menu-rounds').hidden = $('menu-lab').hidden = paused;
-  $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
+  $('btn-quit').hidden = now !== 'run';
+  $('btn-main').hidden = now !== 'ended';
+  $('btn-map-new').hidden = now === 'run';
+  $('menu-owned').replaceChildren(...(now === 'run' ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   $('menu').hidden = false;
   $('controls').hidden = true;
+  refresh();
+}
+/** Brings what other pages can change up to date. */
+function refresh() {
+  unlockUi.refresh();
+  const { gun, blade } = armsUi.kit, extras = [startRound > 1 ? `from round ${startRound}` : '', armsUi.trying ? `with the ${GUNS[gun].name.toLowerCase()} and ${BLADES[blade].name.toLowerCase()}` : '', lab.picked.length ? `with ${names(lab.picked)}` : ''].filter(Boolean);
+  $('menu-test').hidden = mode === 'run' || !extras.length;
+  $('menu-test').textContent = `Test run ${extras.join(', ')}. Nothing from it is saved. Change this in Settings, under Testing.`;
+}
+/** Back to the start, with a new camp waiting. */
+function mainMenu() {
+  sampling = false;
+  if (game.over || game.solo) newRun();
+  menu('main', 'Zombies', `${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Play');
 }
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
 /** Runs that skip ahead or start with upgrades are for testing, so nothing about them is kept. */
@@ -208,8 +251,7 @@ function ended() {
     save.bestKills = Math.max(save.bestKills, game.kills);
     writeSave(save);
   }
-  if (sampling) menu('You died', 'Go again, or go back to the camp.', 'Back to the camp', false);
-  else menu(game.escaped ? 'You got out' : 'You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}${unlockUi.note()}`, game.escaped ? 'Go again' : 'Try again', false);
+  menu('ended', game.escaped ? 'You got out' : game.player.hp > 0 ? 'Run ended' : 'You died', sampling ? '' : `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}${unlockUi.note()}`, 'Go again');
   game.over = true;
 }
 const showMap = (on: boolean) => {
@@ -225,19 +267,24 @@ const play = (room: boolean) => {
   if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; }
   // The map was made ahead of time, so any round or upgrades picked since are added now.
   if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
+  mode = 'run';
   $('menu').hidden = true;
   $('controls').hidden = false;
   playing = true;
 };
-tap('btn-play', () => play(sampling && !game.over));
-tap('btn-sample', () => play(true));
+/** The main menu's Play. Once there is more than one weapon to take, it asks first. */
+const begin = () => { if (armsUi.choice && !armsUi.trying) armsUi.ask(() => play(false)); else play(false); };
+tap('btn-play', () => { if (mode === 'main') begin(); else play(sampling); });
+tap('btn-main', mainMenu);
+tap('btn-settings', () => { sound.start(); $('menu').hidden = true; settingsUi.open(mode === 'run'); });
+tap('btn-sample', () => { settingsUi.close(); play(true); });
 tap('btn-map', () => showMap(true));
 tap('btn-map-done', () => showMap(false));
 tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
 /** Only during a run: progress pasted from another copy reloads the page, and must not be written over on the way out. */
 const keep = () => { if (playing && counts()) writeSave(save); };
-const pause = () => { keep(); if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
+const pause = () => { keep(); if (playing && !game.over) menu('run', 'Paused', best(), 'Resume'); };
 press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); pause(); } });
 press('btn-light', () => { if (playing && !game.over) { game.lit = !game.lit; sound.click(); } });
@@ -268,7 +315,8 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
   document.querySelectorAll('[data-round]').forEach((o) => o.classList.toggle('on', o === b));
 });
 
+/** Whether it was opened from the Home Screen. */
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Logging camp', `Everything is now drawn at final quality. Meet the infected shows each kind one at a time, in one room. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+mainMenu();
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 void gfx.load(artFiles).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));

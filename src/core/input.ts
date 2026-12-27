@@ -16,6 +16,8 @@ const SHIFT = 36;
 /** One floating thumb stick. It re-centres wherever the thumb lands on its half of the screen. */
 class TouchStick {
   readonly value: Stick = { x: 0, y: 0, mag: 0, active: false, fire: false };
+  /** How big it is, where 1 is as drawn. */
+  size = 1;
   private id = -1;
   private ox = 0;
   private oy = 0;
@@ -32,8 +34,8 @@ class TouchStick {
   owns(id: number) { return this.id === id; }
   down(id: number, x: number, y: number) {
     this.id = id;
-    const room = (this.shape.fire ?? 0) + 18;
-    const near = (v: number, size: number) => v + Math.max(-SHIFT, Math.min(SHIFT, Math.max(room, Math.min(size - room, v)) - v));
+    const room = (this.shape.fire ?? 0) * this.size + 18;
+    const near = (v: number, end: number) => v + Math.max(-SHIFT, Math.min(SHIFT, Math.max(room, Math.min(end - room, v)) - v));
     this.ox = near(x, innerWidth);
     this.oy = near(y, innerHeight);
     this.value.active = true;
@@ -42,7 +44,8 @@ class TouchStick {
     this.move(x, y);
   }
   move(x: number, y: number) {
-    const dx = x - this.ox, dy = y - this.oy, d = Math.hypot(dx, dy);
+    // Measured as if it were its drawn size, so a bigger stick needs a longer push.
+    const dx = (x - this.ox) / this.size, dy = (y - this.oy) / this.size, d = Math.hypot(dx, dy);
     const mag = Math.min(1, d / this.shape.radius);
     this.value.mag = d < 7 ? 0 : mag;
     if (this.shape.fire) {
@@ -57,19 +60,21 @@ class TouchStick {
 }
 
 export class Input {
-  readonly left: TouchStick;
-  readonly right: TouchStick;
-  constructor(surface: HTMLElement, l: HTMLElement, r: HTMLElement) {
-    this.left = new TouchStick(l, () => 130, MOVE);
-    this.right = new TouchStick(r, () => innerWidth - 130, AIM);
+  readonly move: TouchStick;
+  readonly aim: TouchStick;
+  /** Aim on the left and move on the right. */
+  private lefty = false;
+  constructor(surface: HTMLElement, move: HTMLElement, aim: HTMLElement) {
+    this.move = new TouchStick(move, () => this.lefty ? innerWidth - 130 : 130, MOVE);
+    this.aim = new TouchStick(aim, () => this.lefty ? 130 : innerWidth - 130, AIM);
     surface.addEventListener('pointerdown', (e) => {
-      const s = e.clientX < innerWidth / 2 ? this.left : this.right;
+      const s = e.clientX < innerWidth / 2 !== this.lefty ? this.move : this.aim;
       if (s.free) s.down(e.pointerId, e.clientX, e.clientY);
     });
     addEventListener('pointermove', (e) => {
-      for (const s of [this.left, this.right]) if (s.owns(e.pointerId)) s.move(e.clientX, e.clientY);
+      for (const s of [this.move, this.aim]) if (s.owns(e.pointerId)) s.move(e.clientX, e.clientY);
     });
-    const up = (e: PointerEvent) => { for (const s of [this.left, this.right]) if (s.owns(e.pointerId)) s.rest(); };
+    const up = (e: PointerEvent) => { for (const s of [this.move, this.aim]) if (s.owns(e.pointerId)) s.rest(); };
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
     addEventListener('resize', () => this.reset());
@@ -79,5 +84,6 @@ export class Input {
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('dblclick', (e) => e.preventDefault());
   }
-  reset() { this.left.rest(); this.right.rest(); }
+  reset() { this.move.rest(); this.aim.rest(); }
+  arrange(size: number, lefty: boolean) { this.move.size = this.aim.size = size; this.lefty = lefty; this.reset(); }
 }

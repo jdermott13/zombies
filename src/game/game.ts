@@ -120,6 +120,8 @@ export class Game {
   private navClock = 0;
   private voiceClock = 2;
 
+  /** Whether the aim is helped along. */
+  helped = true;
   constructor(seed: number, startRound = 1, map: (rng: Rng) => WorldMap = clearing) {
     this.rng = new Rng(seed);
     this.arena = new Arena(map(this.rng));
@@ -252,6 +254,7 @@ export class Game {
   }
   /** Bends the aim toward a target already close to the line of attack. */
   private assist(a: number) {
+    if (!this.helped) return a;
     const p = this.player, blade = this.weapon === 'hatchet';
     let best = blade ? 0.6 : 0.2, out = a;
     for (const f of this.foes) {

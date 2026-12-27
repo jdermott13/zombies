@@ -43,6 +43,10 @@ export class View {
   freeze = 0;
   /** Keeps a grinding saw from stacking dozens of the same sound. */
   private sprayQuiet = 0;
+  /** Tones down flashes. */
+  soft = false;
+  /** Seconds the picture has drifted on by itself behind a menu, while the run stood still. */
+  drift = 0;
   /** 0 to 1, fades after being hurt. */
   pain = 0;
   private gibs: Gib[] = [];
@@ -263,15 +267,15 @@ export class View {
   }
 
   draw() {
-    const { g, gfx } = this, p = g.player;
+    const { g, gfx } = this, p = g.player, time = g.time + this.drift;
     for (const d of this.drops.splice(0)) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
     for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 1, [0.55, 0.55, 0.55]));
     const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.arena.h);
     gfx.begin();
     this.scenery.floor(gfx, cam);
     gfx.marks();
-    this.scenery.draw(gfx, cam, g.time, false);
-    const lights: Light[] = [], canvas = { gfx, cam, time: g.time, lights };
+    this.scenery.draw(gfx, cam, time, false);
+    const lights: Light[] = [], canvas = { gfx, cam, time, lights };
     for (const q of g.parts) q.below?.(canvas);
     this.effects.ground(gfx, cam);
     for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
@@ -288,11 +292,11 @@ export class View {
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.aboard && (!g.over || g.escaped)) this.playerShape(cam);
     this.effects.solids(gfx, cam);
-    this.scenery.draw(gfx, cam, g.time, true);
+    this.scenery.draw(gfx, cam, time, true);
     for (const q of g.parts) q.above?.(canvas);
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     // Brightest at the instant of the shot, and gone before the eye settles.
-    if (this.muzzle > 0) { const k = 0.35 + 0.65 * this.muzzle / 0.07; lights.push({ ...at(58), radius: 300, r: 3 * k, g: 2.1 * k, b: 1.1 * k, clear: 34 }); }
+    if (this.muzzle > 0) { const k = (0.35 + 0.65 * this.muzzle / 0.07) * (this.soft ? 0.4 : 1); lights.push({ ...at(58), radius: 300, r: 3 * k, g: 2.1 * k, b: 1.1 * k, clear: 34 }); }
     // Foxfire: the opened growth glows faintly, so an attack from outside the flashlight can still be seen coming.
     for (const f of g.foes) {
       const w = this.coil(f);
@@ -307,13 +311,13 @@ export class View {
     }
     // Lamps belonging to the map. Some flicker, and some turn.
     g.arena.map.lamps.forEach((q, i) => {
-      const f = 0.86 + 0.09 * Math.sin(g.time * 7 + i * 3) + 0.05 * Math.sin(g.time * 23 + i), turn = g.time * 0.35 + i;
+      const f = 0.86 + 0.09 * Math.sin(time * 7 + i * 3) + 0.05 * Math.sin(time * 23 + i), turn = time * 0.35 + i;
       const x = q.x - cam.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - cam.y + Math.sin(turn) * (q.sweep ?? 0);
       if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f, clear: 19 });
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, g.time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, this.murk * this.murk * (3 - 2 * this.murk));
+    gfx.draw(cam.x, cam.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, this.murk * this.murk * (3 - 2 * this.murk));
   }
 
   /** Everything the weapons have put into the world. */
@@ -366,7 +370,7 @@ export class View {
   }
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Rot yellows whatever it has touched.
-    const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
+    const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
     if (rig instanceof HaulRig) { if (!rig.walk.feet.length) rig.update(1 / 60, f); drawHaul(this.gfx, x, y, f, rig, tint); this.quills(f, x, y, 24); return; }
     if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
     if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
@@ -385,7 +389,7 @@ export class View {
     for (let i = 0; i < Math.min(5, f.barbs); i++) { const a = i * 2.2 + f.trait * 6; place(this.gfx, 'quill', x + Math.cos(f.a + a) * r, y + Math.sin(f.a + a) * r, f.a + a, 34, { sx: 0.8 }); }
   }
   private playerShape(cam: { x: number; y: number }) {
-    const { g, gfx } = this, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? 1.7 : 1;
+    const { g, gfx } = this, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? this.soft ? 1.25 : 1.7 : 1;
     if (!this.me.walk.feet.length) this.me.update(1 / 60, now, 1);
     drawPlayer(gfx, p.x - cam.x, p.y - cam.y, now, this.me, [blink, blink, blink], () => this.growths(cam, now.long));
   }
