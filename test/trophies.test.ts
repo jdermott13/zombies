@@ -37,12 +37,10 @@ describe('taking a trophy', () => {
     g.update(STEP, idle());
     return { g, part };
   };
-  it('waits until it is earned, then gives one part of each boss killed', () => {
+  it('gives one part of each boss killed, even in a run that earns nothing', () => {
     const { g, part } = fell();
     let asked = 0;
     knife.open = () => { asked++; };
-    expect(g.offer?.label).not.toBe('Cut a part from it');
-    grant('trophies');
     expect(g.offer?.label).toBe('Cut a part from it');
     g.offer!.act();
     expect(asked).toBe(1);
@@ -54,7 +52,6 @@ describe('taking a trophy', () => {
   });
   it('is out of reach from far off', () => {
     const { g, part } = fell();
-    grant('trophies');
     g.player.x = 500;
     expect([g.offer, part.take('bearsPaw')]).toEqual([undefined, false]);
   });

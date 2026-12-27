@@ -293,7 +293,7 @@ const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdow
 const play = (room: boolean) => {
   sound.start();
   if (base || game.over || sampling !== room) { sampling = room; newRun(); }
-  if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; if (!room) game.sign(signed()); }
+  if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; if (!room) game.sign(signed()); game.testing = !counts(); }
   // The map was made ahead of time, so any round or upgrades picked since are added now.
   if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
   enter('run');

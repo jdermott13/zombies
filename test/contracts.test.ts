@@ -139,6 +139,7 @@ describe('letting the infection in', () => {
     const g = run([]), [u] = g.shop.offers('bench');
     expect([g.shop.open, g.shop.letIn('bench', u), g.fit]).toEqual([false, false, MAX_HP]);
   });
+  it('can always be tried in a test run', () => { expect(Object.assign(run([]), { testing: true }).shop.open).toBe(true); });
   it('takes one health for good, costs no scrip, and grows in deeper', () => {
     grant('infection');
     const g = run([]), [u] = g.shop.offers('bench'), price = g.shop.price('bench');
