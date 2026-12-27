@@ -186,11 +186,20 @@ export class Arena {
   }
   /** Floods outward from the target so every infected can follow the same field to it. */
   flood(x: number, y: number) {
-    const { dist, queues, cols, rows, cost } = this, tail = [0, 0, 0, 0];
+    // Someone knocked into a gap too tight to path through would otherwise be somewhere nothing can come for them.
+    if (this.spread(x, y, 0) < 80) this.spread(x, y, 3);
+  }
+  /** Floods from a point and every open cell within so many of it. Returns how many cells it reached. */
+  private spread(x: number, y: number, reach: number) {
+    const { dist, queues, cols, rows, cost } = this, tail = new Array<number>(STEPS).fill(0);
+    let count = 0;
     dist.fill(FAR);
-    const start = this.cell(x, y);
-    dist[start] = 0;
-    queues[0][tail[0]++] = start;
+    for (let oy = -reach; oy <= reach; oy++) for (let ox = -reach; ox <= reach; ox++) {
+      const c = this.cell(x + ox * CELL, y + oy * CELL);
+      if (dist[c] === 0 || (!cost[c] && (ox || oy))) continue;
+      dist[c] = 0;
+      queues[0][tail[0]++] = c;
+    }
     for (let d = 0, idle = 0; idle < STEPS; d++) {
       const s = d % STEPS, q = queues[s], n = tail[s];
       tail[s] = 0;
@@ -198,6 +207,7 @@ export class Arena {
       for (let i = 0; i < n; i++) {
         const c = q[i], cx = c % cols;
         if (dist[c] !== d) continue;
+        count++;
         const visit = (o: number) => {
           const nd = d + cost[o];
           if (cost[o] && dist[o] > nd) { dist[o] = nd; const k = nd % STEPS; queues[k][tail[k]++] = o; }
@@ -208,6 +218,7 @@ export class Arena {
         if (c < cols * (rows - 1)) visit(c + cols);
       }
     }
+    return count;
   }
   reachable(x: number, y: number) { return this.dist[this.cell(x, y)] !== FAR; }
   /** Steps left to walk to the flooded target. */

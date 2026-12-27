@@ -32,6 +32,13 @@ describe('camp maps', () => {
   it('every floor can be walked on, right to the middle of the largest room', () => {
     for (const seed of SEEDS) { const { map, arena } = make(seed); for (const f of map.paint) if (f.boards) expect(arena.field('walk', f.x, f.y), `seed ${seed} at ${f.x | 0},${f.y | 0}`).toBeGreaterThan(0); }
   });
+  it('nowhere is out of reach: infected find a way even to someone wedged between two logs', () => {
+    const { map, arena } = make(3), at = { ...map.start };
+    arena.setBlocks([...map.blocks, { kind: 'logs', x: at.x, y: at.y - 21, r: 12, hw: 80, hh: 0 }, { kind: 'logs', x: at.x, y: at.y + 21, r: 12, hw: 80, hh: 0 }]);
+    arena.flood(at.x, at.y);
+    for (const q of map.places.filter((o) => o.id !== 'lookout')) { const p = { x: q.x, y: q.y }; for (let i = 0; i < 9; i++) arena.push(p, 12); expect(arena.reachable(p.x, p.y) || arena.steps(p.x, p.y) < 60000, q.id).toBe(true); }
+    arena.setBlocks(map.blocks.slice(0, -2));
+  });
   it('the same seed always gives the same map', () => {
     const plain = (d: Draft) => JSON.stringify([d.map.start, d.map.stations, d.map.gates.map((g) => [g.kind, g.x, g.y, g.price]), d.map.blocks.map((b) => [b.kind, b.x, b.y])]);
     expect(plain(generate(camp, new Rng(3)))).toBe(plain(make(3)));
