@@ -1,22 +1,24 @@
 import type { Sound } from '../core/audio';
-import { angleTo, clamp } from '../core/math';
+import { angleTo, clamp, Rng } from '../core/math';
 import { blockDistance, type Block, type Pt } from '../map/world';
 import type { Renderer } from '../core/renderer';
-import { place } from './art';
+import { place, type Art } from './art';
 import type { Game } from './game';
 import type { Canvas, Part, Use } from './parts';
 
 /** The way out: when it opens, what it costs, and how long the engine needs. */
-export const ESCAPE = { round: 15, price: 5000, warm: 180, idle: 90 };
+export const ESCAPE = { round: 15, price: 5000, warm: 120, idle: 90 };
 /** While the engine warms, the infected come in surges with a breather after each. */
 const SURGE = 45, BREATHER = 15;
 /** Most alive at once in each surge. */
-const CROWD = [18, 21, 24];
+const CROWD = [19, 24];
 const REACH = 46;
 /** Pulling away: how hard, how fast, and how sharply the wheels turn. */
 const PULL = 95, TOP = 340, LOCK = 1 / 190, LOOK = 260;
-/** How long the camera stays on the empty road before the run ends. */
-const AFTER = 4.2;
+/** How long the drive goes on past the edge of the map, and when in that it starts to fade. */
+const AFTER = 4.6, FADE = 2.4;
+/** How far the road and the woods beside it run on past the edge: further than the truck gets. */
+const BEYOND = 2700;
 
 /** `dead` until the round comes, `waiting` to be paid for, `warming`, `ready` to board, `leaving`, then `gone`. */
 type Phase = 'dead' | 'waiting' | 'warming' | 'ready' | 'leaving' | 'gone';
@@ -47,6 +49,8 @@ export class Escape implements Part {
   private hitch = { x: 0, y: 0, cab: 0, trailer: 0, axle: 0 };
   private cues: Cue[] = [];
   private puffs: Puff[] = [];
+  /** The woods past the edge of the map, drawn only for the drive out. */
+  private readonly verge: { art: Art; x: number; y: number; a: number; z: number; size: number; tint: number; tree: boolean }[] = [];
   private smoke = 0;
   private beat = 0;
 
@@ -61,14 +65,30 @@ export class Escape implements Part {
     const back = cab.hw + Math.max(0, gap - cab.hw - trailer.hw) / 2;
     this.hitch = { x: cab.x - Math.cos(a) * back, y: cab.y - Math.sin(a) * back, cab: back, trailer: gap - back, axle: gap - back + trailer.hw * 0.7 };
     this.road = [...(map.road ?? [cab, { x: cab.x + Math.cos(a) * 99, y: cab.y + Math.sin(a) * 99 }])];
-    // On past the edge of the world, so it drives clean out of sight.
     this.hang(a);
-    const end = this.road[this.road.length - 1], from = this.road[Math.max(0, this.road.length - 6)], l = Math.hypot(end.x - from.x, end.y - from.y) || 1;
-    for (let d = 14; d < 2400; d += 14) this.road.push({ x: end.x + (end.x - from.x) / l * d, y: end.y + (end.y - from.y) / l * d });
+    this.extend(a);
   }
 
+  /** Takes the road on past the edge of the map, with woods on both sides, so there is something to drive through. */
+  private extend(a: number) {
+    const { w, h } = this.g.arena, { road } = this, inside = (q: Pt) => q.x > 0 && q.y > 0 && q.x < w && q.y < h;
+    while (road.length > 1 && !inside(road[road.length - 1])) road.pop();
+    // The ground outside repeats the last strip of the map, so the road has to leave squarely to stay on it.
+    const end = road[road.length - 1], prev = road[Math.max(0, road.length - 6)], dx = end.x - prev.x || Math.cos(a), dy = end.y - prev.y || Math.sin(a);
+    const flat = Math.abs(dx) > Math.abs(dy), ux = flat ? Math.sign(dx) : 0, uy = flat ? 0 : Math.sign(dy);
+    for (let d = 14; d < BEYOND; d += 14) road.push({ x: end.x + ux * d, y: end.y + uy * d });
+    const rng = new Rng(7), edge = flat ? (ux > 0 ? w - end.x : end.x) : uy > 0 ? h - end.y : end.y;
+    for (let d = edge + 8; d < BEYOND; d += 62) for (const side of [-1, 1]) for (let o = 112; o < 620; o += 88) {
+      const put = (along: number, off: number, tree: boolean) => {
+        const v = rng.range(0.72, 1.05), kinds: Art[] = tree ? ['pine0', 'pine1', 'pine2'] : ['bush0', 'bush1', 'fern0', 'fern1'];
+        this.verge.push({ art: kinds[Math.floor(rng.next() * kinds.length)], x: end.x + ux * along - uy * off * side, y: end.y + uy * along + ux * off * side, a: rng.range(0, 6.28), z: tree ? 84 : 4, size: tree ? rng.range(1, 1.6) : rng.range(0.5, 0.85), tint: v, tree });
+      };
+      if (rng.chance(0.42)) put(d + rng.range(0, 60), o + rng.range(0, 60), true);
+      if (rng.chance(0.4)) put(d + rng.range(0, 60), o - 22 + rng.range(0, 60), false);
+    }
+  }
   private go(phase: Phase, cue?: Cue) { this.phase = phase; this.clock = 0; if (cue) this.cues.push(cue); }
-  private get running() { return this.phase === 'warming' || this.phase === 'ready' || this.phase === 'leaving'; }
+  private get running() { return this.phase === 'warming' || this.phase === 'ready' || this.phase === 'leaving' || this.phase === 'gone'; }
 
   // --- rules ---
   use(): Use | undefined {
@@ -146,10 +166,11 @@ export class Escape implements Part {
     this.ram(dt);
     // Whoever is driving goes with it, out of reach.
     Object.assign(p, { x: cab.x + Math.cos(cab.a!) * cab.hw * 0.5, y: cab.y + Math.sin(cab.a!) * cab.hw * 0.5, vx: 0, vy: 0, a: cab.a!, safe: 1, dodge: 0.1, dodgeCool: 1 });
-    const { w, h } = g.arena, far = trailer.hw * 2 + 120;
+    const { w, h } = g.arena, far = cab.hw;
     if (this.phase === 'leaving' && (cab.x < -far || cab.y < -far || cab.x > w + far || cab.y > h + far)) this.go('gone');
     if (this.phase === 'gone') {
       if (this.clock >= 1.6 && this.clock - dt < 1.6) this.cues.push('whistle');
+      g.dim = clamp((this.clock - FADE) / (AFTER - FADE - 0.3), 0, 1);
       if (this.clock >= AFTER) g.escape();
     }
   }
@@ -214,10 +235,10 @@ export class Escape implements Part {
     const { g, cab } = this;
     if (!cab) return;
     this.fume(dt);
-    const d = Math.hypot(cab.x - g.player.x, cab.y - g.player.y), pan = clamp((cab.x - g.player.x) / 300, -1, 1), gone = this.phase === 'gone' ? Math.exp(-this.clock * 1.3) : 1;
+    const d = Math.hypot(cab.x - g.player.x, cab.y - g.player.y), pan = clamp((cab.x - g.player.x) / 300, -1, 1), gone = 1 - g.dim;
     const near = g.aboard ? 0.8 * gone : Math.max(0.05, 1 - d / 900) ** 1.5;
     for (const cue of this.cues.splice(0)) this.play(cue, sound, pan, near);
-    if (!this.running && this.phase !== 'gone') return;
+    if (!this.running) return;
     // Overlapping beats make the engine. Cold, it is slow and misses some of them.
     if ((this.beat -= dt) > 0) return;
     const heat = this.phase === 'warming' ? this.clock / ESCAPE.warm : 1, rev = this.speed / TOP;
@@ -241,8 +262,10 @@ export class Escape implements Part {
   }
 
   // --- looks ---
+  below({ gfx, cam }: Canvas) { this.woods(gfx, cam, false); }
   above({ gfx, cam, time, lights }: Canvas) {
     this.chain(gfx, cam);
+    this.woods(gfx, cam, true);
     const { cab } = this;
     if (!cab) return;
     const x = cab.x - cam.x, y = cab.y - cam.y, far = 420;
@@ -259,11 +282,17 @@ export class Escape implements Part {
       lights.push({ ...at(cab.hw + (dim ? 34 : 62), cab.hh * 0.7), radius: dim ? 85 : 135, r: 1.1 * k, g: 0.95 * k, b: 0.62 * k });
     }
     if (!dim) lights.push({ x: x + c * (cab.hw + 170), y: y + s * (cab.hw + 170), radius: 190, r: 0.95 * k, g: 0.84 * k, b: 0.56 * k });
-    if (this.phase === 'gone') return;
     // Smoke is a scatter of soot, thinning as it spreads, so the ground shows through it.
     for (const q of this.puffs) {
       const t = q.age / q.life, r = q.size * (0.7 + t * 2.6), v = q.shade * (1 - t * 0.5), n = Math.ceil(11 * (1 - t));
       for (let i = 0; i < n; i++) { const a = i * 2.4 + q.life * 40 + t, d = r * Math.sqrt((i + 0.5) / 11); gfx.shape(1, q.x - cam.x + Math.cos(a) * d, q.y - cam.y + Math.sin(a) * d, 0.8, 0.8, 0, 60, v, v * 1.02, v * 1.05); }
+    }
+  }
+  private woods(gfx: Renderer, cam: Pt, trees: boolean) {
+    if (!this.g.aboard) return;
+    for (const q of this.verge) {
+      const x = q.x - cam.x, y = q.y - cam.y;
+      if (q.tree === trees && x > -90 && y > -90 && x < gfx.width + 90 && y < gfx.height + 90) place(gfx, q.art, x, y, q.a, q.z, { sx: q.size, tint: [q.tint, q.tint, q.tint] });
     }
   }
   /** Wound round the middle of the gate, until the truck takes it along. */
