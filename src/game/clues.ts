@@ -7,11 +7,11 @@ import { within } from './after';
 import type { Canvas, Part, Use } from './parts';
 
 /** Something that can be held up close, named after its drawing. */
-export type Find = 'survey0' | 'survey1' | 'survey2' | 'thimbleBig' | 'palm';
+export type Find = 'survey0' | 'survey1' | 'survey2' | 'thimbleBig' | 'palm' | 'slips' | 'tag' | 'below';
 export const SHEETS = ['survey0', 'survey1', 'survey2'] as const;
 
 /** What carries over from one run to the next. */
-export interface Story { ends: number; last?: { place: string; x: number; y: number }; found: Find[]; /** Maps with nothing left to find out. */ done?: string[] }
+export interface Story { ends: number; last?: { place: string; x: number; y: number }; found: Find[]; /** Maps with nothing left to find out. */ done?: string[]; /** What has been done at the base. */ yard?: string[] }
 export const freshStory = (): Story => ({ ends: 0, found: [] });
 /** What a run reads when it begins, and who to tell when something is looked at. */
 export const desk: { story: Story; look(id: Find): void; /** Everything looked at so far. */ known(): readonly Find[]; reach(map: string): void } = { story: freshStory(), look: () => {}, known: () => desk.story.found, reach: () => {} };
@@ -175,7 +175,7 @@ export class Clues implements Part {
     if (!this.things.length) return;
     if (f.left <= 0) {
       if ((f.wait -= dt) > 0) return;
-      const a = Math.random() * TAU, way = a + (Math.random() < 0.5 ? 1.7 : -1.7);
+      const a = this.toward() ?? Math.random() * TAU, way = a + (Math.random() < 0.5 ? 1.7 : -1.7);
       Object.assign(f, { x: p.x + Math.cos(a) * 600, y: p.y + Math.sin(a) * 600, vx: Math.cos(way) * 85, vy: Math.sin(way) * 85, left: 3 + Math.random() * 3, wait: 80 + Math.random() * 110, beat: 0 });
     }
     f.left -= dt; f.x += f.vx * dt; f.y += f.vy * dt;
@@ -183,6 +183,14 @@ export class Clues implements Part {
     // Never let anyone catch up with it.
     if (d < 480) f.left = 0;
     else if ((f.beat -= dt) <= 0) { f.beat = 0.24 + Math.random() * 0.1; sound.collar(Math.max(-1, Math.min(1, (f.x - p.x) / 500)), d); }
+  }
+
+  /** Which way to come from, once there is a reason to. */
+  private toward() {
+    if (!desk.story.yard?.includes('c')) return;
+    const p = this.g.player, known = desk.known(), left = this.things.flatMap((t) => t.look && !known.includes(t.look) ? [t.at ?? t] : []);
+    const to = left.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    return to && Math.atan2(to.y - p.y, to.x - p.x);
   }
 
   private put({ gfx, cam }: Canvas, t: Thing) { place(gfx, t.art, t.x - cam.x, t.y - cam.y, t.a, t.z, t); }

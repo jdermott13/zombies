@@ -1,6 +1,7 @@
 // The weigh station: a company building and its yard, seen from straight above.
 import { Clay, Dice, dim, fbm, hex, mix, noise, smooth, type Fill, type Rgb } from './clay.ts';
 import { grain, iron, wool } from './room.ts';
+import { pieces as small } from './yard.ts';
 
 const TAU = Math.PI * 2;
 const steel = iron(hex('5c6265')), brass: Fill = (x, y, t) => dim(mix(hex('8d7234'), hex('4d3f25'), fbm(x * 0.5, y * 0.5) * 0.8), 0.65 + t.dome * 0.55);
@@ -12,6 +13,7 @@ const pin = (q: Clay, x: number, y: number, z: number, c = hex('7c2620')) => q.b
 
 /** Letters for painted signs, five wide and seven high. */
 const LETTERS: Record<string, string> = {
+  D: '11110100011000110001100011000111110', L: '10000100001000010000100001000011111', V: '10001100011000110001100010101000100',
   A: '01110100011000111111100011000110001', C: '01110100011000010000100001000101110', E: '11111100001000011110100001000011111', G: '01110100011000010111100011000101110', H: '10001100011000111111100011000110001', I: '11111001000010000100001000010011111',
   N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100', W: '10001100011000110101101011101110001', '.': '00000000000000000000000000110001100',
 };
@@ -46,6 +48,13 @@ function sign() {
   for (let i = 0; i < 4; i++) q.slab(0, -16.5 + i * 11, 88, 5.3, 1, 3.4, 0.6, painted(11 + i, hex('2a3830')), { id: 1, rough: 0.5 });
   write(q, 'HARROW CO.', 0, -9, 2, hex('c4b98f')); write(q, 'WEIGH STATION', 0, 10, 2, hex('c4b98f'));
   for (const x of [-83, 83]) for (const y of [-17, 17]) { q.paint((px, py, c) => mix(c, rust, 0.8 * (1 - smooth(0.6, 3.4, Math.hypot(px - x, (py - y) * 0.6)))), [x - 4, y - 6, x + 4, y + 6]); q.blob(x, y, 1.1, 1.1, 4, 1, steel, { gloss: 0.9 }); }
+  return q;
+}
+/** The one rule of the road, by the way out. */
+function roadSign() {
+  const q = new Clay(150, 34);
+  for (const x of [-60, 60]) q.slab(x, 0, 2.4, 16, 0, 5, 0.6, grain(hex('4b3725'), x)); for (let i = 0; i < 2; i++) q.slab(0, -7 + i * 14, 73, 6.7, 5, 3, 0.6, painted(21 + i, hex('6e6a58')), { id: 1, rough: 0.5 });
+  write(q, 'NO LOAD', 0, -7, 1.45, hex('231a14')); write(q, 'LEAVES LIGHT', 0, 7, 1.45, hex('231a14'));
   return q;
 }
 /** Half of the weighing deck: chequered steel between timber kerbs, dished where wheels have run. Laid twice, turned about. */
@@ -153,12 +162,11 @@ function radio() {
   q.path([[-16, -9, 0.6, 19], [-19, -13, 0.45, 26], [-22, -15.6, 0.3, 30]], steel, { gloss: 1 });
   return q;
 }
-/** The weighing beam in its case by the window: a long brass arm and a sliding weight. */
+/** The case of the weighing beam, by the window, with a notch where the arm should come to rest. Its arm is drawn apart, because it moves. */
 function beam() {
   const q = new Clay(100, 32);
   q.slab(0, 0, 46, 12, 4, 14, 1.2, iron(hex('2c3a33')), { id: 1, gloss: 0.4 }); q.slab(0, 1, 42, 8, 18, 0.3, 0.3, hex('100f0d'));
-  q.limb(-38, 3.4, 1.5, 21, 39, -1.6, 1.3, 21, brass, { id: 2, gloss: 1 }); for (let i = 0; i < 22; i++) { const x = -34 + i * 3.2, y = 3.1 - (x + 38) * 0.065; q.crease(x, y - 1.4, x, y + 0.4, 0.25, -0.5, 2, hex('2a200e'), 0.9); }
-  q.slab(-12, 1.7, 3.2, 4.6, 21, 5, 0.8, iron(hex('4a4e4f')), { gloss: 0.8 }, -0.065); q.blob(-28, 2.8, 2.4, 2.4, 21, 3.4, steel, { gloss: 0.9 }); q.slab(41, -1, 1.4, 6.4, 18, 6, 0.4, brass, { gloss: 1 });
+  for (const x of [-43, 43]) q.slab(x, 1, 1.4, 9, 18, 5, 0.4, brass, { gloss: 1 }); q.slab(43, 1, 1.6, 0.8, 23, 0.6, 0.2, hex('120f0a'));
   return q;
 }
 /** A hatch through the wall, with a counter under it and bars across. */
@@ -200,5 +208,5 @@ function cot() {
   return q;
 }
 export const pieces: Record<string, Clay> = {
-  siding0: siding(0), siding1: siding(1), siding2: siding(2), sidingEnd: corner(), stationSign: sign(), scaleDeck: deck(), barrier: barrier(), gunRack: rack(), surveyWall: survey(), payDesk: desk(), noticeBoard: notices(), findShelf: shelf(), radio: radio(), weighBeam: beam(), weighWindow: window(), yardLamp: yardLamp(), dummy: dummy(), bottle0: bottle('2f4a34'), bottle1: bottle('4d3116'), can: can(), cot: cot(),
+  siding0: siding(0), siding1: siding(1), siding2: siding(2), sidingEnd: corner(), stationSign: sign(), scaleDeck: deck(), barrier: barrier(), gunRack: rack(), surveyWall: survey(), payDesk: desk(), noticeBoard: notices(), findShelf: shelf(), radio: radio(), weighBeam: beam(), weighWindow: window(), yardLamp: yardLamp(), dummy: dummy(), bottle0: bottle('2f4a34'), bottle1: bottle('4d3116'), can: can(), cot: cot(), roadSign: roadSign(), ...small,
 };

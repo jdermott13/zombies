@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, idle, type Commands, type Event } from '../src/game/game';
-import { LIMBS, UNLOCKS, UNLOCK_IDS, Watcher, choose, count, escapes, follow, freshFeats, grant, has, listed, loadout, news, seen, type Feats } from '../src/game/unlocks';
+import { LIMBS, UNLOCKS, UNLOCK_IDS, Watcher, choose, count, escapes, follow, freshFeats, grant, has, joinFeats, listed, loadout, news, readFeats, seen, type Feats } from '../src/game/unlocks';
 import { generate } from '../src/map/generate';
 import { camp } from '../src/maps/camp';
 import { masher } from './survive';
@@ -12,6 +12,18 @@ const kill = (blade: boolean): Event => ({ t: 'kill', x: 0, y: 0, a: 0, blade, h
 const cut = (limb: 'arm' | 'leg' | 'head'): Event => ({ t: 'sever', x: 0, y: 0, a: 0, limb, kind: 'shambler' });
 const haul = (what: 'come' | 'torn' | 'fall'): Event => ({ t: 'haul', what, move: 'maul', x: 0, y: 0, a: 0 });
 
+describe('upgrades held before', () => {
+  it('keeps each one once, even after it is fused away, and joins two saves', () => {
+    const { g, w } = start();
+    g.arsenal.add('ricochet'); g.arsenal.add('ricochet'); g.arsenal.add('chainsaw');
+    w.hear([]);
+    g.arsenal.owned.length = 0;
+    w.hear([]);
+    expect(feats.bought).toEqual(['ricochet', 'chainsaw']);
+    expect(joinFeats(feats, { bought: ['chainsaw', 'somethingNewer', 4] }).bought).toEqual(['ricochet', 'chainsaw', 'somethingNewer']);
+    expect(readFeats({ limbs: 3 }).bought).toEqual([]);
+  });
+});
 describe('feats', () => {
   it('sees rounds 5 and 25 begin', () => {
     const { w } = start();

@@ -112,7 +112,7 @@ export class View {
           for (let i = 0; i < 5; i++) this.throw(e.x, e.y, rand(0, TAU), rand(2, 5), rand(1, 1.8), [0.62, 0.57, 0.46]);
         } else if (e.name === 'spray') {
           const a = e.a ?? 0;
-          this.spray(e.x, e.y, a, 3);
+          if (!g.calm) this.spray(e.x, e.y, a, 3);
           if (this.sprayQuiet <= 0) { this.sprayQuiet = 0.12; sound.play('spray'); }
         } else sound.play(e.name);
         if (e.name === 'tear') camera.kick(p.a, 3);
@@ -210,7 +210,7 @@ export class View {
     this.sinceShot += dt;
     if (this.bite > 0 && (this.bite -= dt) <= 0) this.freeze = 0.05;
     this.me.update(dt, this.stance(), (this.sinceShot - 0.17) / 0.33);
-    for (const f of this.g.foes) {
+    for (const f of this.g.foes) if (!f.prop) {
       const rig = this.rig(f);
       if (rig instanceof HaulRig) { rig.look = angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x)); rig.update(dt, f); } else rig.update(dt, f, this.doing(f));
     }
@@ -225,7 +225,7 @@ export class View {
       } else if (b.life <= 0) this.drops.push(...(b.dry ? [] : [{ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] as const }]), { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
-    for (const f of this.g.foes) if (f.bleed > 0 && Math.random() < dt * 5) this.drops.push({ x: f.x + rand(-7, 7), y: f.y + rand(-7, 7), hw: rand(1, 2.6), hh: rand(1, 2), a: rand(0, TAU), c: BLOOD });
+    for (const f of this.g.foes) if (f.bleed > 0 && !f.prop && Math.random() < dt * 5) this.drops.push({ x: f.x + rand(-7, 7), y: f.y + rand(-7, 7), hw: rand(1, 2.6), hh: rand(1, 2), a: rand(0, TAU), c: BLOOD });
     for (const f of this.g.foes) if (f.windup > 0 && Math.random() < dt * 34) {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
@@ -369,6 +369,8 @@ export class View {
     return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0 || stuck(this.g), rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
   }
   private foe(cam: { x: number; y: number }, f: Foe) {
+    // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.
+    if (f.prop) { this.quills(f, f.x - cam.x, f.y - cam.y, 8); return; }
     // Rot yellows whatever it has touched.
     const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
     if (rig instanceof HaulRig) { if (!rig.walk.feet.length) rig.update(1 / 60, f); drawHaul(this.gfx, x, y, f, rig, tint); this.quills(f, x, y, 24); return; }

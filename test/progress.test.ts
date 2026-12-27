@@ -4,7 +4,7 @@ import { freshFeats } from '../src/game/unlocks';
 
 const any = () => true;
 const fresh = freshSave;
-const played = (): Save => ({ version: 2, bestRound: 9, bestKills: 140, story: { ends: 6, found: ['palm', 'survey1'], last: { place: 'mill', x: 12, y: -30 } }, feats: { limbs: 40, done: ['still'], seen: ['still'], escapes: { camp: 2 }, loadout: { map: 'camp' } } });
+const played = (): Save => ({ version: 2, bestRound: 9, bestKills: 140, story: { ends: 6, found: ['palm', 'survey1'], last: { place: 'mill', x: 12, y: -30 } }, feats: { limbs: 40, done: ['still'], seen: ['still'], escapes: { camp: 2 }, loadout: { map: 'camp' }, bought: [] } });
 /** A save exactly as the game wrote it before unlocks existed. */
 const older = '{"version":2,"bestRound":9,"bestKills":140,"story":{"ends":6,"found":["palm","survey1"],"last":{"place":"mill","x":12,"y":-30},"done":["camp"]}}';
 
@@ -24,8 +24,8 @@ describe('moving progress to another copy', () => {
     for (const text of ['', 'hello', 'https://example.com', '{"version":2}', pack({ ...played(), version: 1 } as unknown as Save), pack(null as unknown as Save)]) expect(unpack(text)).toBeUndefined();
   });
   it('keeps the better of each record and all finds, and changes neither save', () => {
-    const mine: Save = { version: 2, bestRound: 12, bestKills: 90, story: { ends: 2, found: ['survey0', 'palm'], last: { place: 'pond', x: 1, y: 2 } }, feats: { limbs: 70, done: ['nailGun'], seen: [], escapes: { camp: 1, other: 3 }, loadout: { gun: 'nailGun' } } }, before = structuredClone(mine), other = played();
-    expect(combine(mine, other, any)).toEqual({ version: 2, bestRound: 12, bestKills: 140, story: { ends: 6, found: ['survey0', 'palm', 'survey1'], last: { place: 'mill', x: 12, y: -30 } }, feats: { limbs: 70, done: ['nailGun', 'still'], seen: ['still'], escapes: { camp: 2, other: 3 }, loadout: { gun: 'nailGun', map: 'camp' } } });
+    const mine: Save = { version: 2, bestRound: 12, bestKills: 90, story: { ends: 2, found: ['survey0', 'palm'], last: { place: 'pond', x: 1, y: 2 } }, feats: { limbs: 70, done: ['nailGun'], seen: [], escapes: { camp: 1, other: 3 }, loadout: { gun: 'nailGun' }, bought: [] } }, before = structuredClone(mine), other = played();
+    expect(combine(mine, other, any)).toEqual({ version: 2, bestRound: 12, bestKills: 140, story: { ends: 6, found: ['survey0', 'palm', 'survey1'], last: { place: 'mill', x: 12, y: -30 } }, feats: { limbs: 70, done: ['nailGun', 'still'], seen: ['still'], escapes: { camp: 2, other: 3 }, loadout: { gun: 'nailGun', map: 'camp' }, bought: [] } });
     expect(mine).toEqual(before);
     expect(other).toEqual(played());
   });

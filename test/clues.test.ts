@@ -75,6 +75,20 @@ describe('things about the camp', () => {
     desk.story.found = ['survey0', 'survey1'];
     for (const seed of SEEDS.slice(0, 5)) expect(clues(run(seed)).things.some((t) => t.look === 'survey2')).toBe(true);
   }, 60000);
+  it('read the save when they call', () => {
+    const c = clues(run(1)), { player: p } = (c as unknown as { g: Game }).g, far = (c as unknown as { far: { x: number; y: number; left: number; wait: number } }).far, heard: number[] = [];
+    const sound = { collar: (pan: number) => { heard.push(pan); } } as unknown as Parameters<Clues['sounds']>[0], start = () => { far.left = far.wait = 0; c.sounds(sound, 1 / 60); return Math.atan2(far.y - p.y, far.x - p.x); };
+    const ways = () => new Set(Array.from({ length: 12 }, () => start().toFixed(1))).size;
+    expect(ways()).toBeGreaterThan(3);
+    desk.story.yard = ['c'];
+    const next = () => c.things.filter((t) => t.look && !desk.known().includes(t.look)).map((t) => t.at ?? t).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    const at = next();
+    expect(ways()).toBeLessThan(3);
+    expect(Math.cos(start() - Math.atan2(at.y - p.y, at.x - p.x))).toBeGreaterThan(0.99);
+    // With nothing left to look at, it is anywhere again.
+    desk.known = () => c.things.flatMap((t) => t.look ?? []);
+    expect(ways()).toBeGreaterThan(3);
+  }, 20000);
   it('keeps out of maps without landmarks', () => { expect(clues(new Game(1)).things).toEqual([]); });
 });
 

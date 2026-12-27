@@ -7,10 +7,11 @@ import { BLADES, GUNS } from './game/gear';
 import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { freshSave, migrate } from './game/progress';
-import { Watcher, follow } from './game/unlocks';
+import { Watcher, follow, has, news } from './game/unlocks';
 import { BARRIERS } from './map/barriers';
-import { generate } from './map/generate';
-import { camp } from './maps/camp';
+import { Base, returned, type Page } from './base';
+import { chosen } from './base/places';
+import { Sheets, picked, practice } from './base/sheets';
 import { sample } from './maps/sample';
 import { artFiles } from './game/art';
 import { drawMap } from './mapview';
@@ -29,7 +30,7 @@ desk.story = save.story;
 follow(save.feats, () => writeSave(save));
 const prefs = new Preferences();
 /** What the menu is over: nothing yet, a run under way, or one that has ended. */
-type Mode = 'main' | 'run' | 'ended';
+type Mode = 'main' | 'run' | 'ended' | 'base';
 let mode: Mode = 'main';
 const settingsUi = new SettingsUi(prefs, () => { writeSave(freshSave()); location.reload(); }, () => { $('menu').hidden = false; refresh(); });
 settingsUi.extras.Testing.append($('testing'));
@@ -41,11 +42,11 @@ const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textCon
 addEventListener('error', (e) => fail(e.message));
 addEventListener('unhandledrejection', (e) => fail(String(e.reason)));
 
+const lab = new Lab();
 const sound = new Sound();
 const input = new Input($('view'), $('stick-l'), $('stick-r'));
 const gfx = new Renderer($<HTMLCanvasElement>('view'));
 
-const lab = new Lab();
 let startRound = 1;
 let game: Game, view: View, watcher: Watcher;
 let playing = false;
@@ -55,13 +56,37 @@ let seed = 0;
 let sampling = false;
 /** A run begun with a weapon that wasn't unlocked yet. It stays a test run, whatever is unlocked during it. */
 let trial = false;
+/** The base, while the player is in it rather than on a run. */
+let base: Base | undefined;
 /** Makes a run ready to play. The same seed gives the same map. */
 const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   seed = from;
-  game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, (rng) => generate(camp, rng).map);
+  base = undefined;
+  $('controls').classList.remove('home');
+  const to = chosen();
+  game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, to.make);
   game.solo = sampling;
-  watcher = new Watcher(game, camp.id);
+  watcher = new Watcher(game, to.id);
   view = new View(game, gfx, sound);
+  suit();
+  named.clear();
+};
+/** Goes to the base, set out afresh with whatever has changed since the last time. */
+const goHome = () => {
+  sampling = false;
+  sheets.trying = [];
+  base = new Base(picked(), {
+    open: (page) => pages[page](),
+    leave: () => { base = undefined; newRun(); play(false); },
+    keep: () => { if (has('base')) writeSave(save); },
+  }, {
+    truck: () => { const { gun, blade } = armsUi.trying ? armsUi.kit : picked(); return `Drive to the ${chosen().name.toLowerCase()}: ${GUNS[gun].name.toLowerCase()}, ${BLADES[blade].name.toLowerCase()}`; },
+    ledger: () => { const n = news().length; return n ? `Read the pay ledger: ${n} new` : 'Read the pay ledger'; },
+    upgrades: () => practice().length,
+  });
+  game = base.game;
+  view = new View(game, gfx, sound);
+  $('controls').classList.add('home');
   suit();
   named.clear();
 };
@@ -74,9 +99,8 @@ function suit() {
   view.camera.shake = s.shake;
   view.soft = s.soft;
 }
-newRun();
 prefs.follow((s) => {
-  suit();
+  if (game) suit();
   sound.level(s.effects, s.surroundings);
   gfx.brightness = s.brightness;
   input.arrange(s.sticks, s.lefty);
@@ -221,7 +245,9 @@ function menu(now: Mode, title: string, note: string, button: string) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = now !== 'run';
-  $('btn-main').hidden = now !== 'ended';
+  $('btn-main').hidden = now !== 'ended' && now !== 'base';
+  $('btn-quick').hidden = !(now === 'main' || now === 'base') || !base;
+  $('btn-base').hidden = now !== 'ended' || !has('base');
   $('btn-map-new').hidden = now === 'run';
   $('menu-owned').replaceChildren(...(now === 'run' ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   $('menu').hidden = false;
@@ -237,16 +263,17 @@ function refresh() {
 }
 /** Back to the start, with a new camp waiting. */
 function mainMenu() {
-  sampling = false;
-  if (game.over || game.solo) newRun();
+  if (has('base')) goHome();
+  else if (!game || base || game.over || game.solo) { sampling = false; newRun(); }
   menu('main', 'Zombies', `${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Play');
 }
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
 /** Runs that skip ahead or start with upgrades are for testing, so nothing about them is kept. */
-const counts = () => startRound === 1 && !lab.picked.length && !sampling && !trial;
+const counts = () => startRound === 1 && !lab.picked.length && !sampling && !trial && !base;
 function ended() {
   if (counts()) {
     if (game.player.hp <= 0) remember(save.story, game);
+    if (game.player.hp <= 0 || game.escaped) returned(save.story);
     save.bestRound = Math.max(save.bestRound, game.round);
     save.bestKills = Math.max(save.bestKills, game.kills);
     writeSave(save);
@@ -263,19 +290,30 @@ const tap = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
 const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdown', fn);
 const play = (room: boolean) => {
   sound.start();
-  if (game.over || sampling !== room) { sampling = room; newRun(); }
+  if (base || game.over || sampling !== room) { sampling = room; newRun(); }
   if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; }
   // The map was made ahead of time, so any round or upgrades picked since are added now.
   if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
-  mode = 'run';
+  enter('run');
+};
+/** Puts away the menu and lets the player walk. */
+function enter(now: Mode) {
+  mode = now;
   $('menu').hidden = true;
   $('controls').hidden = false;
   playing = true;
-};
-/** The main menu's Play. Once there is more than one weapon to take, it asks first. */
+}
+/** Straight to the base, wherever the player is. */
+const visit = () => { sound.start(); if (!base) goHome(); enter('base'); };
+/** The main menu's Play, before there is a base. Once there is more than one weapon to take, it asks first. */
 const begin = () => { if (armsUi.choice && !armsUi.trying) armsUi.ask(() => play(false)); else play(false); };
-tap('btn-play', () => { if (mode === 'main') begin(); else play(sampling); });
+tap('btn-play', () => { if (mode === 'base' || (mode === 'main' && has('base'))) visit(); else if (mode === 'main') begin(); else play(sampling); });
 tap('btn-main', mainMenu);
+tap('btn-quick', () => play(false));
+tap('btn-base', visit);
+tap('btn-visit', () => { settingsUi.close(); goHome(); visit(); });
+// Nobody has to sit through the drive out twice.
+$('view').addEventListener('pointerdown', () => { if (playing) base?.skip(); });
 tap('btn-settings', () => { sound.start(); $('menu').hidden = true; settingsUi.open(mode === 'run'); });
 tap('btn-sample', () => { settingsUi.close(); play(true); });
 tap('btn-map', () => showMap(true));
@@ -284,7 +322,7 @@ tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
 /** Only during a run: progress pasted from another copy reloads the page, and must not be written over on the way out. */
 const keep = () => { if (playing && counts()) writeSave(save); };
-const pause = () => { keep(); if (playing && !game.over) menu('run', 'Paused', best(), 'Resume'); };
+const pause = () => { keep(); if (!playing || game.over) return; if (base) menu('base', 'Weigh station', best(), 'Resume'); else menu('run', 'Paused', best(), 'Resume'); };
 press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); pause(); } });
 press('btn-light', () => { if (playing && !game.over) { game.lit = !game.lit; sound.click(); } });
@@ -293,7 +331,7 @@ const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls'
 const journal = [...save.story.found];
 desk.look = (id) => {
   if (!journal.includes(id)) journal.push(id);
-  if (counts() && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
+  if ((counts() || base && has('base')) && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
   foundUi.look(id);
 };
 desk.known = () => journal;
@@ -304,6 +342,13 @@ desk.reach = (map) => {
 };
 tap('btn-found', () => foundUi.read(journal, false));
 press('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
+const sheets: Sheets = new Sheets({
+  pause: () => { playing = false; input.reset(); $('controls').hidden = true; },
+  resume: () => { playing = true; $('controls').hidden = false; },
+  armed: (kit) => base?.arm(kit),
+  practise: (ids) => base?.practise(ids),
+}, save);
+const pages: Record<Page, () => void> = { rack: () => sheets.rack(), survey: () => sheets.survey(), ledger: () => sheets.ledger(), bench: () => sheets.bench(), journal: () => foundUi.read(journal, true) };
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);

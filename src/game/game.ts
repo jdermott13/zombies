@@ -33,6 +33,8 @@ export type Event =
   | { t: 'round'; n: number }
   | { t: 'haul'; what: HaulSign; move: Move; job?: Job; x: number; y: number; a: number }
   | { t: 'elite'; what: 'howl' | 'shriek'; x: number; y: number; kind: Kind }
+  /** Something stuffed or wooden was struck. */
+  | { t: 'thud'; x: number; y: number; a: number; heavy: boolean }
   | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };
 
 export interface Foe {
@@ -50,7 +52,10 @@ export interface Foe {
   elite?: Elite;
   /** Time left hurried on by a shriek. */
   haste?: number;
+  /** Not alive at all: something to practise on. It takes every hit an infected would, and does nothing else. */
+  prop?: Prop;
 }
+export interface Prop { update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
 export interface Hit {
   n: number; a: number; zone: Limb | 'body'; side: number; blade: boolean; push?: number;
@@ -104,6 +109,8 @@ export class Game {
   /** From 0 to 1, how far the picture has faded to black. */
   dim = 0;
   readonly parts: Part[];
+  /** Nobody comes: no rounds and no infected. */
+  calm = false;
   /** Sends a single infected at a time instead of rounds. */
   solo = false;
   time = 0;
@@ -122,13 +129,13 @@ export class Game {
 
   /** Whether the aim is helped along. */
   helped = true;
-  constructor(seed: number, startRound = 1, map: (rng: Rng) => WorldMap = clearing) {
+  constructor(seed: number, startRound = 1, map: (rng: Rng) => WorldMap = clearing, parts = PARTS) {
     this.rng = new Rng(seed);
     this.arena = new Arena(map(this.rng));
     this.player.x = this.arena.map.start.x;
     this.player.y = this.arena.map.start.y;
     this.skipTo(startRound);
-    this.parts = PARTS.map((make) => make(this));
+    this.parts = parts.map((make) => make(this));
     this.arena.flood(this.player.x, this.player.y);
   }
   /** Starts at a later round, with what the earlier ones would have paid. Only before the run begins. */
@@ -190,7 +197,7 @@ export class Game {
     for (const f of this.foes) this.moveFoe(f, dt);
     this.separate();
     for (const k of this.corpses) if (k.whole && k.rise > 0 && (k.rise -= dt) <= 0) this.raise(k);
-    if ((this.voiceClock -= dt) <= 0 && this.foes.length) {
+    if ((this.voiceClock -= dt) <= 0 && this.foes.length && !this.calm) {
       const f = this.foes[Math.floor(this.rng.next() * this.foes.length)];
       this.emit({ t: 'voice', x: f.x, y: f.y, kind: f.kind });
       this.voiceClock = this.rng.range(0.5, 1.8);
@@ -278,6 +285,7 @@ export class Game {
 
   // --- damage ---
   damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, cut: rip }: Hit) {
+    if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
     f.hp -= n;
@@ -360,6 +368,7 @@ export class Game {
     f.flash = Math.max(0, f.flash - dt);
     f.cool = Math.max(0, f.cool - dt);
     f.swipe = Math.max(0, f.swipe - dt);
+    if (f.prop) { f.prop.update(f, this, dt); return; }
     if (f.haul) { f.haul.update(f, this, dt); return; }
     if (f.haste) f.haste = Math.max(0, f.haste - dt);
     if (f.elite?.update(f, this, dt)) return;
@@ -456,6 +465,7 @@ export class Game {
   /** The boss comes with half a crowd. */
   static size(round: number) { return Math.round((5 + round * 2.6) * (bossRound(round) ? 0.5 : 1)); }
   private runRound(dt: number) {
+    if (this.calm) return;
     // One at a time, with a breather between.
     if (this.solo) {
       if (this.foes.length) this.rest = 2.5;
@@ -514,7 +524,7 @@ export class Game {
   get ending() { return this.toSpawn === 0 && this.foes.length <= 4; }
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
-    if (this.seen(f)) return;
+    if (f.prop || this.seen(f)) return;
     const far = this.arena.steps(f.x, f.y);
     if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);

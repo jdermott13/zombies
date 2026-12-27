@@ -16,10 +16,13 @@ export const STATION = {
   wallLamp: { x: 818, y: 252 },
   lamps: [{ x: 772, y: 552, r: 250 }, { x: 1072, y: 562, r: 280 }, { x: 400, y: 566, r: 250 }, { x: 1660, y: 578, r: 270 }, { x: 1530, y: 214, r: 300 }, { x: 1252, y: 480, r: 250 }, { x: 1030, y: 824, r: 250 }, { x: 420, y: 880, r: 240 }],
   parked: [{ x: 880, y: 930, a: -1.6 }, { x: 1030, y: 922, a: -1.54 }, { x: 1180, y: 934, a: -1.59 }],
+  spare: [{ x: 1330, y: 928, a: -1.55 }, { x: 730, y: 932, a: -1.57 }, { x: 1480, y: 936, a: -1.62 }, { x: 580, y: 926, a: -1.53 }, ...[1105, 955, 1255, 805, 1405, 655, 1555, 505].map((x, i) => ({ x, y: 1168 + (i % 3) * 5, a: -1.57 + (i % 4 - 1.5) * 0.03 }))],
+  /** Things to use, and where to stand for them. */
+  lever: { x: 684, y: 498 }, spike: { x: 1047, y: 478 }, sill: { x: 976, y: 503 }, bench: { x: 1222, y: 262 }, hatch: { x: 1030, y: 790 }, step: { x: 236, y: 412 }, tin: { x: 566, y: 246 }, dish: { x: 512, y: 318 }, sign: { x: 1664, y: 548 },
 } as const;
 
 /** The base: one yard, one building, one road through. Laid out by hand, the same every time. */
-export function station(rng = new Rng(7)): WorldMap {
+export function station(rng = new Rng(7), extra = 0): WorldMap {
   const { w, h, yard, road, half, office: o, truck, barrier, range } = STATION, p = new Plan(rng), LOW = { low: true };
   // Two rooms: one to live in, one to work in.
   const west = o.x - o.w / 2, left = o.divide - west, right = o.w - left;
@@ -34,7 +37,7 @@ export function station(rng = new Rng(7)): WorldMap {
   p.dress('rug', 408, 392, 56, 0.05).dress('shoes', 372, 300, 12, 1.1).dress('sill', west, o.y + 45, 43, Math.PI / 2).dress('sill', o.divide, o.y + 40, 45, Math.PI / 2).dress('sill', 760, o.y + o.h / 2, 47, 0);
   // The truck to leave in, and the parked ones.
   p.box('trailer', truck.x, truck.y, 150, 50).box('cab', truck.x + 224, truck.y, 66, 52);
-  for (const q of STATION.parked) p.box('cab', q.x, q.y, 66, 52, q.a);
+  for (const q of [...STATION.parked, ...STATION.spare.slice(0, extra)]) p.box('cab', q.x, q.y, 66, 52, q.a);
   // The range: a rail to stand things on, dummies, and a bank of logs that stops whatever misses.
   p.log('seat', range.rail.x, range.rail.y, 92, 10, Math.PI / 2, LOW);
   for (const y of [272, 370, 464]) p.box('dummy', range.far - 25, y, 8, 22, 0, LOW);
@@ -42,7 +45,7 @@ export function station(rng = new Rng(7)): WorldMap {
   p.box('crate', range.line - 8, 262, 20, 20, 0.12, LOW).log('seat', range.line, 372, 60, 7, Math.PI / 2, LOW);
   // What a working yard leaves lying about.
   for (const [x, y] of [[300, 900], [334, 916], [306, 936]] as const) p.round('barrel', x, y, 16);
-  p.box('crate', 436, 1000, 22, 22, 0.2).box('crate', 480, 1006, 18, 18, -0.15).round('wheel', 602, 990, 20, LOW).round('wheel', 640, 1004, 20, LOW).box('logs', 1470, 950, 104, 36, 0.04).round('stump', 1370, 1010, 20, LOW).round('barrel', 1130, 560, 16);
+  p.box('crate', 436, 1000, 22, 22, 0.2).box('crate', 480, 1006, 18, 18, -0.15).round('wheel', 262, 1010, 20, LOW).round('wheel', 300, 1030, 20, LOW).box('logs', 1650, 930, 104, 36, 1.6).round('stump', 1590, 1034, 20, LOW).round('barrel', 1130, 560, 16);
   // The fence, with the road let through it: gates where trucks came in, a barrier where they went out.
   const { x1, y1, x2, y2 } = yard, run = (ax: number, ay: number, bx: number, by: number) => {
     const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 150));
@@ -71,13 +74,13 @@ export function station(rng = new Rng(7)): WorldMap {
   const terrain: Terrain = { cols, rows, walk, hard: walk, wet: new Float32Array(n), pixels, tracks };
   for (let tries = 0, trees: { x: number; y: number }[] = []; tries < 4000; tries++) {
     const x = rng.range(-20, w + 20), y = rng.range(-20, h + 20), d = Math.max(x1 - x, x - x2, y1 - y, y - y2);
-    if (d < 46 || Math.abs(y - road) < 120 || trees.some((t) => Math.hypot(t.x - x, t.y - y) < 62)) continue;
+    if (d < 46 || Math.abs(y - road) < 120 || STATION.spare.some((q) => Math.abs(q.x - x) < 76 && Math.abs(q.y - y) < 92) || trees.some((t) => Math.hypot(t.x - x, t.y - y) < 62)) continue;
     trees.push({ x, y }); p.round('tree', x, y, rng.range(15, 23), { wild: true });
     if (rng.chance(0.6)) p.dress('bush', x + rng.range(-46, 46), y + rng.range(-46, 46), rng.range(13, 22), rng.range(0, 6));
   }
   for (let i = 0; i < 90; i++) { const top = rng.chance(0.5), side = rng.chance(0.4), x = side ? (top ? x1 - rng.range(8, 40) : x2 + rng.range(8, 40)) : rng.range(x1, x2), y = side ? rng.range(y1, y2) : top ? y1 - rng.range(8, 40) : y2 + rng.range(8, 40); if (Math.abs(y - road) > 104) p.dress('bush', x, y, rng.range(10, 19), rng.range(0, 6)); }
   return {
-    w, h, start: { x: 760, y: 580 }, blocks: p.blocks, stations: [], gates: [], decor: p.decor, paint: p.paint, lamps: p.lamps, terrain,
+    w, h, start: { x: 664, y: 606 }, blocks: p.blocks, stations: [], gates: [], decor: p.decor, paint: p.paint, lamps: p.lamps, terrain,
     places: [{ id: 'station', name: 'Weigh station', x: (x1 + x2) / 2, y: (y1 + y2) / 2, rx: 1200, ry: 1200, fog: 0.22 }],
   };
 }

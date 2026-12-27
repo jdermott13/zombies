@@ -20,8 +20,10 @@ export interface Feats {
   escapes: Record<string, number>;
   /** What the next run starts with, by slot. An empty slot means whatever the game began with. */
   loadout: Record<string, string>;
+  /** Every upgrade ever held in a run that counted. */
+  bought: string[];
 }
-export const freshFeats = (): Feats => ({ limbs: 0, done: [], seen: [], escapes: {}, loadout: {} });
+export const freshFeats = (): Feats => ({ limbs: 0, done: [], seen: [], escapes: {}, loadout: {}, bought: [] });
 
 /** What one run has done so far that a feat might ask about. */
 interface Run { round: number; escaped: boolean; healed: boolean; bladeRound: boolean; boss: boolean; allPaths: boolean }
@@ -51,7 +53,7 @@ export const UNLOCKS: Record<UnlockId, Unlock> = {
   infection: { name: 'Infection', text: 'A risky way to let the infection in for power.', goal: 'Escape without buying healing', ready: false, earned: (r) => r.escaped && !r.healed },
   trophies: { name: 'Trophies', text: 'Parts of a boss that work as rare upgrades.', goal: 'Kill the boss', ready: false, earned: (r) => r.boss },
   tunnels: { name: 'The Tunnels', text: 'A hidden place that can appear under the logging camp.', goal: 'Open every path in one run', ready: false, earned: (r) => r.allPaths },
-  base: { name: 'The base', text: 'A place to return to between runs.', goal: 'Escape the logging camp', ready: false, earned: (r) => r.escaped },
+  base: { name: 'The base', text: 'A place to return to between runs.', goal: 'Escape the logging camp', ready: true, earned: (r) => r.escaped },
   secondMap: { name: 'The second map', text: 'Somewhere else to go.', goal: 'Escape the logging camp', ready: false, earned: (r) => r.escaped },
   harsherNight: { ...reach(25), name: 'Harsher night', text: 'A harder night on any map you have escaped.', ready: false },
 };
@@ -65,7 +67,7 @@ export function readFeats(v: unknown): Feats {
   const f = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof Feats, unknown>>;
   return {
     limbs: whole(f.limbs),
-    done: list(f.done), seen: list(f.seen),
+    done: list(f.done), seen: list(f.seen), bought: list(f.bought),
     escapes: Object.fromEntries(entries(f.escapes).map(([k, n]) => [k, whole(n)] as const).filter(([, n]) => n)),
     loadout: Object.fromEntries(entries(f.loadout).filter((e): e is [string, string] => typeof e[1] === 'string')),
   };
@@ -75,7 +77,7 @@ export function joinFeats(mine: Feats, other: unknown): Feats {
   const o = readFeats(other);
   const escapes = { ...mine.escapes };
   for (const [map, n] of Object.entries(o.escapes)) escapes[map] = Math.max(escapes[map] ?? 0, n);
-  return { limbs: Math.max(mine.limbs, o.limbs), escapes, done: list([...mine.done, ...o.done]), seen: list([...mine.seen, ...o.seen]), loadout: { ...o.loadout, ...mine.loadout } };
+  return { limbs: Math.max(mine.limbs, o.limbs), escapes, done: list([...mine.done, ...o.done]), seen: list([...mine.seen, ...o.seen]), bought: list([...mine.bought, ...o.bought]), loadout: { ...o.loadout, ...mine.loadout } };
 }
 
 let feats = freshFeats(), keep = () => {};
@@ -96,6 +98,8 @@ export const news = () => UNLOCK_IDS.filter((id) => has(id) && !feats.seen.inclu
 export function seen() { const n = news(); if (n.length) { feats.seen.push(...n); keep(); } }
 /** How many times a map has been escaped. */
 export const escapes = (map: string) => feats.escapes[map] ?? 0;
+/** Upgrades held in past runs. Some may come from a newer copy of the game, so check that each one exists. */
+export const bought = (): readonly string[] => feats.bought;
 export const loadout = (): Readonly<Feats['loadout']> => feats.loadout;
 /** Sets what runs start with. With no id, it goes back to the first choice. */
 export function choose(slot: Slot, id?: string) { if (id) feats.loadout[slot] = id; else delete feats.loadout[slot]; keep(); }
@@ -132,6 +136,8 @@ export class Watcher {
         feats.escapes[this.map] = escapes(this.map) + 1;
       }
     }
+    // Fusing takes upgrades away again, so this only ever adds.
+    for (const id of g.arsenal.owned) if (!feats.bought.includes(id)) feats.bought.push(id);
     if (!events.length) return [];
     const now = UNLOCK_IDS.filter((id) => !feats.done.includes(id) && UNLOCKS[id].earned(run, feats));
     if (!now.length) return [];
