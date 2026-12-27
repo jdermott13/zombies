@@ -1,7 +1,16 @@
-import type { Story } from './clues';
+import { freshStory, type Story } from './clues';
+import { credit, freshFeats, joinFeats, readFeats, type Feats } from './unlocks';
 
 /** What is kept between runs. */
-export interface Save { version: 2; bestRound: number; bestKills: number; story: Story }
+export interface Save { version: 2; bestRound: number; bestKills: number; story: Story; feats: Feats }
+export const freshSave = (): Save => ({ version: 2, bestRound: 0, bestKills: 0, story: freshStory(), feats: freshFeats() });
+/** Carries an older save forward. Version 1 was the phone test, which had nothing worth keeping. */
+export function migrate(old: { version: number }): Save {
+  if (old.version !== 2) return freshSave();
+  const save: Save = { ...freshSave(), ...old as Partial<Save>, feats: readFeats((old as Partial<Save>).feats) };
+  credit(save.feats, save.bestRound);
+  return save;
+}
 
 const MARK = 'ZOMBIES';
 const sum = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); };
@@ -33,9 +42,12 @@ export function combine(mine: Save, other: Partial<Save>, known: (id: string) =>
   const ends = count(theirs.ends), l = theirs.last, whole = l && typeof l.place === 'string' && Number.isFinite(l.x) && Number.isFinite(l.y);
   // Where a run last ended comes from whichever copy has ended more of them.
   const last = whole && (!ours.last || ends > ours.ends) ? { place: l.place, x: l.x, y: l.y } : ours.last;
+  const bestRound = Math.max(mine.bestRound, count(other.bestRound)), feats = joinFeats(mine.feats, other.feats);
+  credit(feats, bestRound);
   return {
     ...mine,
-    bestRound: Math.max(mine.bestRound, count(other.bestRound)),
+    bestRound,
+    feats,
     bestKills: Math.max(mine.bestKills, count(other.bestKills)),
     story: { ...ours, ...lists, ends: Math.max(ours.ends, ends), ...(last ? { last } : {}) },
   };

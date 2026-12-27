@@ -12,7 +12,7 @@ export const AID_HEALS = 2;
 
 export class Shop {
   private bought = 0;
-  private aided = 0;
+  aided = 0;
   private rerolls = 0;
   private round = 0;
   private buds: Partial<Record<StationId, UpgradeId[]>> = {};
