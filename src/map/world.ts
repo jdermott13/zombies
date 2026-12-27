@@ -37,7 +37,15 @@ export interface Terrain {
   pixels: Uint8Array;
   /** For drawing the road's ruts, two values a cell: how far to one side of its middle, and how much of it is road. */
   tracks: Uint8Array;
+  /** On a map that floods: how far inside the low ground each cell is, in pixels, up to SWELL. Negative stays dry. */
+  flood?: Float32Array;
+  /** Distance to the edge of whatever floats up in a flood and can be walked on; negative elsewhere. */
+  raft?: Float32Array;
 }
+/** How far the edge of the water travels between low water and the height of a flood. */
+export const SURGE = 170;
+/** The most `flood` ever holds, so nothing at all is under water when the tide is out. */
+export const SWELL = SURGE - 40;
 export interface WorldMap {
   w: number;
   h: number;
@@ -53,6 +61,8 @@ export interface WorldMap {
   road?: Pt[];
   terrain?: Terrain;
   below?: Below;
+  /** The middle line of each string of logs that floats up in a flood. */
+  rafts?: Pt[][];
 }
 
 /** Distance from a point to a block's surface; negative inside. */

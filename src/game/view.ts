@@ -277,6 +277,7 @@ export class View {
     for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 1, [0.55, 0.55, 0.55]));
     const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y);
     gfx.begin();
+    gfx.tide = g.arena.tide;
     this.scenery.floor(gfx, cam);
     gfx.marks();
     this.scenery.draw(gfx, cam, time, false);

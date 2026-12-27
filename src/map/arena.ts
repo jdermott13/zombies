@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { FIELD, blockDistance, type Block, type Gate, type WorldMap } from './world';
+import { FIELD, SURGE, blockDistance, type Block, type Gate, type WorldMap } from './world';
 
 export const CELL = 20;
 const FAR = 0xffff;
@@ -8,6 +8,8 @@ const BUCKET = 160;
 const OPEN = 1, WADE = 2, PUSH = 3, STEPS = 4;
 /** Wading slows everyone. Undergrowth slows infected, and the player can't enter it. */
 const WADING = 0.62, PUSHING = 0.6;
+/** How fast the player gets out when high water has closed over where he stood. */
+const CAUGHT = 0.5;
 
 /** A map in play: what is solid, what can be seen past, and the way to the player. */
 export class Arena {
@@ -22,6 +24,10 @@ export class Arena {
   private cost: Uint8Array;
   private dist: Uint16Array;
   private queues: Int32Array[];
+  /** From 0 to 1, how high a flood stands. */
+  private level = 0;
+  /** Whether loose logs are up and can be walked on. */
+  private afloat = false;
 
   constructor(readonly map: WorldMap) {
     this.w = map.w;
@@ -54,7 +60,14 @@ export class Arena {
       for (let y = Math.max(0, Math.floor((b.y - r) / BUCKET)); y <= Math.min(Math.ceil(this.h / BUCKET) - 1, Math.floor((b.y + r) / BUCKET)); y++)
         for (let x = Math.max(0, Math.floor((b.x - r) / BUCKET)); x <= Math.min(this.bw - 1, Math.floor((b.x + r) / BUCKET)); x++) this.buckets[y * this.bw + x].push(b);
     }
-    for (let i = 0; i < this.cost.length; i++) {
+    this.chart();
+  }
+  /** Cells whose cost a flood can change. */
+  private shore?: number[];
+  /** Works out what each cell costs to cross, or only the ones listed. */
+  private chart(only?: readonly number[]) {
+    for (let k = 0, n = only?.length ?? this.cost.length; k < n; k++) {
+      const i = only ? only[k] : k;
       const x = (i % this.cols + 0.5) * CELL, y = (Math.floor(i / this.cols) + 0.5) * CELL;
       let c = this.field('wet', x, y) > 0.15 ? WADE : this.field('walk', x, y) < 0 ? PUSH : OPEN;
       if (x < 9 || y < 9 || x > this.w - 9 || y > this.h - 9 || this.field('hard', x, y) < 9) c = 0;
@@ -72,28 +85,80 @@ export class Arena {
   field(name: 'walk' | 'hard' | 'wet', x: number, y: number) {
     const t = this.map.terrain;
     if (!t) return name === 'wet' ? 0 : 999;
-    const f = t[name], u = clamp(x / FIELD - 0.5, 0, t.cols - 1.001), v = clamp(y / FIELD - 0.5, 0, t.rows - 1.001);
+    if (this.level > 0 && t.flood) return this.tidal(name, x, y);
+    return this.read(t[name], x, y);
+  }
+  private read(f: Float32Array, x: number, y: number) {
+    const t = this.map.terrain!, u = clamp(x / FIELD - 0.5, 0, t.cols - 1.001), v = clamp(y / FIELD - 0.5, 0, t.rows - 1.001);
     const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = j * t.cols + i;
     return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + t.cols] * (1 - a) + f[k + t.cols + 1] * a) * b;
   }
+  /**
+   * The land with a flood on it. Low ground the water has reached stops the player, and the rim of it can be waded.
+   * Infected wade through all of it, so high water never makes anywhere safe. `hard` only changes where logs float up.
+   */
+  private tidal(name: 'walk' | 'hard' | 'wet', x: number, y: number) {
+    const t = this.map.terrain!, plain = this.read(t[name], x, y), on = this.afloat && t.raft ? this.read(t.raft, x, y) : -1;
+    if (on > 0) return name === 'wet' ? 0 : Math.max(plain, on);
+    if (name === 'hard') return plain;
+    const deep = this.read(t.flood!, x, y) - (1 - this.level) * SURGE;
+    return name === 'walk' ? Math.min(plain, -deep) : Math.max(plain, clamp((deep + 26) / 60, 0, 1));
+  }
+  get tide() { return this.level; }
+  /** Raises or lowers a flood. Logs float up near its height, and stay up afterwards for as long as anyone is standing on them. */
+  setTide(level: number, standing: readonly { x: number; y: number }[] = []) {
+    const t = this.map.terrain, was = this.wading, up = this.afloat;
+    if (!t?.flood) return;
+    this.level = clamp(level, 0, 1);
+    this.afloat = this.level > 0.85 || (this.afloat && this.level > 0 && !!t.raft && standing.some((q) => this.read(t.raft!, q.x, q.y) > -14 && this.read(t.hard, q.x, q.y) < 16));
+    if (was !== this.wading || up !== this.afloat) {
+      this.shore ??= [...this.cost.keys()].filter((i) => { const x = (i % this.cols + 0.5) * CELL, y = (Math.floor(i / this.cols) + 0.5) * CELL; return this.read(t.flood!, x, y) > -30 || (!!t.raft && this.read(t.raft, x, y) > -30); });
+      this.chart(this.shore);
+    }
+  }
+  /** Whether the infected should take the low ground for water. */
+  private get wading() { return this.level > 0.5; }
+  get rafting() { return this.afloat; }
   /** How much the ground here slows a body. */
   footing(x: number, y: number, foe = false) {
+    if (!foe && this.level > 0 && this.field('wet', x, y) > 0.5 && this.field('walk', x, y) < 0) return CAUGHT;
     return (this.field('wet', x, y) > 0.15 ? WADING : 1) * (foe && this.field('walk', x, y) < 0 ? PUSHING : 1);
   }
 
+  /** Whoever the water rose around with nowhere to back away to. They can struggle out through it, but nobody can wade in. */
+  private caught = new WeakSet<object>();
+  private land(o: { x: number; y: number }, r: number) {
+    if (!(this.level > 0) || !this.map.terrain!.flood) { this.caught.delete(o); return (x: number, y: number) => this.field('walk', x, y); }
+    const d = this.field('walk', o.x, o.y), low = this.read(this.map.terrain!.walk, o.x, o.y) > 0;
+    if (d < 0 && low) this.caught.add(o); else if (d >= r) this.caught.delete(o);
+    return this.caught.has(o) ? (x: number, y: number) => this.read(this.map.terrain!.walk, x, y) : (x: number, y: number) => this.field('walk', x, y);
+  }
   /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low. */
   push(o: { x: number; y: number }, r: number, foe = false, climbing = false) {
+    const x = o.x, y = o.y, tidal = !foe && this.level > 0;
+    this.press(o, r, foe, climbing, tidal);
+    // Squeezed against something by the water: better to stand in it than to be forced through a wall.
+    if (tidal && !this.caught.has(o) && Math.hypot(o.x - x, o.y - y) > 14 && this.field('walk', x, y) < r) {
+      this.caught.add(o);
+      o.x = x; o.y = y;
+      this.press(o, r, foe, climbing, tidal);
+    }
+  }
+  private press(o: { x: number; y: number }, r: number, foe: boolean, climbing: boolean, tidal: boolean) {
+    const x = o.x, y = o.y;
     if (this.map.terrain) {
-      const name = foe ? 'hard' : 'walk';
+      const at = foe ? (x: number, y: number) => this.field('hard', x, y) : this.land(o, r);
       for (let i = 0; i < 3; i++) {
-        const d = this.field(name, o.x, o.y);
+        const d = at(o.x, o.y);
         if (d >= r) break;
-        const gx = this.field(name, o.x + 6, o.y) - this.field(name, o.x - 6, o.y), gy = this.field(name, o.x, o.y + 6) - this.field(name, o.x, o.y - 6), g = Math.hypot(gx, gy);
+        const gx = at(o.x + 6, o.y) - at(o.x - 6, o.y), gy = at(o.x, o.y + 6) - at(o.x, o.y - 6), g = Math.hypot(gx, gy);
         if (g < 0.01) break;
         o.x += gx / g * (r - d);
         o.y += gy / g * (r - d);
       }
     }
+    // Rising water nudges. It never throws.
+    if (tidal) { const d = Math.hypot(o.x - x, o.y - y), k = Math.min(1, 10 / (d || 1)); o.x = x + (o.x - x) * k; o.y = y + (o.y - y) * k; }
     for (const b of this.around(o.x, o.y)) {
       if (foe && (b.gate ? !b.gate.shut : climbing && b.low)) continue;
       const [c, s] = this.spin.get(b)!, wx = o.x - b.x, wy = o.y - b.y, lx = wx * c + wy * s, ly = wy * c - wx * s;

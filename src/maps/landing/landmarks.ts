@@ -28,10 +28,10 @@ const walk = (p: Plan, x: number, y: number, w: number, h: number, a = 0) => p.f
 export const barge: Version[] = [
   // One long cabin on a hull that has run up the bank, bunks down the river side.
   (p) => {
-    p.room(0, 0, 700, 220, [['s', -220, 84], ['s', 190, 84], ['e', 0, 90]]);
+    p.room(0, 0, 700, 220, [['s', -220, 84], ['s', 190, 84], ['e', 0, 90], ['w', -40, 84]]);
     for (const x of [-296, -192, -88, 60, 164]) bunk(p, x, -83);
     p.round('stove', -10, -4, 21).lamp(-10, 4, 230).lamp(235, 20, 180).box('chest', -322, 40, 22, 14, UP, LOW);
-    walk(p, 410, 0, 120, 200); barrel(p, 445, -72); p.log('float', 400, 78, 40, 10, 0.1, LOW);
+    walk(p, 410, 0, 120, 200); walk(p, -410, -40, 120, 120); barrel(p, 445, 72); p.log('float', 400, 78, 40, 10, 0.1, LOW);
     walk(p, -220, 150, 78, 90); walk(p, 190, 150, 78, 90);
     p.spot(-100, 84, 0).spot(290, -76, 0);
   },
@@ -39,11 +39,11 @@ export const barge: Version[] = [
   (p) => {
     p.floor(-200, -10, 360, 220).wall(-380, -120, -30, -120).wall(-380, -120, -380, -30).wall(-380, 60, -380, 100).wall(-380, 100, -260, 100).wall(-172, 100, -20, 100);
     p.door(-380, 15, 90, 'e').door(-216, 100, 88, 'n');
-    p.room(215, 20, 330, 210, [['w', 10, 110], ['s', 60, 84]]);
+    p.room(215, 20, 330, 210, [['w', 10, 110], ['s', 60, 84], ['e', 0, 84]]);
     for (const x of [-325, -222, -119]) bunk(p, x, -93);
     bunk(p, 170, -58); bunk(p, 280, -58); bunk(p, -90, 73);
     p.floor(20, 20, 70, 120).round('stove', 330, 85, 20).lamp(-200, 0, 220).lamp(220, 30, 210);
-    walk(p, -216, 140, 78, 80); walk(p, 275, 165, 78, 80); barrel(p, -430, -60);
+    walk(p, -430, -20, 110, 140); walk(p, 430, -20, 110, 150); walk(p, -216, 140, 78, 80); walk(p, 275, 165, 78, 80); barrel(p, -430, 120);
     p.spot(-300, 74, 0).spot(120, 100, 0);
   },
 ];
@@ -149,7 +149,7 @@ export const boatyard: Version[] = [
   // Three small boats keel up, and a tarring shed.
   (p) => {
     p.floor(0, -70, 660, 200, TAR);
-    p.log('logs', -260, -60, 78, 30, 0.5).log('logs', -20, -120, 84, 32, -0.2).log('logs', 230, -50, 76, 30, 1.1);
+    p.log('logs', -240, -36, 78, 30, 0.4).log('logs', -20, -110, 84, 32, -0.2).log('logs', 225, -28, 76, 30, 1.1);
     p.room(-150, 160, 260, 170, [['s', 40, 84], ['e', -20, 90]]).round('stove', -230, 130, 21).lamp(-150, 160, 190);
     p.box('planks', 130, 140, 64, 20, -0.2); barrel(p, 60, 210); barrel(p, 92, 224); p.lamp(90, 20, 240, COLD); anchor(p, 330, 90);
     p.spot(-90, 218, 0).spot(250, 200, 0).shift(0, -45);

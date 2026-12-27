@@ -9,6 +9,7 @@ import { haulPart } from './bossview';
 import { Still } from './still';
 import { Growth } from './growth';
 import { Undergrowth } from './roots';
+import { Tide } from './tide';
 import { Trophies } from './trophies';
 import { Tunnels } from './tunnels';
 
@@ -48,4 +49,5 @@ export const PARTS: ((g: Game) => Part)[] = [
   (g) => new Trophies(g),
   (g) => new Growth(g),
   (g) => new Undergrowth(g),
+  (g) => new Tide(g),
 ];

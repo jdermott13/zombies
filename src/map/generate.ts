@@ -6,7 +6,7 @@ import { dig } from './dig';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
 import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
-import { FIELD, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type WorldMap } from './world';
+import { FIELD, SWELL, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type WorldMap } from './world';
 
 export interface Link { a: string; b: string; pts: Pt[]; /** From middle to middle, before trimming. */ whole?: Pt[]; r: number; road: boolean; open: boolean; gate?: Gate }
 /** Everything known about a map while it is being made, for the checks to look at. */
@@ -18,6 +18,8 @@ const STEP = 14;        // spacing of points along trails and roads
 const EDGE = 170;       // woods left around the outside
 /** A river wider than this from its middle is never bridged. */
 const WIDE = 90;
+/** Half the width of a string of floating logs. */
+const RAFT = 34;
 const PRICES = [500, 750, 1000, 1250, 1500];
 
 export class Reject extends Error {}
@@ -221,6 +223,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   const each = (x: number, y: number, rx: number, ry: number, fn: (i: number, px: number, py: number) => void) => {
     for (let j = Math.max(0, Math.floor((y - ry) / FIELD)); j <= Math.min(rows - 1, (y + ry) / FIELD); j++) for (let i = Math.max(0, Math.floor((x - rx) / FIELD)); i <= Math.min(cols - 1, (x + rx) / FIELD); i++) fn(j * cols + i, (i + 0.5) * FIELD, (j + 0.5) * FIELD);
   };
+  const dry = pack.low && new Uint8Array(n);
   const blocks: Block[] = [], paint: Paint[] = [], lamps: Lamp[] = [], decor: Decor[] = [], gates: Gate[] = [];
   const bumpy = (x: number, y: number) => (noise(x / 62 + 11, y / 62) - 0.5) * 34 + (noise(x / 27, y / 27 + 31) - 0.5) * 12;
 
@@ -252,7 +255,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
         || at.clearings.some((o) => Math.hypot(o.x - px, o.y - py) < o.r + bumpy(px, py) * 1.6)) { walk[i] = 1; worn[i] = Math.max(worn[i], 0.3); if (!wet[i]) hard[i] = 1; }
     });
     // Boards keep feet dry, and nothing grows up through them.
-    for (const f of at.paint) { const b: Block = { kind: '', x: f.x, y: f.y, hw: f.hw, hh: f.hh, a: f.a, r: 6 }; each(f.x, f.y, f.hw + f.hh, f.hw + f.hh, (i, px, py) => { if (blockDistance(b, px, py) < 0) { wet[i] = 0; swift[i] = 0; hard[i] = 1; walk[i] = 1; } }); }
+    for (const f of at.paint) { const b: Block = { kind: '', x: f.x, y: f.y, hw: f.hw, hh: f.hh, a: f.a, r: 6 }; each(f.x, f.y, f.hw + f.hh, f.hw + f.hh, (i, px, py) => { if (blockDistance(b, px, py) < 0) { wet[i] = 0; swift[i] = 0; hard[i] = 1; walk[i] = 1; if (dry) dry[i] = 1; } }); }
     blocks.push(...at.blocks); paint.push(...at.paint); lamps.push(...at.lamps); decor.push(...at.decor);
   };
   for (const { s, at, margin } of placed) level(at, margin, s.x, s.y, s.rx, s.ry);
@@ -268,7 +271,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(0, k - 1)], a = Math.atan2(q.y - o.y, q.x - o.x);
     if (land.streams.some((s) => nearest(s.pts, p).d < s.r + 26) && !land.pools.some((l) => oval(l, p, noise) < 20)) {
       paint.push({ x: p.x, y: p.y, hw: 6.2, hh: 47, a, c: [0.24 + rng.range(-0.03, 0.03), 0.18, 0.12] });
-      each(p.x, p.y, 50, 50, (i, x, y) => { if (Math.hypot(x - p.x, y - p.y) < 46) { hard[i] = 1; wet[i] = 0; swift[i] = 0; walk[i] = 1; } });
+      each(p.x, p.y, 50, 50, (i, x, y) => { if (Math.hypot(x - p.x, y - p.y) < 46) { hard[i] = 1; wet[i] = 0; swift[i] = 0; walk[i] = 1; if (dry) dry[i] = 1; } });
     }
   });
   // Each trail starts exactly where the ground cleared around one place ends, and stops where the next begins.
@@ -280,6 +283,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     l.pts = l.whole.slice(Math.max(0, a - 2), b + 3);
   }
   for (const l of links) carve(l.pts, l.r, l.road ? 1 : 0.72);
+  if (dry) for (const l of links) if (l.road || l.a === l.b) for (const p of l.pts) each(p.x, p.y, l.r + 8, l.r + 8, (i, x, y) => { if (Math.hypot(x - p.x, y - p.y) < l.r + 8) dry[i] = 1; });
 
   // Pockets off the trails, each with something in it.
   const pockets = links.filter((l) => !l.open && !l.road).flatMap((l) => [0.22, 0.78].map((t) => ({ l, k: Math.floor(l.pts.length * t) }))).filter(() => rng.chance(0.42));
@@ -317,6 +321,9 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     if (mouth) for (let o = -s.r - 6; o <= s.r + 6; o += 9) decor.push({ kind: 'bank', ...at(o), r: rng.range(7, 11), a: rng.range(0, 6) });
   }
 
+  // None of it lies on a deck built out over the water.
+  if (dry) decor.splice(0, decor.length, ...decor.filter((d) => (d.kind !== 'bank' && d.kind !== 'rapid') || !dry[cell(d)]));
+
   for (let i = 0; i < n; i++) {
     const x = i % cols, y = Math.floor(i / cols);
     if (!hard[i] || x < 4 || y < 4 || x > cols - 5 || y > rows - 5) walk[i] = 0;
@@ -324,6 +331,8 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   trim(walk, hard, cols, rows);
   fill(walk, hard, cols);
   const terrain: Terrain = { cols, rows, walk: scaled(signedDistance(walk, cols, rows)), hard: scaled(signedDistance(hard, cols, rows)), wet, pixels: new Uint8Array(n * 4), tracks };
+  const rafts = pack.rafts?.(land, sites);
+  if (dry) soak(terrain, pack, land, sites, dry, swift, noise, rafts ?? []);
 
   // A fence that runs off into the woods has to reach them, not stop in the middle of a clearing.
   const wild = blocks.filter((b) => b.wild), joined = (b: Block) => wild.filter((o) => o !== b && gap(o, b) < o.hw + b.hw + 14).length;
@@ -343,7 +352,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   }
 
   const map: WorldMap = {
-    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })),
+    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })), rafts,
     places: sites.map((s) => ({ id: s.id, name: s.name, x: s.x, y: s.y, rx: s.rx, ry: s.ry, fog: pack.landmarks[s.id].fog ?? 1 })),
   };
   map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, rng, (x, y) => blocks.reduce((d, b) => Math.abs(b.x - x) < 200 && Math.abs(b.y - y) < 200 ? Math.min(d, blockDistance(b, x, y)) : d, sample(terrain, terrain.walk, x, y)));
@@ -355,7 +364,10 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   const home = sites.find((s) => s.id === pack.start)!, first = nearest(land.road, home);
   map.start = { ...land.road[Math.min(first.i + 4, land.road.length - 1)] };
 
+  const built = blocks.length;
   grow(map, rng, noise, bare);
+  // Nothing grows where the logs come up.
+  if (terrain.raft) blocks.push(...blocks.splice(built).filter((b) => sample(terrain, terrain.raft!, b.x, b.y) < -b.r - 14));
   drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links);
   return { map, arena: new Arena(map) };
@@ -390,6 +402,27 @@ function trim(walk: Uint8Array, hard: Uint8Array, cols: number, rows: number, na
     }
     if (!framed && ends < 2) for (const c of cells) walk[c] = 1;
   }
+}
+/** Works out what a flood covers: the low ground and every river, less whatever stands above it. */
+function soak(t: Terrain, pack: MapPack, land: Land, sites: Site[], dry: Uint8Array, swift: Uint8Array, noise: Noise, rafts: Pt[][]) {
+  const n = t.cols * t.rows, under = new Uint8Array(n), wide = land.streams.filter((s) => s.r > WIDE), afloat = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i % t.cols + 0.5) * FIELD, y = (Math.floor(i / t.cols) + 0.5) * FIELD;
+    if (dry[i]) continue;
+    if (swift[i]) { under[i] = 1; continue; }
+    let river = Infinity;
+    // Neighbouring points along a river are close together, so every sixth is near enough.
+    for (const s of wide) for (let k = 0; k < s.pts.length; k += 6) river = Math.min(river, Math.hypot(s.pts[k].x - x, s.pts[k].y - y) - s.r);
+    const place = sites.find((s) => gap(s, { x, y }) < reach(s, { x, y }) + 30)?.id;
+    if (pack.low!({ river, place, noise: noise(x / 190 + 5, y / 190 + 90) })) under[i] = 1;
+  }
+  t.flood = scaled(signedDistance(under, t.cols, t.rows));
+  for (let i = 0; i < n; i++) t.flood[i] = Math.min(SWELL, t.flood[i]);
+  for (const line of rafts) for (const p of line) for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
+    const cx = Math.floor(p.x / FIELD) + x, cy = Math.floor(p.y / FIELD) + y;
+    if (cx >= 0 && cy >= 0 && cx < t.cols && cy < t.rows && Math.hypot((cx + 0.5) * FIELD - p.x, (cy + 0.5) * FIELD - p.y) < RAFT) afloat[cy * t.cols + cx] = 1;
+  }
+  if (rafts.length) t.raft = scaled(signedDistance(afloat, t.cols, t.rows));
 }
 const scaled = (f: Float32Array) => { for (let i = 0; i < f.length; i++) f[i] *= FIELD; return f; };
 
@@ -511,7 +544,7 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
     if (fy) o.y = map.h - o.y;
     if (o.a !== undefined) o.a = o.a * m + (facing && fy ? Math.PI : 0);
   };
-  for (const list of [map.blocks, map.stations, map.gates, map.decor, map.paint, map.lamps, map.places, map.road ?? [], [map.start]]) for (const o of list) turn(o);
+  for (const list of [map.blocks, map.stations, map.gates, map.decor, map.paint, map.lamps, map.places, map.road ?? [], ...(map.rafts ?? []), [map.start]]) for (const o of list) turn(o);
   for (const g of map.gates) g.blocks.forEach((b) => turn(b));
   // Whatever has a front has to be turned round too, or a mirrored truck faces backwards.
   if (fx) for (const d of [...map.decor, ...map.blocks]) if (d.a !== undefined) d.a += Math.PI;
@@ -523,4 +556,6 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
     return out;
   };
   t.walk = flip(t.walk, 1); t.hard = flip(t.hard, 1); t.wet = flip(t.wet, 1); t.pixels = flip(t.pixels, 4); t.tracks = flip(t.tracks, 2);
+  if (t.flood) t.flood = flip(t.flood, 1);
+  if (t.raft) t.raft = flip(t.raft, 1);
 }

@@ -1,5 +1,6 @@
 import type { Rng } from '../../core/math';
 import { gap, nearest, smooth, wobble } from '../../map/shape';
+import type { Pt } from '../../map/world';
 import type { Land, MapPack } from '../../map/pack';
 import * as L from './landmarks';
 
@@ -58,4 +59,16 @@ export const landing: MapPack = {
     return rng.chance(0.5) ? 'tree' : rng.chance(0.5) ? 'growth' : 'locked';
   },
   finds: L.finds,
+  low: ({ river, place, noise }) => place === 'barge' || place === 'dock' ? river < 60 : place === 'street' || place === 'warehouse' || (place !== 'chapel' && river < 210 + noise * 150),
+  // One string of logs runs along the river from deck to deck, past whatever has been blocked on land.
+  rafts(land, sites) {
+    const at = (id: string, x: number, y: number) => { const s = sites.find((q) => q.id === id)!, c = Math.cos(s.a), n = Math.sin(s.a), m = s.flip ? -1 : 1; return { x: s.x + x * m * c - y * n, y: s.y + x * m * n + y * c }; };
+    const river = land.streams[0], line = (a: Pt, b: Pt) => {
+      const mid = [0.3, 0.7].map((t) => { const x = a.x + (b.x - a.x) * t; return { x, y: river.pts[nearest(river.pts, { x, y: H }).i].y - river.r + 55 }; });
+      return smooth([a, ...mid, b], 14);
+    };
+    const yard = [-290, 290].map((x) => at('boatyard', x, -190)).sort((a, b) => a.x - b.x), dock = [-330, 330].map((x) => at('dock', x, -200)).sort((a, b) => a.x - b.x)[0];
+    const barge = [at('barge', 410, -70), at('barge', -410, -70)].sort((a, b) => b.x - a.x)[0];
+    return [line(barge, yard[0]), line(yard[1], dock)];
+  },
 };
