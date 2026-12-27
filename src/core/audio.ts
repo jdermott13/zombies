@@ -164,6 +164,27 @@ export class Sound {
   /** The mill's saws, heard long before they are seen. */
   blade(pan: number, distance: number) { const near = Math.max(0, 1 - distance / 850); if (near > 0.02) this.tone('sawtooth', 143, 141, 0.55, 0.075 * near * near + 0.004, pan, 500 + 1500 * near); }
   miss(pan: number) { this.burst('bandpass', 700, 0.14, 0.4, pan, 1500); }
+  private held?: GainNode;
+  /** The same whistle without an end. It sounds for as long as this keeps being called, and dies away on its own. */
+  hold() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    if (!this.held || this.held.context !== ctx) {
+      const g = this.held = ctx.createGain(), f = ctx.createBiquadFilter();
+      g.gain.value = 0;
+      f.frequency.value = 2100;
+      for (const [hz, gain] of [[508, 0.55], [636, 0.42], [641, 0.14]]) { const o = ctx.createOscillator(), v = ctx.createGain(); o.type = 'triangle'; o.frequency.value = hz; v.gain.value = gain; o.connect(v).connect(f); o.start(); }
+      const air = ctx.createBufferSource(), band = ctx.createBiquadFilter(), v = ctx.createGain();
+      air.buffer = this.noise; air.loop = true; band.type = 'bandpass'; band.frequency.value = 1700; v.gain.value = 0.3;
+      air.connect(band).connect(v).connect(f);
+      air.start();
+      f.connect(g).connect(this.out);
+    }
+    const t = ctx.currentTime, { gain } = this.held;
+    gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(0.13, t, 0.25);
+    gain.setTargetAtTime(0, t + 0.2, 0.12);
+  }
   whistle() {
     this.tone('triangle', 520, 505, 1.7, 0.16, -0.2, 2400);
     this.tone('triangle', 655, 632, 1.7, 0.12, 0.2, 2400);

@@ -232,6 +232,12 @@ desk.look = (id) => {
   if (counts() && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
   foundUi.look(id);
 };
+desk.known = () => journal;
+desk.reach = (map) => {
+  if (!counts() || save.story.done?.includes(map)) return;
+  save.story.done = [...save.story.done ?? [], map];
+  writeSave(save);
+};
 tap('btn-found', () => foundUi.read(journal, false));
 press('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
 const shopUi = new ShopUi(() => game, sound,
