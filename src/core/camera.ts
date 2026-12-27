@@ -31,11 +31,11 @@ export class Camera {
     this.ky *= k;
   }
   /** Top-left corner of the view, kept inside the world unless it is roaming. */
-  corner(viewW: number, viewH: number, worldW: number, worldH: number) {
+  corner(viewW: number, viewH: number, worldW: number, worldH: number, /** Where the floor being looked at begins. */ top = 0) {
     const clamp = (v: number, max: number) => { const kept = max < 0 ? max / 2 : Math.max(0, Math.min(max, v)); return kept + (v - kept) * this.roam; };
     return {
       x: Math.round(clamp(this.x + this.lx - viewW / 2, worldW - viewW) + this.kx),
-      y: Math.round(clamp(this.y + this.ly - viewH / 2, worldH - viewH) + this.ky),
+      y: Math.round(top + clamp(this.y + this.ly - viewH / 2 - top, worldH - viewH) + this.ky),
     };
   }
 }

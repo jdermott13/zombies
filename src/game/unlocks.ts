@@ -52,7 +52,7 @@ export const UNLOCKS: Record<UnlockId, Unlock> = {
   contracts: { name: 'Contracts', text: 'Run rules you can take on for rarer upgrades.', goal: 'Escape', ready: false, earned: (r) => r.escaped },
   infection: { name: 'Infection', text: 'A risky way to let the infection in for power.', goal: 'Escape without buying healing', ready: false, earned: (r) => r.escaped && !r.healed },
   trophies: { name: 'Trophies', text: 'Parts of a boss that work as rare upgrades.', goal: 'Kill the boss', ready: false, earned: (r) => r.boss },
-  tunnels: { name: 'The Tunnels', text: 'A hidden place that can appear under the logging camp.', goal: 'Open every path in one run', ready: false, earned: (r) => r.allPaths },
+  tunnels: { name: 'The Tunnels', text: 'Old workings under the logging camp. The hatches down to them move every run.', goal: 'Open every path in one run', ready: true, earned: (r) => r.allPaths },
   base: { name: 'The base', text: 'A place to return to between runs.', goal: 'Escape the logging camp', ready: true, earned: (r) => r.escaped },
   secondMap: { name: 'The second map', text: 'Somewhere else to go.', goal: 'Escape the logging camp', ready: false, earned: (r) => r.escaped },
   harsherNight: { ...reach(25), name: 'Harsher night', text: 'A harder night on any map you have escaped.', ready: false },

@@ -6,6 +6,7 @@ import { truck } from './escape';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
 import { Still } from './still';
+import { Tunnels } from './tunnels';
 
 /** Something the player can do where they stand, offered on the same button as stations and blockages. */
 export interface Use { label: string; /** Shown greyed out, and does nothing. */ blocked?: boolean; act(): void }
@@ -36,5 +37,6 @@ export const PARTS: ((g: Game) => Part)[] = [
   (g) => new After(g),
   truck,
   haulPart,
+  (g) => new Tunnels(g),
   (g) => new Still(g),
 ];
