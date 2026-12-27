@@ -389,6 +389,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
       b.x -= dx / d * 6; b.y -= dy / d * 6;
     }
     blocks.splice(0, blocks.length, ...blocks.filter((b, i) => (i < built && b.kind !== 'rock') || (clear(b) && (b.kind !== 'tree' || sample(terrain, terrain.walk, b.x, b.y) < -b.r - 2))));
+    need(rafts!.every((l) => l.every((p) => blocks.every((b) => b.gate || Math.abs(b.x - p.x) > 400 || Math.abs(b.y - p.y) > 400 || blockDistance(b, p.x, p.y) > 12.5))), 'logs run into something');
   }
   drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links, uppers);

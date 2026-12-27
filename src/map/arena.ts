@@ -159,14 +159,17 @@ export class Arena {
   /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low. */
   push(o: { x: number; y: number }, r: number, foe = false, climbing = false) {
     const x = o.x, y = o.y, tidal = !foe && this.level > 0;
-    this.press(o, r, foe, climbing, tidal);
-    // Squeezed against something by the water: better to stand in it than to be forced through a wall.
-    if (tidal && this.rising && !this.caught.has(o) && Math.hypot(o.x - x, o.y - y) > 14 && this.field('walk', x, y) < r) {
+    const held = this.press(o, r, foe, climbing, tidal);
+    if (!tidal || !this.rising || this.caught.has(o)) return;
+    // Squeezed against something by the water: better to stand in it than to be forced through a wall, or shut in behind one.
+    if (held && this.field('walk', o.x, o.y) < r - 0.5) this.caught.add(o);
+    if (Math.hypot(o.x - x, o.y - y) > 14 && this.field('walk', x, y) < r) {
       this.caught.add(o);
       o.x = x; o.y = y;
       this.press(o, r, foe, climbing, tidal);
     }
   }
+  /** Says whether a block stood in the way. */
   private press(o: { x: number; y: number }, r: number, foe: boolean, climbing: boolean, tidal: boolean) {
     const x = o.x, y = o.y;
     if (this.map.terrain) {
@@ -180,8 +183,9 @@ export class Arena {
         o.y += gy / g * (r - d);
       }
     }
-    // Rising water nudges. It never throws.
-    if (tidal) { const d = Math.hypot(o.x - x, o.y - y), k = Math.min(1, 10 / (d || 1)); o.x = x + (o.x - x) * k; o.y = y + (o.y - y) * k; }
+    // Rising water nudges, too gently to force him through a gap. It never throws.
+    if (tidal) { const d = Math.hypot(o.x - x, o.y - y), k = Math.min(1, (this.rising ? 3 : 10) / (d || 1)); o.x = x + (o.x - x) * k; o.y = y + (o.y - y) * k; }
+    let held = false;
     for (const b of this.around(o.x, o.y)) {
       if (foe && (b.gate ? !b.gate.shut : climbing && b.low)) continue;
       const [c, s] = this.spin.get(b)!, wx = o.x - b.x, wy = o.y - b.y, lx = wx * c + wy * s, ly = wy * c - wx * s;
@@ -189,6 +193,7 @@ export class Arena {
       let dx = lx - nx, dy = ly - ny;
       const d = Math.hypot(dx, dy);
       if (d >= min) continue;
+      held = true;
       if (d > 0.001) { dx = dx / d * min + nx; dy = dy / d * min + ny; }
       // Right inside a box: out through the nearest side.
       else if (b.hw - Math.abs(lx) < b.hh - Math.abs(ly)) { dx = (lx < 0 ? -1 : 1) * (b.hw + min); dy = ly; }
@@ -198,6 +203,7 @@ export class Arena {
     }
     o.x = clamp(o.x, r, this.w - r);
     o.y = clamp(o.y, r, this.h - r);
+    return held;
   }
 
   /** Distance along a ray to the first thing that stops a bullet, up to max. */

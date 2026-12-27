@@ -229,7 +229,7 @@ export class Arsenal {
       const a = Math.atan2(f.y - p.y, f.x - p.x);
       if (Math.hypot(f.x - p.x, f.y - p.y) > ROAR.range + girth(f, a + Math.PI) || !g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       this.shot(f, n, a, 'body', 0, false, 0, ROAR.soak, true);
-      if (f.haul || f.windup > 0 || f.lunge > 0) continue;
+      if (f.boss || f.windup > 0 || f.lunge > 0) continue;
       f.vx += Math.cos(a) * ROAR.push;
       f.vy += Math.sin(a) * ROAR.push;
     }
@@ -290,12 +290,12 @@ export class Arsenal {
         met.add(h.f);
         const off = Math.abs(h.side) / girth(h.f, a + Math.PI / 2);
         // There is a great deal of the boss for a beam to play over, and for a cloud to eat into.
-        if (h.f.haul && o.kind === 'beam') damage *= 1.4;
+        if (h.f.boss && o.kind === 'beam') damage *= 1.4;
         const zone: Limb | 'body' = o.kind === 'bullet' && off < 0.36 ? 'head' : off > 0.8 && h.f.kind !== 'hound' ? 'arm' : 'body';
         this.shot(h.f, damage * (zone === 'head' ? this.gunGear.head : 1), a, zone, h.side, o.kind === 'beam', o.push);
         if (o.kind === 'bullet') this.pin(h.f);
         // The boss is several bodies in one: a shot that goes through or glances off one of them finds another.
-        if (h.f.haul && pierce + bounce > 0) this.shot(h.f, damage * (pierce > 0 && bounce > 0 ? 0.8 : 0.5), a, 'body', -h.side, o.kind === 'beam', 0);
+        if (h.f.boss && pierce + bounce > 0) this.shot(h.f, damage * (pierce > 0 && bounce > 0 ? 0.8 : 0.5), a, 'body', -h.side, o.kind === 'beam', 0);
         if (pierce-- > 0) { damage *= Math.min(1.1, 0.8 + 0.05 * gun.pierce); continue; }
         x += ux * h.t; y += uy * h.t;
         left -= h.t;
@@ -334,7 +334,7 @@ export class Arsenal {
   /** Holds a body to the spot. It can't walk or strike until the nail gives, and nothing but the hook pulls it off. */
   private pin(f: Foe) {
     const { pin } = this.gunGear;
-    if (!pin || f.hp <= 0 || f.haul) return;
+    if (!pin || f.hp <= 0 || f.boss) return;
     this.pinned.set(f, pin);
     f.stagger = Math.max(f.stagger, pin);
   }
@@ -379,7 +379,7 @@ export class Arsenal {
         c.tick += TICK * 2;
         for (const f of [...g.foes]) {
           if (Math.hypot(f.x - c.x, f.y - c.y) > c.r + girth(f, Math.atan2(c.y - f.y, c.x - f.x))) continue;
-          const a = Math.atan2(f.y - c.y, f.x - c.x), n = (0.7 + gun.add * 0.3) * c.power * (f.haul ? 1.4 : 1);
+          const a = Math.atan2(f.y - c.y, f.x - c.x), n = (0.7 + gun.add * 0.3) * c.power * (f.boss ? 1.4 : 1);
           // The first breath staggers like any shot. After that it only rots, and rot doesn't stop an attack.
           if (!c.met.has(f)) { c.met.add(f); this.shot(f, n, a, 'body', 0, false, 60); }
           else { this.soak(f); g.damage(f, { n, a, zone: 'body', side: 0, blade: false, dot: true }); this.fusions.touched(f, n); }
@@ -462,7 +462,7 @@ export class Arsenal {
       if (Math.hypot(f.x - p.x, f.y - p.y) > 20 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
       if (dash.met.has(f)) continue;
       dash.met.add(f);
-      if (f.haul) this.bit = true;
+      if (f.boss) this.bit = true;
       this.slash(f, dash.m, dash.a, false, true);
     }
     if (p.rush > 0) return;
@@ -494,12 +494,12 @@ export class Arsenal {
       }
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
-      if (f.haul) this.bit = true;
+      if (f.boss) this.bit = true;
       // Whoever a full turn adds is only wounded, and less than those ahead, like everything else an upgrade adds.
       const out = Math.atan2(f.y - p.y, f.x - p.x), ahead = Math.hypot(f.x - p.x, f.y - p.y) < 16 || Math.abs(angleTo(a, out)) < arc;
       this.slash(f, power * (ahead ? 1 : blade.turnPower), round ? out : a, false, light || !ahead, !ahead);
       // A full turn passes through more than one of the bodies the boss is made of.
-      if (round && f.haul) this.slash(f, power * blade.turnPower * 0.5, a, true);
+      if (round && f.boss) this.slash(f, power * blade.turnPower * 0.5, a, true);
     }
     if (g.chopBodies((x, y) => inside(x, y, 0), a)) hit = true;
     return hit;
@@ -540,10 +540,10 @@ export class Arsenal {
     const { x, y } = f;
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
     const n = (CUT + blade.add) * this.bladeGear.heft * blade.power * power * edge * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
-    g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light, spare });
+    g.damage(f, { n: !heads ? n : f.boss ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light, spare });
     if (!light && blade.sawyer && f.hp > 0) { const was = this.prey?.f === f ? this.prey : undefined; this.prey = { f, t: SAWYER.time, tick: was?.tick ?? SAWYER.tick, fury: this.waited || !!was?.fury }; }
-    if (!light && f.stagger > 0 && !f.haul) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
-    this.fusions.cut(f, x, y, n, stood && (f.haul ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));
+    if (!light && f.stagger > 0 && !f.boss) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
+    this.fusions.cut(f, x, y, n, stood && (f.boss ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));
     if (blade.hook && !spray) this.pull(f, 0.8);
     if (blade.spray && !spray) this.spurt(f, x, y, a, power);
   }
@@ -554,7 +554,7 @@ export class Arsenal {
     g.emit({ t: 'fx', name: 'spray', x, y, a });
     for (const f of [...g.foes]) {
       const d = Math.hypot(f.x - x, f.y - y);
-      if ((f !== from || f.haul) && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.25 + 0.15 * blade.spray), a, true);
+      if ((f !== from || f.boss) && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.25 + 0.15 * blade.spray), a, true);
     }
   }
 
@@ -572,7 +572,7 @@ export class Arsenal {
       q.life -= dt;
       if ((q.tick -= dt) > 0) continue;
       q.tick = 0.2;
-      for (const f of g.foes) if (Math.hypot(f.x - q.x, f.y - q.y) < q.r + (f.haul ? 30 : 6)) { f.burn = Math.max(f.burn, 0.8); f.heat = Math.max(f.heat, 0.8 + 0.8 * gun.pitch); }
+      for (const f of g.foes) if (Math.hypot(f.x - q.x, f.y - q.y) < q.r + (f.boss ? 30 : 6)) { f.burn = Math.max(f.burn, 0.8); f.heat = Math.max(f.heat, 0.8 + 0.8 * gun.pitch); }
     }
     this.patches = this.patches.filter((q) => q.life > 0);
   }
@@ -628,7 +628,7 @@ export class Arsenal {
       this.roots.take(f);
       if (this.blade.harvest) { this.feeds = this.blade.fed; this.harvest = PRIMED + this.feeds - 1; }
       // The boss pays by the swing instead, so there is always a way to load the rifle once its crowd is dead.
-      if (!f.haul) this.load();
+      if (!f.boss) this.load();
     } else if (this.gun.shards && this.depth < 3 && this.bursts.length < MAX_BURSTS) this.bursts.push({ x: f.x, y: f.y, depth: this.depth + 1 });
   }
   /** Bodies burst a moment after they fall, and shards can set off a few more in turn. */
