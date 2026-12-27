@@ -69,7 +69,7 @@ describe('what follows', () => {
   it('needs everything to be right', () => {
     const wrong: Record<string, (g: Game) => void> = {
       light: (g) => { g.lit = true; }, round: (g) => { g.round = 6; }, blade: (g) => { g.arsenal.add('longHaft' as never); },
-      weapon: (g) => { g.weapon = 'rifle'; }, found: () => { desk.known = () => ['survey0', 'survey1']; },
+      weapon: (g) => { g.weapon = 'rifle'; }, kit: (g) => { g.arsenal.equip({ gun: 'rifle', blade: 'fellingAxe' }); g.weapon = 'hatchet'; }, found: () => { desk.known = () => ['survey0', 'survey1']; },
     };
     for (const [why, but] of Object.entries(wrong)) { const { part, strike } = begin(2, but); strike(); expect(part.stage, why).toBe(0); desk.known = known; }
     const { part, strike } = begin(2, (g) => { g.arsenal.add('hotLoads'); });
