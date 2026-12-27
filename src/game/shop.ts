@@ -78,8 +78,8 @@ export class Shop {
     this.g.arsenal.add(upgrade);
     return true;
   }
-  /** Whether there is health left to give for a growth. */
-  get open() { return has('infection') && this.g.fit > 1; }
+  /** Whether there is health left to give for a growth. A test run earns nothing, so it is always offered there. */
+  get open() { return (has('infection') || this.g.testing) && this.g.fit > 1; }
   /** Lets a growth into the body instead of paying for it. It takes one health for good, and grows in deeper than any bought one. */
   letIn(id: StationId, upgrade: UpgradeId) {
     if (!this.open || !this.offers(id).includes(upgrade) || !this.g.give()) return false;

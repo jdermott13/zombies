@@ -110,6 +110,8 @@ export class Game {
   terms = terms([]);
   /** Health the infection has been given. It never comes back. */
   given = 0;
+  /** A run for trying things out, which earns nothing. */
+  testing = false;
   scrip = 0;
   kills = 0;
   round = 0;

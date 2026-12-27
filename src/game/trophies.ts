@@ -4,7 +4,6 @@ import { Frame } from './figures';
 import type { Event, Foe, Game } from './game';
 import { joint } from './motion';
 import type { Canvas, Part, Use } from './parts';
-import { has } from './unlocks';
 import { PIKE, ROAR, trophiesOf, type TrophyId } from './upgrades';
 
 /** What cutting into a boss opens. The screen sets it, so the rules never touch one. */
@@ -36,13 +35,14 @@ export class Trophies implements Part {
     this.bosses = g.foes.filter((f) => f.haul);
   }
   private get at() { const p = this.g.player; return this.carcasses.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < REACH); }
-  use(): Use | undefined { return has('trophies') && this.at ? { label: 'Cut a part from it', act: () => knife.open(this) } : undefined; }
+  /** Killing the boss is what earns this, so there is nothing more to ask, even in a test run that earns nothing. */
+  use(): Use | undefined { return this.at ? { label: 'Cut a part from it', act: () => knife.open(this) } : undefined; }
   /** What can be cut from the one in reach. */
   get parts(): TrophyId[] { const { at } = this; return at ? trophiesOf(at.boss) : []; }
   /** Takes one part. The rest is no good after that. */
   take(id: TrophyId) {
     const { at } = this;
-    if (!at || !has('trophies') || !this.parts.includes(id)) return false;
+    if (!at || !this.parts.includes(id)) return false;
     this.carcasses.splice(this.carcasses.indexOf(at), 1);
     this.g.arsenal.add(id);
     return true;
