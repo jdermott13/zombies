@@ -3,7 +3,7 @@ import { Rng } from '../src/core/math';
 import { ESCAPE, Escape } from '../src/game/escape';
 import { Game, idle, type Event } from '../src/game/game';
 import { generate } from '../src/map/generate';
-import { blockDistance } from '../src/map/world';
+import { blockDistance, FIELD } from '../src/map/world';
 import { Plan } from '../src/map/plan';
 import { camp } from '../src/maps/camp';
 import { loading } from '../src/maps/camp/loading';
@@ -204,3 +204,16 @@ it.each([6, 7, 13])('the gate is no safe corner: infected reach a player with th
   for (let i = 0; i < 60 * 50 && hits < 3; i++) { Object.assign(g.player, at, { hp: 5, vx: 0, vy: 0 }); g.update(STEP, idle()); hits += g.events.splice(0).filter((q) => q.t === 'hurt').length; }
   expect(hits).toBe(3);
 }, 30000);
+
+describe('the ground past the gate', () => {
+  it('shows bare road all the way to the edge of the map, not undergrowth', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const map = generate(camp, new Rng(seed)).map, t = map.terrain!;
+      for (const p of map.road!) {
+        if (p.x < 0 || p.y < 0 || p.x >= map.w || p.y >= map.h) continue;
+        const i = Math.floor(p.y / FIELD) * t.cols + Math.floor(p.x / FIELD);
+        expect(t.pixels[i * 4 + 2], `seed ${seed} at ${Math.round(p.x)}, ${Math.round(p.y)}`).toBeLessThan(40);
+      }
+    }
+  }, 60_000);
+});

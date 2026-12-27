@@ -410,7 +410,8 @@ function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Floa
     t.pixels[i * 4] = worn[i] * 255;
     // Water to wade fills the lower half of the range, and water to stay out of the upper half.
     t.pixels[i * 4 + 1] = (swift[i] ? 1 : clamp(wet[i], 0, 1) * 0.45) * 255;
-    t.pixels[i * 4 + 2] = clamp(0.5 - t.walk[i] / 70, 0, 1) * 255;
+    // Growth covers wherever nobody walks, except the road, which is kept down by the truck.
+    t.pixels[i * 4 + 2] = clamp(0.5 - t.walk[i] / 70, 0, 1) * (1 - worn[i]) * 255;
     t.pixels[i * 4 + 3] = rock[i] * 255;
   }
 }
