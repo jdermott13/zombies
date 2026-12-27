@@ -3,9 +3,11 @@ import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
 import { RIFLE } from './game/arsenal';
-import { desk, freshStory, remember, type Story } from './game/clues';
+import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
+import { freshSave, migrate } from './game/progress';
 import { STATIONS } from './game/shop';
+import { Watcher, follow } from './game/unlocks';
 import { BARRIERS } from './map/barriers';
 import { generate } from './map/generate';
 import { camp } from './maps/camp';
@@ -16,15 +18,15 @@ import { View } from './game/view';
 import { Lab, ShopUi, effects } from './shopui';
 import { FoundUi } from './foundui';
 import { moveProgress } from './moveui';
+import { UnlockUi } from './unlockui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-interface Save { version: 2; bestRound: number; bestKills: number; story: Story }
-const fresh: Save = { version: 2, bestRound: 0, bestKills: 0, story: freshStory() };
-// Version 1 was the phone test, which had nothing worth carrying over.
-const save = loadSave<Save>(fresh, (old) => old.version === 2 ? { ...fresh, ...old as Save } : fresh);
+const save = loadSave(freshSave(), migrate);
 desk.story = save.story;
+follow(save.feats, () => writeSave(save));
 moveProgress(save);
+const unlockUi = new UnlockUi();
 
 const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textContent = `Something went wrong: ${msg}`; };
 addEventListener('error', (e) => fail(e.message));
@@ -36,7 +38,7 @@ const gfx = new Renderer($<HTMLCanvasElement>('view'));
 
 const lab = new Lab();
 let startRound = 1;
-let game: Game, view: View;
+let game: Game, view: View, watcher: Watcher;
 let playing = false;
 let wantSwap = false, wantDodge = false;
 let seed = 0;
@@ -47,6 +49,7 @@ const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   seed = from;
   game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, (rng) => generate(camp, rng).map);
   game.solo = sampling;
+  watcher = new Watcher(game, camp.id);
   view = new View(game, gfx, sound);
   named.clear();
 };
@@ -138,6 +141,11 @@ function step() {
   if (!game.over) game.update(STEP, c);
   arrive();
   const events = game.events.splice(0);
+  if (counts()) {
+    unlockUi.tell(watcher.hear(events));
+    // The phone can close the game without warning, so what was counted is kept as each round ends.
+    if (events.some((e) => e.t === 'clear' || e.t === 'escape')) writeSave(save);
+  }
   view.react(events);
   view.update(STEP, r.mag > 0);
   for (const e of events) {
@@ -180,6 +188,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
+  unlockUi.refresh();
   $('btn-map-new').hidden = $('btn-sample').hidden = paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
   $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
@@ -197,7 +206,7 @@ function ended() {
     writeSave(save);
   }
   if (sampling) menu('You died', 'Go again, or go back to the camp.', 'Back to the camp', false);
-  else menu(game.escaped ? 'You got out' : 'You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, game.escaped ? 'Go again' : 'Try again', false);
+  else menu(game.escaped ? 'You got out' : 'You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}${unlockUi.note()}`, game.escaped ? 'Go again' : 'Try again', false);
   game.over = true;
 }
 const showMap = (on: boolean) => {
@@ -222,9 +231,11 @@ tap('btn-map', () => showMap(true));
 tap('btn-map-done', () => showMap(false));
 tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
-const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
+/** Only during a run: progress pasted from another copy reloads the page, and must not be written over on the way out. */
+const keep = () => { if (playing && counts()) writeSave(save); };
+const pause = () => { keep(); if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
 press('btn-pause', pause);
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); pause(); } });
 press('btn-light', () => { if (playing && !game.over) { game.lit = !game.lit; sound.click(); } });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
 /** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */

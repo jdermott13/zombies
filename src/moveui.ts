@@ -35,7 +35,7 @@ export function moveProgress(save: Save) {
   };
   row.append(button('Copy progress', () => void copy(), true), ' ', button('Paste progress', () => void paste(), true), ' ', button('Back', () => { sheet.hidden = true; }));
   page.append(make('h1', { textContent: 'Move progress' }),
-    make('p', { textContent: 'Copy in the old copy of the game, then paste in the new one. Your best round and journal come across. Anything already here is kept.' }), box, row, note);
+    make('p', { textContent: 'Copy in the old copy of the game, then paste in the new one. Your best round, journal and unlocks come across. Anything already here is kept.' }), box, row, note);
   sheet.style.background = '#0a0d0c';
   sheet.append(page);
   document.getElementById('menu')!.after(sheet);
