@@ -212,21 +212,21 @@ function taken() {
   return q;
 }
 
-const LIME = hex('b9b39b'), pieces: Record<string, [Clay, Shoot?]> = {
-  title: [title(), { power: 0.68 }], wall: [wall(), { power: 0.42, shadow: false, rim: 1 }], post: [post(), { power: 0.5 }], lantern: [lantern(), { power: 0.7 }], pin: [pin()], brass: [pin(hex('b98a35'))], taken: [taken(), { power: 0.9, shadow: false }],
-  paper: [paper(300, 180, 3), { power: 0.62 }], tag: [paper(240, 120, 11, hex('8d7a55')), { power: 0.56 }],
-  tin: [tin(52, 44, 1), { power: 0.8 }], leverOn: [lever(true)], leverOff: [lever(false), { power: 0.8 }],
+const GREEN = hex('66785a'), pieces: Record<string, [Clay, Shoot?]> = {
+  title: [title(), { power: 0.36 }], wall: [wall(), { power: 0.17, shadow: false, rim: 1 }], post: [post(), { power: 0.16 }], lantern: [lantern(), { power: 0.4 }], pin: [pin(), { power: 0.5 }], brass: [pin(hex('b98a35')), { power: 0.8 }], taken: [taken(), { power: 0.9, shadow: false }],
+  paper: [paper(300, 180, 3, hex('6b5a41')), { power: 0.13 }], tag: [paper(240, 120, 11, hex('65543c')), { power: 0.13 }],
+  tin: [tin(52, 44, 1), { power: 0.24 }], leverOn: [lever(true), { power: 0.32 }], leverOff: [lever(false), { power: 0.24 }],
 };
 /** One long piece with its left end, and a short right end that covers wherever the button happens to stop. */
 function board(name: string, how: Omit<Board, 'w'>, power: number) {
   pieces[name] = [plank({ ...how, w: 428, ends: 'left', nails: [15] }), { power, crop: [0, 8] }];
   pieces[`${name}End`] = [plank({ ...how, w: 52, ends: 'right', nails: [37] }), { power, crop: [8, 0], fade: 22 }];
 }
-for (const [name, seed, paint] of [['bare', 1], ['bare2', 2], ['bare3', 5], ['lime', 3, LIME]] as [string, number, Rgb?][]) {
-  const opts = { h: 46, seed, paint }, power = paint ? 0.6 : 0.5;
+for (const [name, seed, paint] of [['bare', 1], ['bare2', 2], ['bare3', 5], ['green', 3, GREEN]] as [string, number, Rgb?][]) {
+  const opts = { h: 46, seed, paint }, power = paint ? 0.23 : 0.19;
   board(name, opts, power);
 }
-board('head', { h: 46, seed: 9, light: hex('3a2c1e'), dark: hex('1e1711') }, 0.62);
+board('head', { h: 46, seed: 9, light: hex('3a2c1e'), dark: hex('1e1711') }, 0.26);
 mkdirSync('src/signs', { recursive: true });
 let total = 0;
 for (const [name, [c, how]] of Object.entries(pieces)) { const file = rgba(shoot(c, how)); total += file.length; writeFileSync(`src/signs/${name}.png`, file); console.log(name, c.w, c.h, file.length); }
