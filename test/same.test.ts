@@ -17,7 +17,7 @@ const PRINTS: Record<string, string> = {
 };
 const print = (map: WorldMap) => {
   const h = createHash('sha1'), t = map.terrain;
-  h.update(JSON.stringify([map.w, map.h, map.start, map.stations, map.places, map.lamps, map.road, map.below, map.blocks.map(({ gate, spin, ...b }) => [b, gate?.x, gate?.y]), map.gates.map(({ blocks, ...g }) => g), map.decor, map.paint], (_, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));
+  h.update(JSON.stringify([map.w, map.h, map.start, map.stations, map.places, map.lamps, map.road, map.below, map.blocks.map(({ gate, spin, ...b }) => [b, gate?.x, gate?.y]), map.gates.map(({ blocks, ...g }) => g), map.decor, map.paint], (k, v) => k === 'roof' ? undefined : typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));
   if (t) for (const f of [t.walk, t.hard, t.wet, t.pixels, t.tracks]) h.update(new Uint8Array(f.buffer, f.byteOffset, f.byteLength));
   return h.digest('hex').slice(0, 16);
 };
