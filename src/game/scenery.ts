@@ -30,6 +30,10 @@ const steps = (put: Put, half: number, light: (u: number) => number) => {
   const n = 8, w = half / n;
   for (let i = 0; i < n; i++) { const u = (i * 2 + 1 - n) / n, k = light(u); put('board2', u * half, 0, 0, { rot: HALF, sx: 28 / 36.2, sy: w / 4.6, tint: [0.12 * k, 0.12 * k, 0.12 * k] }); put('board2', u * half + 0.8, 0, 1, { rot: HALF, sx: 27 / 36.2, sy: w / 6.6, tint: [k * 1.2, k * 1.2, k * 1.12] }); }
 };
+/** One drawing laid end to end along a line, each length stretched a little so they meet. */
+const run = (put: Put, half: number, of: readonly Art[], unit: number, z: number, look: Look = {}, seed = 0) => { const n = Math.max(1, Math.round(half * 2 / unit)); for (let i = 0; i < n; i++) put(oneOf(of, pick(seed + i * 3.7, half)), (i * 2 + 1 - n) * half / n, 0, z, { ...look, sx: half * 2 / n / unit }); };
+/** A wall of some other make than logs, with a post at each end. */
+const walled = (of: readonly Art[], unit: number, thick: number, post: Art, size: number): Draw => (put, b) => { run(put, b.hw, of, unit, 58, { sy: b.hh / thick }, b.x + b.y); for (const s of [-1, 1]) put(post, s * b.hw, 0, 60, { sx: size }); };
 /** How each solid thing is drawn. Sizes follow the solid shape, so what you see is what you bump into. */
 const SOLID: Record<string, Draw> = {
   wall: (put, b) => {
@@ -113,12 +117,16 @@ const SOLID: Record<string, Draw> = {
   tub: boxed('tub', 28.5, 18, 2),
   // It swells and settles, very slightly and very slowly.
   taproot: (put, b, t) => { const s = b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9)); put('taproot', 0, 0, 0, { sx: s, sy: b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9 + 1.4)) }); },
-  // A plain board on edge: the side of a stair, or what keeps people back from a drop.
-  rail: (put, b) => { const n = Math.max(1, Math.round(b.hw / 34)); for (let i = 0; i < n; i++) put('board1', (i * 2 + 1 - n) * b.hw / n, 0, 14, { sx: b.hw / n / 36, sy: 0.62 }); },
+  // The side of a stair, or what keeps people back from a drop.
+  rail: (put, b) => run(put, b.hw, ['handrail'], 43, 0),
   // The post a line is made fast to.
-  anchor: (put) => { put('post', 0, 0, 46, { sx: 1 }); put('shackle', 0, 0, 50, { sx: 0.9 }); },
+  anchor: (put, b) => put('lineMast', 0, 0, 8, { rot: pick(b.x, b.y) * 6.28 }),
   // The rock underground is drawn with the ground.
   face: () => {},
+  cabin: walled(['bulkhead0', 'bulkhead1', 'bulkhead2'], 68, 7.4, 'cabinPost', 0.92),
+  dockCrane: round(['craneRing'], 44.6, 4),
+  freight: (put, b) => put(oneOf(['freight0', 'freight1', 'freight2', 'freight3', 'freight0'], pick(b.x, b.y)), 0, 0, 14, { sx: b.hw / 21.8, rot: Math.floor(pick(b.y, b.x) * 4) * HALF }),
+  pile: (put, b) => put(oneOf(['pile0', 'pile1'], pick(b.x, b.y)), 0, 0, 50, { sx: Math.max(b.hw, b.r) / 11 }),
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
@@ -150,6 +158,30 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   stepsUp: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (0.12 - u) / 0.8))) },
   stepsDown: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (u + 0.12) / 0.8))) },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
+  // The river side of these is toward -y.
+  wale: { draw: (put, d) => run(put, d.r, ['bgWale', 'bgWale1'], 58, 1, { sy: 1.75 }, d.x) },
+  headlog: { draw: (put, d) => run(put, d.r, ['bgHead', 'bgHead1'], 74, 0, { tall: 0.7 }, d.x) },
+  gutter: { draw: (put, d) => run(put, d.r, ['deck0', 'deck2', 'deck3'], 72, 0, { sy: 1.5 }, d.x) },
+  hullCorner: { draw: (put) => put('bgCorner', 0, 0, 2) },
+  bitts: { draw: (put, d) => put(pick(d.x, d.y) < 0.5 ? 'bgBits' : 'bgBitsTied', 0, 0, 3, { sx: d.r / 20 }) },
+  hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
+  tyre: { draw: (put) => put('bgTire', 0, 0, 0) },
+  coil: { draw: (put, d) => put('bgRope', 0, 0, 0, { sx: d.r / 19 }) },
+  nameboard: { draw: (put) => put('nameboard', 0, 0, 8) },
+  breach: { draw: (put, d) => put('breach', 0, 0, 0, { sx: d.r / 42 }) },
+  silt: { draw: (put, d) => put(oneOf(['silt0', 'silt1'], pick(d.x, d.y)), 0, 0, 0, { sx: d.r / 42 }) },
+  dockEdge: { draw: (put, d) => run(put, d.r, ['dockEdge0', 'dockEdge1'], 77, 0, {}, d.x) },
+  pilehead: { draw: (put, d) => put(oneOf(['pile0', 'pile1'], pick(d.x, d.y)), 0, 0, 0, { sx: d.r / 14, rot: pick(d.y, d.x) * 6.28 }) },
+  cleat: { draw: (put) => put('cleat', 0, 0, 10) },
+  net: { draw: (put, d) => put('cargoNet', 0, 0, 0, { sx: d.r / 54 }) },
+  stormLamp: { draw: (put) => put('stormLamp', 0, 0, 2) },
+  // A dock crane's jib and the house that turns with it, out to where its hook hangs.
+  jib: { over: true, draw(put, d) {
+    put('craneHouse', -4, 0, 60, {});
+    const from = 34, to = d.r - 14, n = Math.max(1, Math.round((to - from) / 42)), w = (k: number) => 1 - 0.45 * k;
+    for (let i = 0; i < n; i++) put('jib', from + (i + 0.5) * (to - from) / n, -8 + 8 * (i + 0.5) / n, 84, { sx: (to - from) / n / 41, sy: w((i + 0.5) / n), rot: 8 / (to - from) });
+    put('jibHead', d.r, 0, 84, { sy: 0.62 });
+  } },
   boom: { over: true, draw: (put, d) => put('boom', d.r * 0.5, 0, 80, { sx: d.r * 0.55 / 66, sy: 1 }) },
 };
 
@@ -162,6 +194,10 @@ const LITTER: Record<'woods' | 'open' | 'trail' | 'stony' | 'pit', readonly (rea
   stony: [['pebbles', 6], ['grass0', 1.5], ['twigs0', 1]],
 };
 const CELL = 36;
+/** Man-made edges, each lying along its own length. */
+const EDGES: ReadonlySet<string> = new Set(['wale', 'headlog', 'dockEdge']);
+/** Boards of other makes. Each drawing is the size of a floorboard. */
+const FLOORS: Record<string, readonly Art[]> = { plain: ['board0', 'board1', 'board2', 'board3'], deck: ['deck0', 'deck1', 'deck2', 'deck3'], pier: [...Array.from({ length: 5 }, () => ['pier0', 'pier2', 'pier3'] as const).flat(), 'pier1'] };
 
 /** Draws the scenery in view. Things on the ground go under whoever walks past, and treetops go over them. */
 export class Scenery {
@@ -172,7 +208,9 @@ export class Scenery {
   constructor(private map: WorldMap) {
     this.boards = map.paint.filter((p) => p.boards);
     for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) this.indoors.add(this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v));
-    for (const d of map.decor) { const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
+    // Where something has been built to the water's edge there are no loose rocks on it.
+    const built = map.decor.filter((d) => EDGES.has(d.kind)), onEdge = (d: Decor) => d.kind === 'bank' && built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; });
+    for (const d of map.decor) { if (onEdge(d)) continue; const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
   }
   private patch(x: number, y: number) { return Math.floor(y / 8) * 10000 + Math.floor(x / 8); }
   private key(x: number, y: number) { return Math.floor(y / 256) * 1000 + Math.floor(x / 256); }
@@ -191,7 +229,7 @@ export class Scenery {
         const from = Math.max(at, -p.hw), to = Math.min(at + L, p.hw), k = pick(p.x + i * 3.1, p.y);
         if (to - from < 2) continue;
         const mid = (from + to) / 2, tone = 0.6 + 0.4 * pick(p.y, p.x + i), tint: Tint = [tone, tone * 0.97, tone * 0.92];
-        cut(gfx, `board${Math.floor(k * 4)}` as Art, p.x + c * mid - cam.x, p.y + s * mid - cam.y, p.a + (k * 8 % 1 < 0.5 ? 0 : Math.PI), (to - from) / 2 + 0.7, p.hh * 1.19, (to - from) / L, tint);
+        cut(gfx, oneOf(FLOORS[p.look ?? 'plain'], k), p.x + c * mid - cam.x, p.y + s * mid - cam.y, p.a + (k * FLOORS[p.look ?? 'plain'].length * 2 % 1 < 0.5 ? 0 : Math.PI), (to - from) / 2 + 0.7, p.hh * 1.19, (to - from) / L, tint);
       }
     }
     this.near(cam, gfx.width, gfx.height, (d) => { const art = LYING[d.kind]; if (art) place(gfx, art, d.x - cam.x, d.y - cam.y, d.a, 0, { sx: d.r / half(art).w }); });
@@ -227,7 +265,7 @@ export class Scenery {
       const r = b.hw + b.hh + b.r + 46;
       if (b.x < cam.x - r || b.y < cam.y - r || b.x > cam.x + gfx.width + r || b.y > cam.y + gfx.height + r) continue;
       if (overhead(b) !== over) continue;
-      SOLID[b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
+      SOLID[b.look ?? b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
       if (b.kind === 'firepit') for (let i = 0; i < 5; i++) gfx.shape(0, b.x - cam.x + Math.cos(i * 1.3) * 5, b.y - cam.y + Math.sin(i * 1.3) * 5, 2 + Math.sin(t * 9 + i * 2), 2.4 + Math.sin(t * 13 + i), 0, 8, 2.2, 0.8 + 0.3 * Math.sin(t * 7 + i), 0.15);
     }
     // The pits of a washout run together into one gully.
