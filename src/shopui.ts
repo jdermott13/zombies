@@ -18,8 +18,6 @@ export const effects = (ids: readonly UpgradeId[]) => [...new Set(ids.flatMap((i
 const JOINS: Partial<Record<UpgradeId, [UpgradeId, string]>> = {
   arcLamp: ['sporeLung', 'Your clouds stay: one grows wherever the beam lands'],
   sporeLung: ['arcLamp', 'Your beam stays: each cloud burns whoever is nearest'],
-  chainsaw: ['headlong', 'Headlong stays: the saw hauls you forward and bites harder'],
-  headlong: ['chainsaw', 'The saw stays: it grinds everything you charge past'],
 };
 const tint = (id: UpgradeId) => `rgb(${UPGRADES[id].tint.map((v) => Math.round(60 + v * 195)).join()})`;
 
@@ -150,7 +148,7 @@ export class ShopUi {
 const SETS: [string, UpgradeId[]][] = [
   ['Fan of beams', ['arcLamp', 'splitBarrel', 'splitBarrel', 'ricochet']],
   ['Hunting cloud', ['sporeLung', 'homingSpores']],
-  ['Runaway saw', ['headlong', 'chainsaw', 'redSpray']],
+  ['Dragging feet', ['rootRot', 'hook', 'headlong']],
   ['Everything burns', ['pitchRounds', 'secondMouth', 'sparkingSteel']],
   ['Everything off the boss', [...trophiesFor('rifle'), ...trophiesFor('hatchet')]],
   ['Every fusion', [...fusionsFor('rifle'), ...fusionsFor('hatchet')]],

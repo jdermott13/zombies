@@ -44,8 +44,6 @@ export interface Blade extends Gear {
   gap: number; daze: number;
   /** Time from the cut to each one that repeats it. */
   echo: number;
-  /** With a chain on it: ticks to a whole swing, what the others are worth, and how long the chain catches in a kill. A blade that is raised first comes out instead, and that is the wait before it can go up again. */
-  bite: number; grind: number; caught: number;
   /** With Headlong: time from one charge to the next. */
   rush: number;
   /** How hard a charge hits next to a swing, which makes up for how seldom it comes. */
@@ -65,11 +63,11 @@ export const GUNS: Record<GunId, Gun> = {
 export const BLADES: Record<BladeId, Blade> = {
   hatchet: {
     name: 'Hatchet', text: 'Short, quick chops. Easy to stop and step away.',
-    heft: 1, every: 0.42, wind: 0, reach: 46, arc: 1.05, drag: 0.32, shove: 110, reel: 0, carry: 1, gap: 62, daze: 0.4, echo: 0.1, bite: 4, grind: 0.35, caught: 0.5, rush: 0.85, charge: 1.7,
+    heft: 1, every: 0.42, wind: 0, reach: 46, arc: 1.05, drag: 0.32, shove: 110, reel: 0, carry: 1, gap: 62, daze: 0.4, echo: 0.1, rush: 0.85, charge: 1.7,
   },
   fellingAxe: {
     name: 'Felling axe', text: 'Wide, heavy swings you have to raise first. A kill brings the next one sooner. Getting hit throws the swing away.',
-    heft: 1.8, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, bite: 9, grind: 0.2, caught: 0.35, rush: 1.5, charge: 2.1,
+    heft: 1.8, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, rush: 1.5, charge: 2.1,
   },
 };
 export const FIRST: Kit = { gun: 'rifle', blade: 'hatchet' };

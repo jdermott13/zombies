@@ -6,11 +6,9 @@ const STEP = 1 / 60;
 const ALL = upgradesFor('hatchet'), lead = (id: UpgradeId) => [...ALL.filter((o) => o !== id), id];
 /** Every hatchet upgrade, under each way of swinging, and then all of it twice. */
 export const BUILDS = {
-  allSwing: ALL.filter((id) => id !== 'chainsaw' && id !== 'headlong'),
+  allSwing: ALL.filter((id) => id !== 'headlong'),
   allRush: lead('headlong'),
-  allSaw: lead('chainsaw'),
   allTwice: [...ALL, ...lead('headlong')],
-  sawTwice: [...ALL, ...lead('chainsaw')],
 } satisfies Record<string, UpgradeId[]>;
 const near = (g: Game) => { const p = g.player; let best = 1e9, f; for (const o of g.foes) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < best) { best = d; f = o; } } return { f, d: best }; };
 /** Walks at whatever is nearest and never lets go of the trigger. */
@@ -27,8 +25,6 @@ const patient = (g: Game): Commands => {
   const ready = w.cool < 0.15 || w.raised;
   // It isn't raised until somebody is about to be in reach, or it would come down on nothing and leave no swing for them.
   if (d > w.reach + 20) c.fire = false;
-  // A chain keeps cutting for as long as it is held in, so there is nothing to back away for.
-  if (w.blade.form === 'saw') return c;
   return d < 66 ? ready ? { ...c, move: d > 46 ? 1 : 0 } : { ...c, mx: -c.mx, my: -c.my } : c;
 };
 /** Whether a player who misses some warnings notices this one. The same every time for the same infected and moment. */

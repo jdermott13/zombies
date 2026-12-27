@@ -6,7 +6,7 @@ import { BLADE_HOLDS, LOADING, inHand, type Load } from '../src/game/holds';
 import { Walker, joint } from '../src/game/motion';
 import { STEP, duel } from './bossbot';
 
-const DT = 1 / 60, still: PlayerState = { x: 0, y: 0, a: 0, vx: 0, vy: 0, rifle: true, sawing: false, rushing: false, turning: 0, long: 0, roll: 0 };
+const DT = 1 / 60, still: PlayerState = { x: 0, y: 0, a: 0, vx: 0, vy: 0, rifle: true, rushing: false, turning: 0, long: 0, roll: 0 };
 const foe = (over: Partial<Foe> = {}) => ({ x: 0, y: 0, a: 0, vx: 0, vy: 0, trait: 0.3, step: 0, crawling: false, arms: [true, true], legs: [true, true], ...over }) as Foe;
 
 describe('walking', () => {

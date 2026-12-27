@@ -20,10 +20,6 @@ const MOST = 260;
 export const GLOWS = 4;
 /** How long the pale edge of an echoed cut takes to pass and fade. */
 const GHOST = 0.16;
-/** Which side a saw throws what it cuts. */
-const p90 = (a: number) => a + Math.PI * 0.62;
-/** Whether the saw's chain has caught in someone it has just killed. It bites every tenth of a second otherwise. A heavy one tears through instead, and has to be raised again. */
-export const stuck = (g: Game) => g.weapon === 'hatchet' && g.arsenal.blade.form === 'saw' && !g.arsenal.bladeGear.wind && g.arsenal.cool > 0.11 / g.arsenal.blade.rate;
 /** The height of dust that rolls along the ground, round people's feet and never over them. */
 const LOW = 4;
 const SHARDS: readonly Art[] = ['shard0', 'shard1', 'shard2'];
@@ -62,7 +58,6 @@ export class Effects {
   private heavy = 0;
   private weight = 0;
   private charge = 0;
-  private caught = false;
   /** The middle of the hatchet's head, or of the saw's bar. */
   private head: Spot = { x: 0, y: 0 };
 
@@ -139,14 +134,6 @@ export class Effects {
       const { player: p } = g;
       this.mark('skid', p.x + Math.cos(p.a) * 6, p.y + Math.sin(p.a) * 6, p.a, 0.95);
       for (let i = 0; i < 5; i++) this.clod(p.x, p.y, p.a + Math.PI + rand(-0.6, 0.6));
-    } else if (name === 'grind') {
-      // The chain throws what it cuts back along the bar, to one side.
-      const side = p90(a), { x: hx, y: hy } = this.head;
-      for (let i = 0; i < 3; i++) this.drop(hx, hy, side + rand(-0.5, 0.35), rand(150, 380), rand(0.8, 1.3));
-      this.puff(hx, hy, side, rand(30, 80), rand(4, 6), 0.35, MIST, 0.5);
-      if (Math.random() < 0.5) this.spark(hx, hy, side + rand(-0.4, 0.4), rand(150, 320), rand(0.1, 0.25));
-    } else if (name === 'saw') {
-      if (Math.random() < 0.4) { const back = this.at(14); this.puff(back.x, back.y, a + Math.PI * 0.6, rand(14, 34), rand(3, 5), 0.7, SOOT, 0.5); }
     } else if (name === 'beam') this.lamp = 0.14;
   }
   /** Notices a swing that uses up a kill's strength, whichever form it takes. */
@@ -172,20 +159,11 @@ export class Effects {
     this.heavy = Math.max(0, this.heavy - dt);
     this.weight = Math.max(0, this.weight - dt);
     this.spend();
-    if (g.weapon !== 'hatchet') { this.caught = false; return; }
+    if (g.weapon !== 'hatchet') return;
     if (p.rush > 0) {
       const back = p.rushA + Math.PI;
       if ((this.charge -= dt) <= 0) { this.charge = 0.022; for (const s of [-1, 1]) this.puff(p.x + Math.cos(back + s) * 10, p.y + Math.sin(back + s) * 10, back + s * 0.5, rand(20, 60), rand(5, 8), rand(0.45, 0.8), EARTH, 0.8, 1.4, LOW); this.clod(p.x, p.y, back + rand(-0.7, 0.7)); }
     }
-    const caught = stuck(g);
-    if (caught && Math.random() < dt * 16) this.puff(head.x, head.y, rand(0, TAU), rand(6, 22), rand(2, 3.5), rand(0.5, 0.8), POWDER, 0.26);
-    if (this.caught && !caught) {
-      // It tears free, and everything that had wound into it goes with it.
-      const side = p90(p.a);
-      for (let i = 0; i < 7; i++) this.drop(head.x, head.y, side + rand(-0.8, 0.8), rand(160, 380), rand(0.8, 1.3));
-      for (let i = 0; i < 5; i++) this.spark(head.x, head.y, side + rand(-0.6, 0.6), rand(140, 340), rand(0.12, 0.3));
-    }
-    this.caught = caught;
     // A primed blade is hot with what it has drunk: it steams and drips.
     if (w.harvest > 0) {
       if (Math.random() < dt * 9) this.puff(head.x, head.y, -Math.PI / 2 + rand(-0.5, 0.5), rand(12, 26), rand(2, 3), 0.6, POWDER, 0.24);

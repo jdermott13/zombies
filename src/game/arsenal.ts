@@ -4,22 +4,19 @@ import { BEHEAD } from './boss';
 import { BLADES, FIRST, GUNS, type Kit } from './gear';
 import { girth } from './infected';
 import { Fusions } from './fusions';
+import { Roots } from './roots';
 import { CHEST, PAW, PIKE, ROAR, SAWYER, UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
 
 /** What a shot and a cut do before any weapon or upgrade changes them. */
 const SHOT = 2, CUT = 2.5;
 export const RIFLE = GUNS.rifle, HATCHET = BLADES.hatchet;
-/** Time between ticks of anything continuous: the beam, the saw and rot. */
+/** Time between ticks of anything continuous: the beam and rot. */
 const TICK = 0.1;
-/** From a heavy blow landing until its chain starts to grind: long enough to see it land. */
-const SEAT = 0.22;
 /** How long a full turn takes to draw. */
 const SPIN = 0.24;
 const MAX_CLOUDS = 14, MAX_PATCHES = 12, MAX_BURSTS = 6;
 /** A headlong swing: how long it carries you and how fast. You stay planted from then until the next one. */
 const RUSH_TIME = 0.16, RUSH_SPEED = 480;
-/** How fast the saw hauls you with Headlong grown in. With the drag of the saw that is still no faster than walking. */
-const SAW_TOW = 60;
 /** How long after a swing is thrown away before another can begin. */
 const FUMBLE = 0.3;
 /** How long a kill keeps the next swing primed. */
@@ -53,22 +50,20 @@ export class Arsenal {
   spinning = 0;
   /** Time left in which the next swing lands harder, because the last one killed. */
   harvest = 0;
-  sawing = 0;
   /** A swing raised and not yet landed: how long is left. */
   raised?: { t: number };
-  /** How long a heavy blade's chain stays down in the cut by itself. Out of it, the blade has to be raised again. */
-  private down = 0;
   /** Bodies nailed to the spot, and for how much longer. */
   readonly pinned = new Map<Foe, number>();
   paths: Path[] = [];
   clouds: Cloud[] = [];
   patches: Patch[] = [];
   /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
-  readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0, stabs: 0, roars: 0, saws: 0, mauls: 0 };
+  readonly tally = { swings: 0, rounds: 0, rushes: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0, stabs: 0, roars: 0, saws: 0, mauls: 0 };
   readonly fusions: Fusions;
+  readonly roots: Roots;
   /** Swings the last kill still feeds. */
   private feeds = 0;
-  private dash?: { a: number; round: boolean; m: number; met: Map<Foe, number>; t: number; kills: number };
+  private dash?: { a: number; round: boolean; m: number; met: Set<Foe>; kills: number };
   private echoes: { t: number; a: number; round: boolean; power: number }[] = [];
   private bursts: { x: number; y: number; depth: number }[] = [];
   private depth = 0;
@@ -87,13 +82,12 @@ export class Arsenal {
   private burning = 0;
   private alight = 0;
   private pulse = 0;
-  private grind = 0;
   /** Whether the swing under way has touched the boss. */
   private bit = false;
   /** Whether the last whole swing did. */
   private fed = false;
 
-  constructor(private g: Game) { this.fusions = new Fusions(g, this); }
+  constructor(private g: Game) { this.fusions = new Fusions(g, this); this.roots = new Roots(this); }
 
   /** Sets which weapons the run is played with. Only before it begins. */
   equip(kit: Kit) {
@@ -119,7 +113,6 @@ export class Arsenal {
 
   attack() {
     if (this.g.weapon === 'rifle') this.fire();
-    else if (this.blade.form === 'saw' && (this.down > 0 || !this.bladeGear.wind)) this.saw();
     else if (this.bladeGear.wind) this.raise();
     else this.land();
   }
@@ -132,11 +125,10 @@ export class Arsenal {
     p.drag = t + 0.02;
     this.g.emit({ t: 'raise', time: t });
   }
-  /** Throws away a swing that is still going up, or knocks a heavy chain out of the cut. */
+  /** Throws away a swing that is still going up. */
   fumble() {
-    if (!this.raised && this.down <= 0) return;
+    if (!this.raised) return;
     this.raised = undefined;
-    this.down = 0;
     this.cool = Math.min(this.cool, FUMBLE);
     this.g.emit({ t: 'fumble' });
   }
@@ -153,8 +145,6 @@ export class Arsenal {
     const { kills } = g;
     this.land();
     this.cool = this.blade.form === 'rush' ? cool : cool * this.rest(kills);
-    // With a chain on it the blade stays where it landed and starts to grind, unless a kill has let it through.
-    if (this.blade.form === 'saw' && g.kills === kills) { this.cool = SEAT / this.blade.rate; this.down = this.cool + 0.1; this.grind = 0; }
   }
   /** Time from the start of one swing to the start of the next, however it swings. */
   private get every() { return (this.blade.form === 'rush' ? this.bladeGear.rush : this.bladeGear.every) / this.blade.rate; }
@@ -167,8 +157,6 @@ export class Arsenal {
     if (this.g.weapon === 'rifle' || (this.cool <= 0 && !this.raised && !this.dash)) this.still += dt;
     this.spinning = Math.max(0, this.spinning - dt);
     this.harvest = Math.max(0, this.harvest - dt);
-    this.sawing = Math.max(0, this.sawing - dt);
-    this.down = Math.max(0, this.down - dt);
     if ((this.alight -= dt) <= 0 || this.g.weapon !== 'rifle') this.burning = 0;
     this.lift(dt);
     this.hold(dt);
@@ -178,6 +166,7 @@ export class Arsenal {
     this.echoes = this.echoes.filter((e) => e.t > 0);
     this.burst();
     this.fusions.update();
+    this.roots.update(dt);
     this.moveClouds(dt);
     this.carry(dt);
     this.smoulder(dt);
@@ -447,26 +436,6 @@ export class Arsenal {
     this.follow(p.a, round, m);
     g.emit({ t: 'swing', hit });
   }
-  private saw() {
-    const { g, blade, bladeGear: held } = this, p = g.player;
-    this.cool = TICK / this.blade.rate;
-    this.sawing = 0.16;
-    if (held.wind) this.down = 0.16;
-    this.tally.grinds++;
-    // With Headlong grown in, the saw hauls you along behind it.
-    if (blade.rush) { p.tow = 0.16; p.towSpeed = SAW_TOW; }
-    p.drag = 0.2;
-    const whole = ++this.grind % held.bite === 0, round = whole && this.count(), m = whole ? this.might() : 1;
-    // Only the bite that ends a whole swing staggers. The rest just grind.
-    const { kills } = g, hit = this.cut(p.a, round, (whole ? 1 : held.grind * (1 + 0.15 * blade.rush)) * m, round ? undefined : 0.75, !whole);
-    // It comes free with a whole bite, so catching costs time but never a swing.
-    if (g.kills > kills) { this.cool = held.caught / blade.rate; this.grind = held.bite - 1; this.down = 0; }
-    if (whole) {
-      this.drink();
-      this.follow(p.a, round, m);
-    }
-    g.emit({ t: 'fx', name: hit ? 'grind' : 'saw', x: p.x, y: p.y });
-  }
   /** Hurls you along the aim. Everything passed is cut once, and the swing itself lands where you stop. */
   private rush() {
     const { g } = this, p = g.player, round = this.count();
@@ -476,7 +445,7 @@ export class Arsenal {
     p.rush = RUSH_TIME;
     p.rushA = p.a;
     p.rushSpeed = RUSH_SPEED;
-    this.dash = { a: p.a, round, m: this.bladeGear.charge * this.might(), met: new Map(), t: 0, kills: g.kills };
+    this.dash = { a: p.a, round, m: this.bladeGear.charge * this.might(), met: new Set(), kills: g.kills };
     this.fusions.swing();
     this.tally.rushes++;
     g.emit({ t: 'fx', name: 'rush', x: p.x, y: p.y });
@@ -484,15 +453,12 @@ export class Arsenal {
   private carry(dt: number) {
     const { g, blade, dash } = this, p = g.player;
     if (!dash) return;
-    dash.t += dt;
     for (const f of [...g.foes]) {
       if (Math.hypot(f.x - p.x, f.y - p.y) > 20 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
-      const last = dash.met.get(f);
-      // With the saw grown in, it keeps grinding for as long as you are passing.
-      if (last !== undefined && !(blade.saw && dash.t - last > 0.045)) continue;
-      dash.met.set(f, dash.t);
+      if (dash.met.has(f)) continue;
+      dash.met.add(f);
       if (f.haul) this.bit = true;
-      this.slash(f, dash.m * (last === undefined ? 1 : 0.25 * blade.saw), dash.a, false, true);
+      this.slash(f, dash.m, dash.a, false, true);
     }
     if (p.rush > 0) return;
     this.dash = undefined;
@@ -654,6 +620,7 @@ export class Arsenal {
   killed(f: Foe, blade: boolean) {
     this.fusions.killed(f, blade);
     if (blade) {
+      this.roots.take(f);
       if (this.blade.harvest) { this.feeds = this.blade.fed; this.harvest = PRIMED + this.feeds - 1; }
       // The boss pays by the swing instead, so there is always a way to load the rifle once its crowd is dead.
       if (!f.haul) this.load();

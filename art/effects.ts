@@ -54,19 +54,21 @@ function scar() {
   q.blob(0, 0, 1.9, 1.7, 1, 0.3, hex('060505'));
   return q;
 }
-/** The saw grown onto the hatchet: a greasy engine held in by gristle, and a notched bar with its chain clogged. Forward is the tip. */
-function chainsaw() {
-  const q = new Clay(48, 20), d = new Dice(981), iron: Fill = (x, y, t) => dim(mix(hex('2c2f30'), hex('46291a'), smooth(0.45, 0.7, fbm(x * 0.4 + 3, y * 0.4))), 0.55 + t.dome * 0.55), steel: Fill = (x, y, t) => dim(mix(hex('565c5e'), hex('3b3430'), smooth(0.4, 0.75, fbm(x * 0.3, y * 0.6 + 8))), 0.6 + t.dome * 0.4);
-  q.slab(6, 0, 15.5, 2.9, 1.4, 1.5, 1.4, steel, { gloss: 0.8, rough: 0.4 });
-  q.crease(-7, 0, 18, 0, 0.6, -0.7, undefined, hex('17120f'), 0.8);
-  for (let x = -8; x < 21; x += 2.1) for (const s of [-1, 1]) q.limb(x, s * 3, 0.75, 2, x + 1.5, s * (4.1 + d.in(0, 0.6)), 0.25, 2, dim(hex('7d8382'), d.in(0.5, 1)), { gloss: 0.9 });
-  q.blob(21, 0, 2.2, 3.1, 1.4, 1.6, steel, { gloss: 0.8 });
-  q.slab(-14, 0.4, 6.6, 5, 1, 5, 2, iron, { gloss: 0.5, rough: 0.8 });
-  for (let i = 0; i < 5; i++) q.limb(-18.6 + i * 2.1, -3.6, 0.55, 5.6, -18.6 + i * 2.1, 2, 0.55, 6, dim(hex('4a4d4b'), 0.55 + (i % 2) * 0.25), { gloss: 0.6 });
-  q.limb(-12, 5, 1.4, 4, -8, 7.2, 1.1, 3, hex('1b1512'), { gloss: 0.3 }); q.blob(-13, 3.6, 1.5, 1.5, 5.6, 1, iron, { gloss: 0.7 });
-  // Gristle holds it on, and what it has cut hangs in the chain.
-  for (let i = 0; i < 7; i++) { const x = d.in(-9, -5), y = d.in(-5, 5); q.limb(x, y, 0.9, 4, x + d.in(-4, 5), y * 0.3, 0.5, 5, mix(hex('4e1714'), hex('6d3a2c'), d.next()), { gloss: 0.9 }); }
-  for (let i = 0; i < 15; i++) { const x = d.in(-5, 21); q.blob(x, d.in(-4, 4), d.in(0.6, 2), d.in(0.4, 1), 2.6, 0.5, mix(hex('2c0706'), hex('521210'), d.next()), { gloss: 1 }); }
+/** What grows out of a body cut down: roots creeping flat along the ground, wet and dark, with pale living tips. */
+function roots(seed: number) {
+  const q = new Clay(196, 196), d = new Dice(1010 + seed);
+  const creep = (x: number, y: number, a: number, long: number, thick: number, deep: number) => {
+    const steps = Math.ceil(long / 4), was = d.in(0, 9);
+    for (let i = 0; i < steps; i++) {
+      const k = i / steps, r = thick * (1 - k * 0.72), nx = x + Math.cos(a) * 4, ny = y + Math.sin(a) * 4, young = smooth(0.62, 1, k + (2 - deep) * 0.14);
+      q.limb(x, y, r + 0.9, 0.05, nx, ny, r + 0.8, 0.05, hex('0b0806'));
+      q.limb(x, y, r, 0.6, nx, ny, r * 0.95, 0.6, dim(mix(mix(hex('2b1f16'), hex('4a3524'), noise(i * 0.5 + was, seed)), hex('b7ad82'), young * 0.85), d.in(0.85, 1.1)), { gloss: 0.75, rough: 0.6, glow: young * 0.1 });
+      if (deep && i > 1 && d.next() < 0.34) creep(nx, ny, a + (d.next() < 0.5 ? -1 : 1) * d.in(0.45, 1.05), Math.max(14, long * (1 - k) * d.in(0.5, 0.85)), Math.max(0.9, r * 0.72), deep - 1);
+      x = nx; y = ny; a += d.in(-0.36, 0.36);
+    }
+  };
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12 + d.in(-0.2, 0.2); creep(Math.cos(a) * 8, Math.sin(a) * 8, a, d.in(68, 88), d.in(2.4, 3.9), 2); }
+  for (let i = 0; i < 60; i++) { const a = d.in(0, TAU), r = 20 + d.next() ** 0.7 * 62, s = d.in(0.8, 1.9); q.blob(Math.cos(a) * r, Math.sin(a) * r, s, s, 0.6, s * 0.6, mix(hex('5d5a3a'), hex('b0a87c'), d.next()), { gloss: 0.7 }); }
   return q;
 }
 /** Earth torn up by a boot dragged across it: long furrows with the soil thrown to either side. */
@@ -76,4 +78,4 @@ function skid() {
   for (let i = 0; i < 60; i++) { const s = d.in(0.4, 1.5); q.blob(d.in(-24, 26), (d.next() < 0.5 ? -1 : 1) * d.in(2, 11), s * 1.3, s, 0.2, s * 0.7, mix(hex('2c2118'), hex('4c3b2a'), d.next()), {}, d.in(0, TAU)); }
   return q;
 }
-export const pieces: Record<string, Clay> = { casing: casing(), tooth: tooth(), shard0: shard(0), shard1: shard(1), shard2: shard(2), pitch0: pitch(0), pitch1: pitch(1), scorch: scorch(), scar: scar(), skid: skid(), chainsaw: chainsaw() };
+export const pieces: Record<string, Clay> = { casing: casing(), tooth: tooth(), shard0: shard(0), shard1: shard(1), shard2: shard(2), pitch0: pitch(0), pitch1: pitch(1), scorch: scorch(), scar: scar(), skid: skid(), roots0: roots(0), roots1: roots(1) };

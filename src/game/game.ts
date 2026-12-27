@@ -20,7 +20,7 @@ export type Limb = 'head' | 'arm' | 'leg';
 /** Things that happened, for sound and visuals to react to. The rules never touch either directly. */
 export type Event =
   | { t: 'shot'; a: number; kick: number }
-  | { t: 'fx'; name: 'beam' | 'breath' | 'grind' | 'saw' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
+  | { t: 'fx'; name: 'beam' | 'breath' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
   /** A trophy doing its part. */
   | { t: 'trophy'; what: 'stab' | 'roar' | 'saw' | 'maul'; x: number; y: number; a: number }
   | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'escape' }
@@ -450,6 +450,7 @@ export class Game {
     }
     let speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.6, this.round * 0.03));
     if (speed && f.haste) speed += HASTENED;
+    speed *= this.arsenal.roots.slow(f);
     // The last of a round hurry until they come into view, so nobody has to go looking for them.
     if (want.speed && this.ending && !this.seen(f)) speed = Math.max(speed, HURRY);
     const k = Math.min(1, dt * 7);

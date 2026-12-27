@@ -48,7 +48,7 @@ export const footing = (vx: number, vy: number, a: number) => {
 };
 
 // --- the player ---
-export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; sawing: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number; /** Which weapons these are. The rifle and the hatchet unless it says otherwise. */ kit?: Kit; /** What he carries instead of a weapon. */ load?: Load }
+export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number; /** Which weapons these are. The rifle and the hatchet unless it says otherwise. */ kit?: Kit; /** What he carries instead of a weapon. */ load?: Load }
 const READY = { hand: { x: 21, y: 11 }, axe: 0.12, off: { x: 17, y: -15 } };
 /** How a swing is timed: the cut itself, then a hold at full stretch, then back to rest. */
 const CUT = 0.1, HOLD = 0.19, CHAIN = 0.62;
@@ -187,7 +187,7 @@ export class PlayerRig {
       this.axe.set(READY.axe); this.edge.set(-1); this.since = 9;
       return;
     }
-    const { cut, hold } = this.heavy ? HEAVY : { cut: CUT, hold: HOLD }, t = this.since / this.pace, cutting = t < hold && !p.sawing && !this.up;
+    const { cut, hold } = this.heavy ? HEAVY : { cut: CUT, hold: HOLD }, t = this.since / this.pace, cutting = t < hold && !this.up;
     if (cutting || p.turning > 0) {
       const q = p.turning > 0 ? 0.8 : ease(Math.min(1, t / cut)), to = this.arc(q), k = p.turning > 0 ? 1 : ease(this.since / 0.03);
       this.hand.set({ x: mix(this.from.x, to.x, k), y: mix(this.from.y, to.y, k) });
@@ -195,12 +195,6 @@ export class PlayerRig {
       this.edge.to(this.side, dt, 90);
       this.twist.to(this.side * mix(-0.42, 0.45, q), dt, 55);
       this.off.to({ x: 11 - this.side * mix(-7, 7, q), y: -20 }, dt, 24);
-    } else if (p.sawing && this.heavy) {
-      const shake = Math.sin(this.time * 90) * 0.8;
-      this.hand.to({ x: 21 + shake, y: 6 }, dt, 40); this.axe.to(-0.05, dt, 40); this.edge.to(-1, dt, 40); this.twist.to(0.2, dt, 20);
-    } else if (p.sawing) {
-      const shake = Math.sin(this.time * 110) * 0.7;
-      this.hand.to({ x: 25 + shake, y: 7 }, dt, 40); this.off.to({ x: 27 + shake, y: 1 }, dt, 40); this.axe.to(-0.06, dt, 40); this.twist.to(0.1, dt, 20);
     } else if (this.heavy && (this.up || p.rushing)) {
       // Drawn back over the shoulder with the whole body wound up behind it, and held there for as long as it takes.
       const s = this.side, strain = Math.sin(this.time * 31) * 0.35;
@@ -231,7 +225,7 @@ export class PlayerRig {
     }
     for (const q of this.trail) q.age += dt;
     this.trail = this.trail.filter((q) => q.age < 0.075);
-    if (p.turning > 0 || (t < cut * 1.15 && !p.sawing && !this.up)) {
+    if (p.turning > 0 || (t < cut * 1.15 && !this.up)) {
       const dir = p.a + this.whirl + this.axe.x, h = spin(this.hand, p.a + this.whirl), far = (held.head + p.long) * SIZE;
       this.trail.push({ x: h.x * SIZE + Math.cos(dir) * far, y: h.y * SIZE + Math.sin(dir) * far, age: 0 });
     }
@@ -243,7 +237,7 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
   const breath = Math.sin(rig.time * 2.1) * 0.3, f = root.turned(rig.whirl, rig.sway.x + rig.lean.x + dip * 4, rig.sway.y + rig.lean.y, 1 - dip * 0.08), t = rig.twist.x;
   const right = spin({ x: 3.5, y: 13.5 }, t), left = spin({ x: 3.5, y: -13.5 }, t), hand = { x: rig.hand.x, y: rig.hand.y }, off = { x: rig.off.x, y: rig.off.y };
   // Both arms go under whatever is held, and the coat covers where they join.
-  const slack = p.load || p.rifle || p.sawing || BLADE_HOLDS[(p.kit ?? FIRST).blade].butt ? 1 : 0.8;
+  const slack = p.load || p.rifle || BLADE_HOLDS[(p.kit ?? FIRST).blade].butt ? 1 : 0.8;
   f.limb('arm', left, joint(left, off, ARM[0] * slack, ARM[1] * slack, -1), off, [-21, 14], 8, true);
   f.limb('arm', right, joint(right, hand, ...ARM, 1), hand, [-21, 14], 9, false);
   const kit = p.kit ?? FIRST, blade = BLADE_HOLDS[kit.blade], away = rig.slung > 0;

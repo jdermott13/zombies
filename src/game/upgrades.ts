@@ -28,9 +28,9 @@ export interface GunBuild {
   roar: number;
 }
 export interface BladeBuild {
-  form: 'swing' | 'saw' | 'rush';
-  saw: number;
+  form: 'swing' | 'rush';
   rush: number;
+  roots: number;
   add: number;
   power: number;
   rate: number;
@@ -87,6 +87,9 @@ export const WOUNDS = 10, WEIGHTS = 6, HEATS = 8;
 /** The most bodies one roar can swell from. */
 export const CHEST = 6;
 
+/** What is left of a walk through roots this deep. */
+export const drag = (n: number) => 1 / (1 + 0.6 * n);
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const times = (n: number) => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
 /** The part of a stack that goes into power once the count of things has reached its limit. */
@@ -121,7 +124,7 @@ const PLAIN = {
   sparkingSteel: { weapon: 'hatchet', name: 'Sparking Steel', layer: 'hit', text: 'Cuts set the infected alight, and the fire spreads by touch.', tint: [0.95, 0.6, 0.2], level: (n) => `Burns for ${(0.8 + 0.6 * n).toFixed(1)} damage a second`, apply(b, n) { b.spark += n; } },
   butcher: { weapon: 'hatchet', name: 'Butcher', layer: 'hit', text: 'Takes limbs and heads far more often. No arms means less reach, no legs means crawling.', tint: [0.5, 0.06, 0.06], level: (n) => `Takes a limb or head ${n > 1 ? '9' : '8'} times in 10, and those cuts do +${50 * n}% damage`, apply(b, n) { b.sever = n > 1 ? 0.9 : 0.8; b.maim = 0.5 * n; } },
   redHarvest: { weapon: 'hatchet', name: 'Red Harvest', layer: 'kill', text: 'A kill makes your next swing hit much harder, if it comes within four seconds.', tint: [0.7, 0.08, 0.1], level: (n) => `+${60 * n}% damage on the next swing after a kill`, apply(b, n) { b.harvest += n; } },
-  chainsaw: { weapon: 'hatchet', name: 'Chainsaw', layer: 'form', text: 'Hold to grind instead of swinging. The chain catches for a moment in whatever it kills.', tint: [0.7, 0.35, 0.1], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% blade damage` : 'Grinds instead of swinging'}`, apply(b, n) { b.saw = n; b.power *= 1 + 0.35 * (n - 1); } },
+  rootRot: { weapon: 'hatchet', name: 'Root Rot', layer: 'kill', text: 'Whoever you cut down takes root. The infected wade through what grows there.', tint: [0.5, 0.52, 0.3], level: (n) => `Infected walk ${Math.round((1 - drag(n)) * 100)}% slower through the roots`, apply(b, n) { b.roots = n; } },
   headlong: { weapon: 'hatchet', name: 'Headlong', layer: 'form', text: 'Every swing is a heavy charge that cuts all you pass. It leaves you slow until the next.', tint: [0.55, 0.5, 0.42], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% blade damage` : 'Charges instead of swinging, +70% damage'}`, apply(b, n) { b.rush = n; b.power *= 1 + 0.35 * (n - 1); } },
 } satisfies Record<string, Upgrade>;
 type PlainId = keyof typeof PLAIN;
@@ -148,7 +151,7 @@ const FUSED = {
   grudge: { weapon: 'hatchet', of: ['secondEdge', 'redHarvest'], name: 'Grudge', layer: 'kill', text: 'A kill feeds more than the next swing.', tint: [0.78, 0.3, 0.34], level: (n) => `A kill feeds the next ${n + 1} swings, for ${4 + n} seconds`, apply(b, n) { b.fed = 1 + n; } },
   redRuin: { weapon: 'hatchet', of: ['redSpray', 'butcher'], name: 'Red Ruin', layer: 'hit', text: 'A limb or head coming off bursts over the two bodies nearest to it.', tint: [0.85, 0.08, 0.1], level: (n) => `The burst hits ${10 + 15 * n}% as hard as the cut`, apply(b, n) { b.fused.limbs = n; } },
   undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
-  whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'chainsaw'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
+  whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'rootRot'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
   coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${100 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
 } satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
@@ -203,13 +206,12 @@ export function fuse(owned: UpgradeId[], id: FusedId) {
 /** Builds both weapons from everything owned, in the order it was bought: the newest form leads. */
 export function compile(owned: readonly UpgradeId[]) {
   const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, chest: 0 }, pike: 0, roar: 0 };
-  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0, fury: 0 }, sawyer: 0, paw: 0 };
+  const blade: BladeBuild = { form: 'swing', rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, roots: 0, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0, fury: 0 }, sawyer: 0, paw: 0 };
   const count = new Map<UpgradeId, number>();
   for (const id of owned.flatMap((o): UpgradeId[] => [...partsOf(o) ?? [], o])) {
     count.set(id, (count.get(id) ?? 0) + 1);
     if (id === 'arcLamp') gun.form = 'lamp';
     else if (id === 'sporeLung') gun.form = 'lung';
-    else if (id === 'chainsaw') blade.form = 'saw';
     else if (id === 'headlong') blade.form = 'rush';
   }
   for (const [id, n] of count) {

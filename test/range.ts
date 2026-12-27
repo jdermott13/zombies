@@ -34,8 +34,10 @@ export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = Ar
     g.events.length = 0;
     // A beheading counts as an ordinary heavy blow here, or luck would drown out everything else.
     crowd.forEach((f, k) => { dealt += (before[k] - f.hp > 90 ? 4 : Math.max(0, before[k] - Math.max(0, f.hp))); });
-    most = Math.max(most, g.arsenal.paths.length + g.arsenal.clouds.length + g.arsenal.patches.length);
+    most = Math.max(most, g.arsenal.paths.length + g.arsenal.clouds.length + g.arsenal.patches.length + g.arsenal.roots.patches.length);
     for (const f of crowd) if (!Number.isFinite(f.x + f.y + f.hp + f.vx)) throw new Error(`broken numbers with ${owned}`);
+    // Nobody here walks, so what the roots would do to them is noted instead.
+    if (i % 15 === 0) marks.push(...crowd.map((f) => Math.round(g.arsenal.roots.slow(f) * 1000)));
     if (i % 15 === 0) marks.push(...crowd.map((f) => Math.round(f.hp * 100) + Math.round(f.x) + Math.round(f.y) + Math.round(f.scorch * 10) + Math.round(f.barbs * 100) + Math.round(f.bleed * 10) + Math.round(f.burn * 10) + (f.crawling ? 1e6 : 0) + (f.arms[0] ? 0 : 2e6) + (f.arms[1] ? 0 : 4e6)));
   }
   return { mark: marks.join(), dealt, most, kills: g.kills };
@@ -55,3 +57,17 @@ export const single = (id?: UpgradeId) => {
   return alone.get(key)!;
 };
 
+
+/** How long one of the infected takes to walk through what grew where another fell. */
+export const wade = (o: UpgradeId[]) => {
+  const g = new Game(5);
+  while (!g.foes.length) g.update(STEP, idle());
+  const f = g.foes[0], p = g.player;
+  g.toSpawn = 0;
+  g.arena.setBlocks([]);
+  for (const id of o) g.arsenal.add(id);
+  g.arsenal.killed({ x: p.x + 160, y: p.y } as never, true);
+  for (let i = 0; i < 60; i++) { Object.assign(f, { kind: 'shambler', x: p.x + 205, y: p.y, trait: 0.5, stagger: 0, vx: 0, vy: 0 }); g.update(STEP, idle()); }
+  for (let i = 0; i < 1200; i++) { g.update(STEP, idle()); if (f.x < p.x + 118) return i; }
+  return 1200;
+};
