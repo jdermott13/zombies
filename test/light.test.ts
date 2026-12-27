@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Sound } from '../src/core/audio';
 import type { Flashlight, Renderer } from '../src/core/renderer';
-import { Game } from '../src/game/game';
+import { Game, fogRound } from '../src/game/game';
 import { half } from '../src/game/art';
 import { SIZE } from '../src/game/figures';
 import { View } from '../src/game/view';
@@ -36,5 +36,11 @@ describe('the flashlight', () => {
     expect(lamp(0).on).toBe(true);
     expect(lamp(0, (g) => { g.lit = false; }).on).toBe(false);
     expect(lamp(0, (g) => { g.lit = false; g.aboard = true; }).on).toBe(true);
+  });
+});
+
+describe('fog rounds', () => {
+  it('come every fifth round, but never with the boss', () => {
+    expect(Array.from({ length: 31 }, (_, i) => i).filter(fogRound)).toEqual([5, 15, 25]);
   });
 });

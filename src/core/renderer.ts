@@ -192,7 +192,7 @@ void main(){
 
 const FS_LIGHT = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog,uBeam;
+uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog,uThick,uBeam;
 // How far from the flashlight its owner's own arms and weapon can reach. They throw no shadow into the beam.
 const float OWN=36.;
 uniform int uCount; uniform vec4 uL[${MAX_LIGHTS}]; uniform vec3 uLC[${MAX_LIGHTS}];
@@ -228,7 +228,7 @@ void main(){
     for(int i=0;i<8;i++) if(high(p+d*(float(i)+j)*.125*max(0.,1.-OWN/dist))>42.) air=.15;
     float nl=max(0.,dot(N,normalize(vec3(d,30.+dist*.12))));
     float spec=pow(max(0.,dot(N,normalize(vec3(dir,1.6)))),30.)*nm.z;
-    c+=cone*lit*open*(s.rgb*nl*3.3*mix(.6,1.,smoothstep(10.,110.,dist))+spec*.55)*vec3(1.,.88,.66);
+    c+=cone*mix(1.,exp(-dist/210.),uThick)*lit*open*(s.rgb*nl*3.3*mix(.6,1.,smoothstep(10.,110.,dist))+spec*.55)*vec3(1.,.88,.66);
   }
   float spill=exp(-dist*dist/4600.); if(spill>.002) c+=s.rgb*spill*open*(.12+1.35*pow(max(0.,dot(N,normalize(vec3(d,26.)))),1.5))*vec3(1.,.85,.65);
   for(int i=0;i<uCount;i++){
@@ -237,8 +237,11 @@ void main(){
     vec3 L=normalize(vec3(e,40.)); float spec=pow(max(0.,dot(N,normalize(L+vec3(0,0,1)))),28.)*nm.z;
     c+=a*lit*open*(s.rgb*max(0.,dot(N,L))*1.75+spec*.45)*uLC[i]+uLC[i]*a*fog*.10;
   }
+  // A thick bank hides what stands far off, and hangs in the beam like a wall.
+  float bank=uThick*(.55+.45*fog); vec3 haze=vec3(.024,.031,.035);
   c=c*(1.-.35*min(fog,1.2))+fog*vec3(.008,.0108,.013);
-  c+=cone*air*(.03+.13*fog+.16*exp(-dist/45.))*vec3(1.,.92,.76);
+  c=mix(c,haze,bank*.55*smoothstep(60.,260.,dist));
+  c+=cone*air*(.03+.13*fog+.16*exp(-dist/45.)+bank*.13*smoothstep(30.,140.,dist)*exp(-dist/260.))*vec3(1.,.92,.76);
   float v=length((uv-.5)*vec2(1.,.8)), rim=1.-v*v*.9;
   // What shines by itself is added last, so neither the dark, the fog nor the edge of the screen dims a living body.
   if(nm.a>.505) c+=vec3(.10,.17,.13)*((nm.a-.51)/.49)*(.12+4.2*dot(s.rgb,vec3(.333)))*(.25+.75*N.z*N.z)/rim; else c+=s.rgb*nm.a*4.4;
@@ -464,8 +467,8 @@ export class Renderer {
   }
   private pin(u: (n: string) => WebGLUniformLocation | null) { ['uColor', 'uForm', 'uExtra'].forEach((n, i) => this.bind(2 + i, this.art[i], u(n))); }
 
-  /** `fog` is how thick it hangs here, where 1 is usual. */
-  draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[], fog = 1) {
+  /** `fog` is how thick it hangs here, where 1 is usual. `thick`, from 0 to 1, is a bank of it closing in and cutting the light short. */
+  draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[], fog = 1, thick = 0) {
     if (this.lost) return;
     const gl = this.gl;
     gl.disable(gl.BLEND);
@@ -527,6 +530,7 @@ export class Renderer {
     gl.uniform3f(l.u('uFlash'), flash.x, flash.y, flash.angle);
     gl.uniform1f(l.u('uTime'), time % 3600);
     gl.uniform1f(l.u('uFog'), fog);
+    gl.uniform1f(l.u('uThick'), thick);
     gl.uniform1f(l.u('uBeam'), flash.on === false ? 0 : 1);
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {
