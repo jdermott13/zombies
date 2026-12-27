@@ -15,6 +15,8 @@ export interface Part {
   update?(dt: number): void;
   /** Asked every frame. Stations and blockages in reach come first. */
   use?(): Use | undefined;
+  /** Shown in place of the round number while it lasts. */
+  status?(): string | undefined;
   /** Hears everything that happens, for its own looks. */
   react?(e: Event): void;
   /** Makes its own sounds, once a step. */

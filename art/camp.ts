@@ -250,25 +250,131 @@ export function sawbench() {
   return q;
 }
 export function blade() { const q = new Clay(76, 12); q.slab(0, 0, 34, 1, 14, 3, 0.4, steel, { gloss: 1 }); for (let x = -33; x < 34; x += 4) q.limb(x, 0, 1, 17, x + 2.2, x % 8 ? 2.4 : -2.4, 0.3, 17, iron(hex('8b9194')), { gloss: 1 }); q.blob(0, 0, 4, 3.4, 10, 6, rusty, { gloss: 0.6 }); return q; }
-/** The bed of a log truck, chained down under its load. */
+/** Where a log truck's load rests: two axles of paired wheels, and a crosspiece with a stake at each end. */
 export function bed() {
-  const q = new Clay(196, 66), d = new Dice(461);
-  q.slab(0, 0, 92, 26, 4, 6, 1, rusty, { id: 1, gloss: 0.4 });
-  for (const x of [-74, -54, 58]) for (const s of [-1, 1]) q.slab(x, s * 26, 9, 4, 2, 8, 2, (px, py) => dim(hex('191a1b'), 0.8 + 0.4 * Math.abs(Math.sin(px * 1.4 + py))), { id: 2 });
-  for (let row = 0; row < 3; row++) for (let i = 0, n = 5 - row; i < n; i++) { const y = (i - (n - 1) / 2) * 10.4, o = d.in(-5, 5); q.limb(-84 + o, y, 5.6, 9 + row * 8, 82 + o, y, 5.2, 9 + row * 8, bark(i + row * 5), { id: 3 + row, rough: 1.2 }); for (const s of [-1, 1]) q.blob(s < 0 ? -85 + o : 83 + o, y, 2, 5, 9 + row * 8, 4, rings(s < 0 ? -85 + o : 83 + o, y, 3), { id: 7 }); }
-  for (const x of [-48, 0, 46]) for (let k = 0; k < 22; k++) { const y = -27 + k * 2.6; q.blob(x + (k % 2) * 0.8, y, 1.6, 1, 34 - Math.abs(y) * 0.75, 1.4, steel, { gloss: 0.8, id: 8 }, k % 2 ? 1.2 : 0); }
-  moss(q, 6, 0.24);
+  const q = new Clay(116, 112);
+  for (const s of [-1, 1]) q.slab(0, s * 14, 56, 3.4, 6, 9, 1, rusty, { id: 1, gloss: 0.4 });
+  for (const x of [-27, 27]) {
+    q.limb(x, -40, 4, 6, x, 40, 4, 6, steel, { id: 1, gloss: 0.5 });
+    for (const s of [-1, 1]) for (const y of [34, 45.5]) {
+      q.slab(x, s * y, 24, 5, 0, 24, 5, (px, py) => dim(hex('1b1c1d'), 0.72 + 0.4 * Math.abs(Math.sin((px - x) * 1.05 + Math.abs(py - s * y) * 0.5)) + noise(px, py) * 0.12), { id: 2 });
+      q.crease(x - 22, s * y, x + 22, s * y, 0.7, -1.2, 2, hex('0b0b0c'));
+    }
+  }
+  q.slab(0, 0, 5, 51, 22, 7, 1.2, rusty, { id: 3, gloss: 0.5 }); for (const s of [-1, 1]) { q.slab(0, s * 50, 5.4, 3.6, 22, 30, 1, steel, { id: 4, gloss: 0.7 }); q.blob(0, s * 50, 1.4, 1.4, 51, 1.6, rusty); }
+  for (let i = 0; i < 30; i++) { const a = i * 2.4; q.blob(Math.sin(a) * 54, Math.cos(a * 1.7) * 13, 1.4, 1.1, 13, 1.6, dim(hex('4a3a28'), 0.8)); }
   return q;
 }
+/** The bare frame between a truck's axles. */
+export function rails() {
+  const q = new Clay(104, 40);
+  for (const s of [-1, 1]) { q.slab(0, s * 14, 51, 3.4, 6, 9, 1, rusty, { id: 1, gloss: 0.4 }); q.limb(-50, s * 9, 0.8, 9, 50, s * 9, 0.8, 9, iron(hex('26282a')), { gloss: 0.4 }); }
+  for (const x of [-34, 0, 34]) q.slab(x, 0, 3, 13, 6, 6, 1, rusty, { id: 2, gloss: 0.4 });
+  return q;
+}
+/** A chain thrown over the load and winched tight. */
+export function binder() {
+  const q = new Clay(12, 112);
+  for (let k = 0; k < 50; k++) { const y = -51 + k * 2.08, z = 58 - 30 * (Math.abs(y) / 51) ** 2.2; q.blob(Math.sin(k * 0.4) * 0.8, y, k % 2 ? 1.1 : 2, 1.7, z, 1.8, steel, { gloss: 0.9 }); }
+  q.limb(-1, 34, 1.3, 50, 3, 46, 1, 36, rusty, { gloss: 0.6 });
+  return q;
+}
+/** The tractor of a log truck, long in the nose, wide enough inside for three men abreast. */
 export function cab() {
-  const q = new Clay(74, 62), d = new Dice(471), paint: Fill = (x, y, t) => dim(mix(hex('5a1e17'), hex('5b4030'), smooth(0.5, 0.64, fbm(x * 0.14 + 3, y * 0.14))), 0.7 + fbm(x * 0.6, y * 0.6) * 0.3 + t.dome * 0.2);
-  for (const s of [-1, 1]) q.slab(14, s * 24, 14, 4.4, 2, 12, 3, paint, { id: 1, gloss: 0.5 });
-  q.slab(18, 0, 13, 17, 10, 12, 4, paint, { id: 1, gloss: 0.6 }); q.crease(6, 0, 30, 0, 0.8, -1.4, 1); for (let i = 0; i < 4; i++) for (const s of [-1, 1]) q.crease(12 + i * 3, s * 5, 12 + i * 3, s * 13, 0.6, -1.6, 1, hex('150a08'));
-  q.slab(-12, 0, 17, 23, 16, 20, 4, paint, { id: 2, gloss: 0.6 });
-  q.slab(5, 0, 2.6, 19, 22, 6, 1.4, (x, y) => dim(hex('1c2628'), 0.7 + noise(x * 0.4, y * 0.3) * 0.7), { id: 3, gloss: 1 }); for (let i = 0; i < 7; i++) { const a = -1.4 + i * 0.45; q.crease(5, 7, 5 + Math.cos(a) * 4, 7 + Math.sin(a) * 9, 0.35, 0.4, 3, hex('8b9690'), 0.8); }
-  for (const s of [-1, 1]) { q.blob(31, s * 13, 2.4, 3.6, 10, 4, hex('b7ab86'), { gloss: 1, id: 4 }); q.limb(3, s * 24, 0.8, 24, 6, s * 29, 0.8, 24, steel, { gloss: 0.6 }); q.slab(6, s * 29, 0.9, 2.4, 22, 5, 0.4, steel, { gloss: 1 }); }
-  q.slab(32.5, 0, 1.6, 20, 6, 5, 1, steel, { gloss: 0.8 }); q.blob(-26, 18, 3.2, 3.2, 26, 16, rusty, { gloss: 0.5 }); q.blob(-26, 18, 2, 2, 42, 0.2, hex('050505'));
-  for (let i = 0; i < 40; i++) { const x = d.in(-28, 28), y = d.in(-20, 20), a = d.in(0, TAU); q.limb(x, y, 0.35, x < 4 ? 36 : 22, x + Math.cos(a) * 3.4, y + Math.sin(a) * 3.4, 0.25, x < 4 ? 36 : 22, hex('5a4022')); }
+  const q = new Clay(148, 128), d = new Dice(471);
+  const paint: Fill = (x, y, t) => dim(mix(hex('5c1f18'), hex('5b4030'), smooth(0.5, 0.64, fbm(x * 0.09 + 3, y * 0.09))), 0.68 + fbm(x * 0.6, y * 0.6) * 0.3 + t.dome * 0.22);
+  const tyre: Fill = (x, y) => dim(hex('191a1b'), 0.7 + 0.45 * Math.abs(Math.sin(x * 1.05)) + noise(x, y) * 0.1), glass = (x: number, y: number) => dim(hex('1b2629'), 0.6 + noise(x * 0.2, y * 0.14) * 0.9);
+  // Front wheels under their wings, tanks and steps down both sides.
+  for (const s of [-1, 1]) {
+    q.slab(34, s * 43, 22, 6, 0, 22, 5, tyre, { id: 1 });
+    q.slab(35, s * 37, 25, 10, 14, 13, 8, paint, { id: 2, gloss: 0.6 }); q.crease(13, s * 45, 58, s * 45, 0.7, -1.2, 2);
+    q.limb(-52, s * 43, 7, 6, -16, s * 43, 7, 6, iron(hex('6d7274')), { id: 3, gloss: 0.9 }); for (const x of [-44, -24]) q.slab(x, s * 43, 1.3, 7.6, 8, 7, 0.6, rusty, { gloss: 0.5 });
+    q.slab(-6, s * 46, 8, 4, 8, 4, 0.8, (x, y) => dim(hex('55595a'), Math.sin(x * 3) * Math.sin(y * 3) > 0 ? 1 : 0.6), { gloss: 0.7 });
+  }
+  q.slab(-8, 0, 57, 15, 4, 8, 1, rusty, { id: 4, gloss: 0.4 });
+  // The long hood, hinged down its middle, louvred, with a vent.
+  q.slab(34, 0, 27, 25, 14, 22, 7, paint, { id: 5, gloss: 0.7 }); q.crease(8, 0, 60, 0, 0.9, -1.8, 5, hex('1a0a08'));
+  for (const s of [-1, 1]) { q.crease(9, s * 17, 58, s * 14, 0.7, 1.2, 5); for (let i = 0; i < 6; i++) q.crease(20 + i * 4.4, s * 6.5, 20 + i * 4.4, s * 12.5, 0.8, -1.6, 5, hex('120706')); }
+  q.slab(48, 0, 3, 5, 33, 3, 1, steel, { gloss: 0.8 });
+  // Grille, lamps and a bumper that has met a few trees.
+  q.slab(61.5, 0, 1.8, 20, 10, 17, 0.8, steel, { gloss: 0.9 }); for (let i = 0; i < 13; i++) q.crease(60, -18 + i * 3, 63.4, -18 + i * 3, 0.5, -3, 0, hex('08090a'), 0.9);
+  for (const s of [-1, 1]) { q.blob(59, s * 31, 4.4, 6, 14, 6, hex('b9ad88'), { gloss: 1, id: 6 }); q.blob(59.6, s * 31, 2.6, 3.8, 18, 3, hex('d8cfab'), { gloss: 1, id: 6 }); q.blob(44, s * 43, 2, 1.6, 24, 3, hex('a5561c'), { gloss: 1 }); }
+  q.slab(66, 0, 3, 48, 5, 11, 1.6, steel, { id: 7, gloss: 0.8 }); q.crease(64, 22, 70, 30, 2.4, -3, 7, hex('5b3a22')); q.crease(63, -40, 69, -34, 1.6, -2, 7, hex('5b3a22'));
+  // The cabin itself: doors, a sloped two-pane windscreen, a visor, and running lamps along the roof.
+  q.slab(-24, 0, 33, 40, 16, 26, 5, paint, { id: 8, gloss: 0.6 });
+  q.all((i, x, y) => { if (x < 1 || x > 13 || Math.abs(y) > 35 - (x - 1) * 0.4) return; const z = 48 - (x - 1) * 1.1; if (z <= q.z[i]) return; const post = Math.abs(y) < 1.3 || Math.abs(y) > 32.6 - (x - 1) * 0.4 || x < 2; put(q, i, z + (post ? 0.8 : 0), post ? dim(hex('3c1712'), 0.9) : glass(x, y), post ? 0.4 : 1, 9); });
+  q.slab(-24, 0, 27, 36, 41, 10, 7, paint, { id: 10, gloss: 0.7 }); q.slab(3, 0, 3.6, 35, 47, 2.4, 1, iron(hex('2b2d2f')), { id: 11, gloss: 0.6 });
+  for (const y of [-26, -13, 0, 13, 26]) q.blob(-1, y, 2.4, 1.7, 50, 2.6, hex('b06a22'), { gloss: 1 });
+  for (let i = 0; i < 9; i++) { const a = -1.6 + i * 0.4; q.crease(7, 16, 7 + Math.cos(a) * 6, 16 + Math.sin(a) * 14, 0.4, 0.5, 9, hex('9aa6a0'), 0.9); } q.blob(7, 16, 2, 2.4, 41, 2, hex('0a0c0c'), { id: 9 });
+  for (const s of [-1, 1]) {
+    q.crease(-42, s * 39, -4, s * 39, 0.7, -2, 8, hex('150806')); q.slab(-20, s * 41, 3, 1, 34, 3, 0.5, steel, { gloss: 0.9 });
+    q.limb(0, s * 40, 1, 36, 8, s * 53, 1, 38, steel, { gloss: 0.7 }); q.slab(8, s * 55, 1.6, 5, 32, 13, 0.6, steel, { gloss: 1 });
+    // Twin stacks behind, and the rack that keeps a load from coming through the back window.
+    q.blob(-60, s * 34, 5, 5, 18, 34, iron(hex('6a6e70')), { gloss: 0.8 }); q.blob(-60, s * 34, 3.2, 3.2, 53, 0.4, hex('050505'));
+  }
+  q.slab(-64, 0, 2.6, 46, 12, 38, 0.8, rusty, { id: 12, gloss: 0.5 }); for (let i = 0; i < 9; i++) q.slab(-61, -28 + i * 7, 2, 1, 14, 34, 0.5, steel, { gloss: 0.5 });
+  // Needles and dirt where it has stood, rust through the paint, a rag of blood down one door.
+  for (let i = 0; i < 90; i++) { const x = d.in(-50, 56), y = d.in(-36, 36), a = d.in(0, TAU), z = x < 1 ? 52 : x < 13 ? 45 : 37; q.limb(x, y, 0.4, z, x + Math.cos(a) * 4, y + Math.sin(a) * 4, 0.25, z, dim(hex('5a4022'), d.in(0.7, 1.1))); }
+  q.paint((x, y, c, _z, id) => id === 10 || id === 5 ? mix(c, hex('4a2c18'), smooth(0.62, 0.72, fbm(x * 0.16 + 40, y * 0.16)) * 0.8) : undefined);
+  soak(q, -16, 36, 10, 0.8, 4); soak(q, 10, 24, 6, 0.7, 9);
+  return q;
+}
+/** A plank door torn off and lying on its face. `split` leaves only part of it. */
+export function door(split: boolean) {
+  const q = new Clay(112, 76), d = new Dice(split ? 711 : 701), plank = (i: number) => grain(mix(hex('4f3a25'), hex('5f482e'), d.next()), 40 + i);
+  for (let i = 0; i < 6; i++) q.slab(0, -29 + i * 11.6, 53.5, 5.5, 1.5, 3, 0.8, plank(i), { id: 1, rough: 0.5 });
+  for (const x of [-36, 34]) q.slab(x, 0, 5, 33, 4, 3.4, 0.8, plank(9), { id: 2, rough: 0.4 }); q.slab(-1, 0, 38, 4.4, 4, 3.2, 0.8, plank(11), { id: 2 }, -0.62);
+  for (const x of [-36, 34]) { q.slab(x, -24, 2, 11, 7, 1.4, 0.5, rusty, { gloss: 0.6 }); for (const y of [-31, -24, -17]) q.blob(x, y, 1.1, 1.1, 8.2, 1, steel, { gloss: 0.9 }); }
+  q.slab(4, 28, 7, 3, 6, 3, 1, iron(hex('4a4335')), { gloss: 0.8 }); q.blob(8, 28, 2.4, 2.4, 8, 3, hex('8a7648'), { gloss: 1 });
+  if (split) {
+    // Kicked through: the far end is gone in long splinters, and one plank with it.
+    q.all((i, x, y) => { const row = Math.floor((y + 34.8) / 11.6), e = x - [8, 30, 14, -6, 22, 2][Math.max(0, Math.min(5, row))] - Math.sin(y * 2.2) * 4 - (noise(y * 1.7, row) - 0.5) * 15; if (e > 0 || (row === 3 && x < -14 && x > -30)) { q.z[i] = -1; q.gloss[i] = 0; } else if (e > -3) q.rgb.set(dim(hex('a5875a'), 0.65 + noise(x, y * 4) * 0.4), i * 3); });
+    for (let k = 0; k < 12; k++) { const x = d.in(8, 50), y = d.in(-32, 32), a = d.in(-0.5, 0.5); q.limb(x - Math.cos(a) * 6, y - Math.sin(a) * 6, 1, 1.2, x + Math.cos(a) * 6, y + Math.sin(a) * 6, 0.3, 1.4, dim(hex('8f7548'), d.in(0.6, 1.1))); }
+  } else for (let k = 0; k < 4; k++) q.crease(d.in(-40, 30), -30 + k * 17, d.in(-20, 50), -26 + k * 17, 0.6, -1.6, 1, hex('150e08'), 0.9);
+  // Marks of whoever was on the other side of it.
+  for (let k = 0; k < 5; k++) q.crease(10 + k * 0.6, -14 + k * 3.4, 27 + k, -11 + k * 3.8, 0.7, -1, undefined, hex('b0915f'), 0.8); if (!split) soak(q, 18, -6, 13, 0.85, 3);
+  return q;
+}
+/** A door still on one hinge: seen from above, mostly its top edge, sagging away from the frame. */
+export function doorHung() {
+  const q = new Clay(92, 22), d = new Dice(721);
+  q.all((i, x, y) => { const u = (x + 43) / 86; if (u < 0 || u > 1) return; const lean = 3 + u * 5.5, v = (y + 6) / (4 + lean); if (v < 0 || v > 1) return; const seam = Math.abs(((x + 43) % 12.3) - 6) > 5.6; put(q, i, 50 * (1 - v * 0.85) - (seam ? 3 : 0), dim(v < 0.3 ? hex('7c6040') : hex('4d3823'), seam ? 0.4 : 0.7 + noise(x * 0.5, y * 3) * 0.45), 0, 1); });
+  q.limb(-42, -4, 2.6, 48, -42, 2, 2.6, 48, rusty, { gloss: 0.6 }); q.slab(-30, -4.6, 11, 1.2, 49, 2, 0.4, rusty, { gloss: 0.6 }); q.blob(37, 5, 2.2, 1.8, 30, 4, hex('8a7648'), { gloss: 1 });
+  for (let k = 0; k < 7; k++) { const x = d.in(20, 43); q.limb(x, -4, 0.8, 47, x + d.in(2, 6), -5 + d.in(-3, 3), 0.25, 45, hex('9c7f52')); }
+  return q;
+}
+/** All that is left on the hinge. */
+export function doorStub() {
+  const q = new Clay(34, 18), d = new Dice(731);
+  q.slab(-3, 0, 10, 4.2, 4, 44, 0.8, grain(hex('5c462c'), 5), { id: 1 }); q.limb(-13, -3, 2.4, 46, -13, 3, 2.4, 46, rusty, { gloss: 0.6 });
+  for (let k = 0; k < 10; k++) { const y = d.in(-4, 4); q.limb(5, y, 1.1, d.in(20, 46), d.in(9, 15), y + d.in(-2, 2), 0.25, d.in(16, 40), dim(hex('9c7f52'), d.in(0.6, 1.1))); }
+  return q;
+}
+/** A worn threshold between two door posts. */
+export function sill() {
+  const q = new Clay(92, 24);
+  q.slab(0, 0, 43, 7.4, 0.6, 1.8, 0.8, (x, y, t) => dim(grain(hex('57432c'), 6)(x, y, t), 0.7 + 0.45 * Math.exp(-((x / 26) ** 2))), { id: 1, rough: 0.6 });
+  for (const s of [-1, 1]) { q.slab(s * 42, 0, 3.6, 9.4, 2, 52, 0.8, grain(hex('6b5236'), 8 + s), { id: 2 }); for (const y of [-5, 5]) q.blob(s * 42, y, 0.9, 0.9, 54, 0.8, steel, { gloss: 0.9 }); }
+  q.crease(-20, 3, 14, 4, 0.6, -1, 1, hex('150e08'), 0.8); soak(q, 8, 1, 9, 0.6, 2);
+  return q;
+}
+/** A dog's house of rough boards, its way in toward +x. */
+export function doghouse() {
+  const q = new Clay(70, 60), d = new Dice(741);
+  q.slab(-1, 0, 25, 21, 2, 18, 1, grain(hex('41301f'), 3), { id: 1 }); q.slab(25, 0, 2, 9.4, 3, 9, 0.6, hex('070605'), { id: 2 });
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const x = -25 + i * 10; q.all((k, px, py) => { const v = py * s; if (Math.abs(px - x) > 4.8 || v < 0 || v > 24.5 + Math.sin(i * 7) * 1.4) return; put(q, k, 34 - v * 0.62 + (noise(px * 0.4, py * 2) - 0.5), dim(mix(hex('4c4a42'), hex('5a452e'), noise(i * 3.1, s)), 0.62 + noise(px * 2.4, py * 0.16 + i) * 0.5 + (Math.abs(px - x) > 4.2 ? -0.3 : 0)), 0.1, 3); }); }
+  q.limb(-29, 0, 2, 33, 30, 0, 2, 33, grain(hex('57432c'), 12), { id: 4 });
+  for (const s of [-1, 1]) for (const x of [-24, 6, 26]) q.blob(x, s * 21, 0.9, 0.9, 21, 1, steel, { gloss: 0.8 });
+  moss(q, 8, 0.3); for (let i = 0; i < 9; i++) { const y = d.in(-7, 7); q.crease(20, y, 30, y + d.in(-3, 3), 0.5, -1.2, 3, hex('a08455'), 0.8); }
+  return q;
+}
+/** A dog's chain, still pegged, with the collar at the end of it. */
+export function tether() {
+  const q = new Clay(76, 44), d = new Dice(751); let x = -33, y = 0, a = 0.6;
+  for (let i = 0; i < 190; i++) { const r = Math.sqrt(d.next()), b = d.in(0, TAU); q.blob(Math.cos(b) * r * 34, Math.sin(b) * r * 19, d.in(0.6, 1.5), d.in(0.5, 1), 0, d.in(0.3, 1), dim(hex('3a2f22'), d.in(0.6, 1.15))); }
+  q.blob(x, y, 2.4, 2.4, 1, 6, rusty, { gloss: 0.6 });
+  for (let i = 0; i < 44; i++) { a += Math.sin(i * 0.32) * 0.24 - 0.03; x += Math.cos(a) * 1.9; y += Math.sin(a) * 1.5; q.blob(x, y, i % 2 ? 1.5 : 0.9, i % 2 ? 0.8 : 1.3, 1, 1.4, steel, { gloss: 0.9 }, a); }
+  for (let i = 0; i < 12; i++) { const b = i * 0.5; q.blob(x + 5 + Math.cos(b) * 5, y + Math.sin(b) * 4.4, 1.4, 1.2, 1, 1.6, leather(hex('46301b')), { gloss: 0.4 }); }
   return q;
 }
 export function cart() {

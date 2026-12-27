@@ -41,6 +41,8 @@ export interface WorldMap {
   paint: Paint[];
   lamps: Lamp[];
   places: Place[];
+  /** The one road, from the start to the way out and past the edge of the world. */
+  road?: Pt[];
   terrain?: Terrain;
 }
 

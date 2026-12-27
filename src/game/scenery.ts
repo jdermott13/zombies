@@ -35,7 +35,12 @@ const SOLID: Record<string, Draw> = {
   fence: (put, b) => { const n = Math.max(1, Math.round(b.hw / 20)); for (let i = 0; i < n; i++) put('mesh', (i * 2 + 1 - n) * b.hw / n, 0, 6, { sx: b.hw / n / 20, rot: pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI, tall: 1.7 }); },
   bars: (put, b) => put('gate', 0, 0, 4, { sx: b.hw / 57, sy: 1, tall: 1.8 }),
   bunk: (put, b) => put(oneOf(['bunk0', 'bunk1', 'bunk2'], pick(b.x, b.y)), 0, 0, 0, { sx: b.hw / 28.5 }),
-  table: (put, b) => { const n = Math.max(1, Math.round(b.hw / 30)); for (let i = 0; i < n; i++) put('table', (i + 0.5) * b.hw * 2 / n - b.hw, 0, 5, { sx: b.hw / n / 30.5, sy: b.hh / 14, rot: pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI }); },
+  // Anything deep enough has a bench down each side.
+  table: (put, b) => {
+    const seats = b.hh > 28, hh = seats ? b.hh * 0.56 : b.hh, n = Math.max(1, Math.round(b.hw / 38));
+    if (seats) for (const s of [-1, 1]) for (let i = 0, m = Math.max(1, Math.round(b.hw / 45)); i < m; i++) put(oneOf(BOARDS, pick(b.x + i, b.y + s)), (i + 0.5) * b.hw * 2 / m - b.hw + (pick(b.x, s) - 0.5) * 8, s * b.hh * 0.86, 5, { sx: b.hw / m / 37, sy: 0.72 });
+    for (let i = 0; i < n; i++) put('table', (i + 0.5) * b.hw * 2 / n - b.hw, 0, 5, { sx: b.hw / n / 30.5, sy: hh / 14, rot: pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI });
+  },
   chest: (put, b) => put('chest', 0, 0, 0, { sx: b.hw / 18 }),
   stove: (put, b) => { if (b.r) put('stove', 0, 0, 0, { sx: b.r / 14.6, rot: pick(b.x, b.y) * 6 }); else if (b.hh > b.hw) put('range', 0, 0, 10, { sx: b.hh / 34, sy: b.hw / 13, rot: HALF }); else put('range', 0, 0, 10, { sx: b.hw / 34, sy: b.hh / 13 }); },
   logs: (put, b) => {
@@ -70,8 +75,18 @@ const SOLID: Record<string, Draw> = {
   stump: round(['stump'], 20),
   well: round(['well'], 23.5, 4),
   sawtable: boxed('sawbench', 60, 25, 4),
-  trailer: boxed('bed', 92, 27, 8, 1.5),
-  cab: boxed('cab', 31, 28, 8, 1.3),
+  trailer: (put, b) => {
+    const k = b.hh / 50, at = b.hw - 58 * k, n = Math.max(1, Math.round(b.hw / 50));
+    for (let i = 0; i < n; i++) put('rails', (i * 2 + 1 - n) * b.hw / n, 0, 2, { sx: b.hw / n / 51, sy: k });
+    for (const s of [-1, 1]) put('bed', s * at, 0, 2, { sx: k });
+    // The load, butt ends ragged, laid up between the stakes.
+    for (let row = 0; row < 3; row++) for (let i = 0, m = 4 - row; i < m; i++) timber(put, b.hw - 7 - pick(row, i) * 9, 10.6 * k, (i * 2 + 1 - m) * 10.8 * k, 26 + row * 10, row * 5 + i, 'bark', (pick(i, row) - 0.5) * 9, 0.72 + row * 0.14);
+    for (const x of [-0.72, -0.1, 0.55]) put('binder', x * b.hw, 0, 8, { sy: k * 0.92 });
+  },
+  cab: boxed('cab', 69, 52, 4),
+  door: boxed('doorHung', 43, 8, 6),
+  doorStub: boxed('doorStub', 14, 6, 6),
+  doghouse: boxed('doghouse', 29, 24, 2),
   cart: (put, b) => put('cart', 0, 0, 6, { sx: b.hw / 29, sy: b.hh / 17.6 }),
   wheel: round(['wheel'], 10.4, 1),
   tent: boxed('tent', 34, 23, 4),
@@ -86,7 +101,7 @@ const SOLID: Record<string, Draw> = {
   giant: round(['giant'], 41, 62),
 };
 /** Things dropped on the floor, and how wide each piece really is. */
-const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken' };
+const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },

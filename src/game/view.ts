@@ -263,7 +263,7 @@ export class View {
     for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
-    if (!g.over || g.escaped) this.playerShape(cam);
+    if (!g.aboard && (!g.over || g.escaped)) this.playerShape(cam);
     this.scenery.draw(gfx, cam, g.time, true);
     for (const q of g.parts) q.above?.(canvas);
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
@@ -345,7 +345,7 @@ export class View {
     }
   }
   private station(kind: string, x: number, y: number, a: number) {
-    place(this.gfx, kind === 'bench' ? 'workbench' : kind === 'grindstone' ? 'grindstone' : 'aidbox', x, y, a, 0);
+    place(this.gfx, kind === 'bench' ? 'workbench' : kind === 'grindstone' ? 'grindstone' : 'aidbox', x, y, a, 0, { sx: kind === 'aid' ? 1.15 : 1.26 });
   }
   /** 0 to 1 as an attack gets closer. The body tells it: it coils back, shudders, and the growth splits open. */
   private coil(f: Foe) { return f.haul ? f.haul.coil : f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / (f.elite?.act === 'crouch' ? f.elite.long : INFECTED[f.kind].windup) : 0; }
