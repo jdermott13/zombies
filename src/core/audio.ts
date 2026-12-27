@@ -59,7 +59,7 @@ export class Sound {
     f.frequency.exponentialRampToValueAtTime(sweepTo, t + len);
     const g = ctx.createGain();
     g.gain.setValueAtTime(swell ? 0.02 : gain, t);
-    if (swell) g.gain.exponentialRampToValueAtTime(gain, t + len * 0.92);
+    if (swell) g.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain), t + len * 0.92);
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     const p = ctx.createStereoPanner();
     p.pan.value = pan;
@@ -79,7 +79,8 @@ export class Sound {
     f.frequency.value = cutoff;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.05, len / 4));
+    // Too far away to hear is still not zero: a ramp to nothing is an error, and would stop the game.
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain), t + Math.min(0.05, len / 4));
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     const p = ctx.createStereoPanner();
     p.pan.value = pan;
