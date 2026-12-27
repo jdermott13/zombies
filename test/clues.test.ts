@@ -24,9 +24,11 @@ describe('things about the camp', () => {
         expect(g.arena.field('walk', t.x, t.y)).toBeGreaterThan(8);
         for (const b of g.arena.blocks) expect(blockDistance(b, t.x, t.y)).toBeGreaterThan(8);
       }
+      for (const t of c.things) if (['shackle', 'boots'].includes(t.art)) for (const b of g.arena.blocks) expect(blockDistance(b, t.x, t.y), t.art).toBeGreaterThan(12);
+      for (const d of g.arena.map.decor) if (d.kind === 'doorDown' || d.kind === 'doorSplit') for (const t of c.things) if (/^(paper|paid|sleeper)/.test(t.art)) expect(Math.hypot(d.x - t.x, d.y - t.y), `${t.art} on a door`).toBeGreaterThan(50);
       expect(c.things.filter((t) => t.art.startsWith('paper')).length).toBe(2);
     }
-    for (const art of ['stroke0', 'clearcut', 'paid', 'thimble', 'shackle', 'collar']) expect(have[art], art).toBeGreaterThanOrEqual(SEEDS.length - 1);
+    for (const art of ['stroke0', 'clearcut', 'paid', 'thimble', 'shackle', 'boots', 'collar']) expect(have[art], art).toBeGreaterThanOrEqual(SEEDS.length - 1);
   }, 60000);
   it('leaves the rules of a run exactly as they were', () => {
     const [a, b] = [run(3), run(3)];
