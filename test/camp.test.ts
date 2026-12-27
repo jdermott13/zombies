@@ -4,6 +4,7 @@ import { Game, idle, type Commands } from '../src/game/game';
 import { INFECTED } from '../src/game/infected';
 import { audit } from '../src/map/audit';
 import { generate, type Draft } from '../src/map/generate';
+import { FIELD, blockDistance } from '../src/map/world';
 import { camp } from '../src/maps/camp';
 import { drawn } from '../src/game/scenery';
 
@@ -32,6 +33,34 @@ describe('camp maps', () => {
   it('every floor can be walked on, right to the middle of the largest room', () => {
     for (const seed of SEEDS) { const { map, arena } = make(seed); for (const f of map.paint) if (f.boards) expect(arena.field('walk', f.x, f.y), `seed ${seed} at ${f.x | 0},${f.y | 0}`).toBeGreaterThan(0); }
   });
+  it.each(SEEDS)('nothing stops you that you can\'t see: seed %i', (seed) => {
+    const { map, arena } = make(seed), t = map.terrain!, { cols } = t, at = (i: number) => ({ x: (i % cols + 0.5) * FIELD, y: (Math.floor(i / cols) + 0.5) * FIELD });
+    const near = (o: { x: number; y: number }, p: { x: number; y: number }, d: number) => Math.abs(o.x - p.x) < d && Math.abs(o.y - p.y) < d;
+    // Everywhere the player can get to once every blockage is cleared.
+    const stood = new Uint8Array(t.walk.length), queue = [Math.floor(map.start.y / FIELD) * cols + Math.floor(map.start.x / FIELD)], solid = map.blocks.filter((b) => !b.gate);
+    stood[queue[0]] = 1;
+    for (const c of queue) for (const o of [c - 1, c + 1, c - cols, c + cols]) {
+      if (stood[o] || t.walk[o] < 12 || solid.some((b) => near(b, at(o), 210) && blockDistance(b, at(o).x, at(o).y) < 12)) continue;
+      stood[o] = 1; queue.push(o);
+    }
+    const clues = map.decor.filter((d) => ['bush', 'bank', 'crag'].includes(d.kind)), missing: string[] = [];
+    for (let i = 0; i < t.walk.length; i++) if (t.walk[i] < -4 && t.walk[i] > -14) {
+      let reached = false;
+      for (let j = -3; j <= 3; j++) for (let k = -3; k <= 3; k++) reached ||= stood[i + j * cols + k] === 1;
+      if (!reached) continue;
+      const [, water, growth, rock] = [0, 1, 2, 3].map((k) => t.pixels[i * 4 + k] / 255), p = at(i);
+      if (growth < 0.53 && water < 0.6 && rock < 0.6 && !clues.some((d) => near(d, p, 26)) && !map.blocks.some((b) => near(b, p, 210) && blockDistance(b, p.x, p.y) < 16)) missing.push(`${p.x},${p.y}`);
+    }
+    expect(missing).toEqual([]);
+    // No scraps of closed ground too small to read as a thicket.
+    const seen = new Uint8Array(t.walk.length);
+    for (let s = 0; s < seen.length; s++) if (t.walk[s] < 0 && !seen[s]) {
+      const cells = [s];
+      seen[s] = 1;
+      for (const c of cells) for (const o of [c - 1, c + 1, c - cols, c + cols]) if (o >= 0 && o < seen.length && !seen[o] && t.walk[o] < 0) { seen[o] = 1; cells.push(o); }
+      if (cells.every((c) => t.hard[c] > 0)) expect(cells.length, `scrap at ${at(s).x},${at(s).y}`).toBeGreaterThan(160);
+    }
+  }, 30000);
   it('nowhere is out of reach: infected find a way even to someone wedged between two logs', () => {
     const { map, arena } = make(3), at = { ...map.start };
     arena.setBlocks([...map.blocks, { kind: 'logs', x: at.x, y: at.y - 21, r: 12, hw: 80, hh: 0 }, { kind: 'logs', x: at.x, y: at.y + 21, r: 12, hw: 80, hh: 0 }]);

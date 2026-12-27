@@ -25,6 +25,8 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const KEEP = 90;
 /** How long a body takes to fold, and then to hit the ground and settle. */
 const FOLD = 0.13, LAND = 0.3;
+/** How far in front of the player's middle the flashlight sits: against the chest, so the beam leaves the body itself. */
+const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
 
 /** Turns the game's state and events into pictures and sound. */
@@ -286,7 +288,7 @@ export class View {
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, g.time, { ...at(26), angle: p.a }, lights, this.fog);
+    gfx.draw(cam.x, cam.y, g.time, { ...at(g.aboard ? 26 : LAMP), angle: p.a }, lights, this.fog);
   }
 
   /** Everything the weapons have put into the world. */
