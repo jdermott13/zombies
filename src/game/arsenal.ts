@@ -1,6 +1,7 @@
 import { TAU, angleTo, turn } from '../core/math';
 import type { Foe, Game, Limb } from './game';
-import { INFECTED } from './infected';
+import { BEHEAD } from './boss';
+import { girth } from './infected';
 import { UPGRADES, compile, type UpgradeId } from './upgrades';
 
 export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 4, loud: 620 };
@@ -144,16 +145,20 @@ export class Arsenal {
       const hits: { f: Foe; t: number; side: number }[] = [];
       for (const f of g.foes) {
         if (met.has(f)) continue;
-        const t = (f.x - x) * ux + (f.y - y) * uy, side = (x - f.x) * uy - (y - f.y) * ux;
-        if (t > 0 && t < len + (len < want ? 0 : bend ? 8 : 0) && Math.abs(side) < INFECTED[f.kind].radius + (f.kind === 'hound' ? 7 : 3)) hits.push({ f, t, side });
+        const t = (f.x - x) * ux + (f.y - y) * uy, side = (x - f.x) * uy - (y - f.y) * ux, wide = girth(f, a + Math.PI / 2);
+        if (t > 0 && t < len + (len < want ? 0 : bend ? 8 : 0) && Math.abs(side) < wide + (f.kind === 'hound' ? 7 : 3)) hits.push({ f, t, side });
       }
       hits.sort((p, q) => p.t - q.t);
       let glanced = false;
       for (const h of hits) {
         met.add(h.f);
-        const off = Math.abs(h.side) / INFECTED[h.f.kind].radius;
+        const off = Math.abs(h.side) / girth(h.f, a + Math.PI / 2);
+        // There is a great deal of the boss for a beam to play over, and for a cloud to eat into.
+        if (h.f.haul && o.kind === 'beam') damage *= 1.4;
         const zone: Limb | 'body' = o.kind === 'bullet' && off < 0.36 ? 'head' : off > 0.8 && h.f.kind !== 'hound' ? 'arm' : 'body';
         this.shot(h.f, damage * (zone === 'head' ? RIFLE.headDamage / RIFLE.damage : 1), a, zone, h.side, o.kind === 'beam', o.push);
+        // The boss is several bodies in one: a shot that goes through or glances off one of them finds another.
+        if (h.f.haul && pierce + bounce > 0) this.shot(h.f, damage * (pierce > 0 && bounce > 0 ? 0.8 : 0.5), a, 'body', -h.side, o.kind === 'beam', 0);
         if (pierce-- > 0) { damage *= Math.min(1.1, 0.8 + 0.05 * gun.pierce); continue; }
         x += ux * h.t; y += uy * h.t;
         left -= h.t;
@@ -216,8 +221,8 @@ export class Arsenal {
       if ((c.tick -= dt) <= 0) {
         c.tick += TICK * 2;
         for (const f of [...g.foes]) {
-          if (Math.hypot(f.x - c.x, f.y - c.y) > c.r + INFECTED[f.kind].radius) continue;
-          const a = Math.atan2(f.y - c.y, f.x - c.x), n = (0.7 + gun.add * 0.3) * c.power;
+          if (Math.hypot(f.x - c.x, f.y - c.y) > c.r + girth(f, Math.atan2(c.y - f.y, c.x - f.x))) continue;
+          const a = Math.atan2(f.y - c.y, f.x - c.x), n = (0.7 + gun.add * 0.3) * c.power * (f.haul ? 1.4 : 1);
           // The first breath staggers like any shot. After that it only rots, and rot doesn't stop an attack.
           if (!c.met.has(f)) { c.met.add(f); this.shot(f, n, a, 'body', 0, false, 60); }
           else { this.soak(f); g.damage(f, { n, a, zone: 'body', side: 0, blade: false, dot: true }); }
@@ -299,7 +304,7 @@ export class Arsenal {
     if (!dash) return;
     dash.t += dt;
     for (const f of [...g.foes]) {
-      if (Math.hypot(f.x - p.x, f.y - p.y) > 24 + blade.reach * 0.5 + INFECTED[f.kind].radius) continue;
+      if (Math.hypot(f.x - p.x, f.y - p.y) > 24 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
       const last = dash.met.get(f);
       // With the saw grown in, it keeps grinding for as long as you are passing.
       if (last !== undefined && !(blade.saw && dash.t - last > 0.045)) continue;
@@ -324,7 +329,7 @@ export class Arsenal {
       return d < reach + r && (round || d < 16 || Math.abs(angleTo(a, Math.atan2(y - p.y, x - p.x))) < arc);
     };
     for (const f of [...g.foes]) {
-      if (!inside(f.x, f.y, INFECTED[f.kind].radius - 8)) {
+      if (!inside(f.x, f.y, girth(f, Math.atan2(p.y - f.y, p.x - f.x)) - 8)) {
         // The hook also catches what the edge can't reach.
         if (blade.hook && inside(f.x, f.y, 26 + 22 * blade.hook)) this.pull(f, 1);
         continue;
@@ -332,6 +337,8 @@ export class Arsenal {
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
       this.slash(f, power * (round ? blade.turnPower : 1), round ? Math.atan2(f.y - p.y, f.x - p.x) : a);
+      // A full turn passes through more than one of the bodies the boss is made of.
+      if (round && f.haul) this.slash(f, power * blade.turnPower * 0.5, a, true);
     }
     if (g.chopBodies((x, y) => inside(x, y, 0), a)) hit = true;
     return hit;
@@ -354,7 +361,9 @@ export class Arsenal {
     if (blade.spark) this.scorch(f, 2);
     if (!spray) this.tally.touches++;
     const { x, y } = f;
-    g.damage(f, { n: zone === 'head' && power >= 0.5 ? 99 : (HATCHET.damage + blade.add) * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power) });
+    // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
+    const n = (HATCHET.damage + blade.add) * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
+    g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power) });
     if (blade.hook && !spray) this.pull(f, 0.8);
     if (blade.spray && !spray) this.spurt(f, x, y, a, power);
   }
@@ -365,7 +374,7 @@ export class Arsenal {
     g.emit({ t: 'fx', name: 'spray', x, y, a });
     for (const f of [...g.foes]) {
       const d = Math.hypot(f.x - x, f.y - y);
-      if (f !== from && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.35 + 0.2 * blade.spray), a, true);
+      if ((f !== from || f.haul) && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.35 + 0.2 * blade.spray), a, true);
     }
   }
 
@@ -383,7 +392,7 @@ export class Arsenal {
       q.life -= dt;
       if ((q.tick -= dt) > 0) continue;
       q.tick = 0.2;
-      for (const f of g.foes) if (Math.hypot(f.x - q.x, f.y - q.y) < q.r + 6) { f.burn = Math.max(f.burn, 0.8); f.heat = Math.max(f.heat, 0.8 + 0.8 * gun.pitch); }
+      for (const f of g.foes) if (Math.hypot(f.x - q.x, f.y - q.y) < q.r + (f.haul ? 30 : 6)) { f.burn = Math.max(f.burn, 0.8); f.heat = Math.max(f.heat, 0.8 + 0.8 * gun.pitch); }
     }
     this.patches = this.patches.filter((q) => q.life > 0);
   }

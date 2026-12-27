@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Camera } from '../src/core/camera';
 import { RIFLE } from '../src/game/arsenal';
 import { Game, MAX_ALIVE, idle, type Commands, type Event, type Foe } from '../src/game/game';
-import { INFECTED, type Kind } from '../src/game/infected';
+import { CROWD, INFECTED, type Kind } from '../src/game/infected';
 
 const STEP = 1 / 60;
 
@@ -52,7 +52,7 @@ describe('rounds', () => {
   it('late rounds bring in every kind of infected', () => {
     const { log } = play(4, 150, true, 8);
     const heard = new Set(log.flatMap((e) => e.t === 'voice' ? [e.kind] : []));
-    expect([...heard].sort()).toEqual(Object.keys(INFECTED).sort());
+    expect([...heard].sort()).toEqual([...CROWD].sort());
   });
   it('replays identically from the same seed', () => {
     const a = play(9, 60, true).g, b = play(9, 60, true).g;
@@ -137,7 +137,8 @@ describe('infected attacks', () => {
     return { hurt, strikes, windups };
   };
   const strikes_ = (g: Game) => g.events.filter((e) => e.t === 'strike').length;
-  const kinds = Object.keys(INFECTED) as Kind[];
+  // The boss has its own versions of these in boss.test.ts.
+  const kinds = CROWD;
 
   it.each(kinds)('%s: every blow lands on a player who stands still', (kind) => {
     expect(face(kind, idle)).toEqual({ hurt: 25, strikes: 25, windups: 25 });

@@ -1,6 +1,7 @@
 import type { Sound } from '../core/audio';
 import type { Light, Renderer } from '../core/renderer';
 import type { Event, Game } from './game';
+import { haulPart } from './bossview';
 
 /** Something the player can do where they stand, offered on the same button as stations and blockages. */
 export interface Use { label: string; /** Shown greyed out, and does nothing. */ blocked?: boolean; act(): void }
@@ -24,4 +25,6 @@ export interface Part {
   above?(c: Canvas): void;
 }
 /** Every part, made fresh for each run. Add one line here to plug one in. */
-export const PARTS: ((g: Game) => Part)[] = [];
+export const PARTS: ((g: Game) => Part)[] = [
+  haulPart,
+];

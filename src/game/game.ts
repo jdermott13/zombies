@@ -5,7 +5,9 @@ import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
 import { Shop } from './shop';
 import { PARTS, type Part, type Use } from './parts';
-import { INFECTED, canStart, connects, type Kind } from './infected';
+import { INFECTED, bossRound, canStart, connects, type Kind } from './infected';
+import type { Haul, HaulSign, Job, Move } from './boss';
+import { ELITE_PAY, HASTENED, promote, type Elite } from './elites';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
 export interface Commands { mx: number; my: number; move: number; ax: number; ay: number; aim: number; fire: boolean; swap: boolean; dodge: boolean }
@@ -26,6 +28,8 @@ export type Event =
   | { t: 'strike'; x: number; y: number; a: number; hit: boolean }
   | { t: 'open'; gate: Gate }
   | { t: 'round'; n: number }
+  | { t: 'haul'; what: HaulSign; move: Move; job?: Job; x: number; y: number; a: number }
+  | { t: 'elite'; what: 'howl' | 'shriek'; x: number; y: number; kind: Kind }
   | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };
 
 export interface Foe {
@@ -37,6 +41,12 @@ export interface Foe {
   mode: number; clock: number; tx: number; ty: number;
   /** Where it last made headway, and how long ago. */
   sx: number; sy: number; stuck: number;
+  /** The boss's own mind, which takes over from the ordinary rules. */
+  haul?: Haul;
+  /** One extra move. */
+  elite?: Elite;
+  /** Time left hurried on by a shriek. */
+  haste?: number;
 }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
 export interface Hit {
@@ -58,6 +68,8 @@ const LUNGE = 0.18, RECOVER = 0.45;
 const BACKPEDAL = 0.68, SWINGING = 0.5;
 const SCRIP = { kill: 60, clear: 100 };
 const REST = 10;
+/** How many of the crowd may stand beside the boss. */
+const COMPANY = 8;
 const HURRY = 210;
 /** How often something drops a bandage. */
 const BANDAGE = 0.03;
@@ -247,6 +259,7 @@ export class Game {
 
   // --- damage ---
   damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, cut: rip }: Hit) {
+    if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot }); return; }
     if (f.hp <= 0) return;
     f.hp -= n;
     if (!dot) {
@@ -278,10 +291,10 @@ export class Game {
     }
     if (f.hp <= 0) this.kill(f, a, blade, headless);
   }
-  private kill(f: Foe, a: number, blade: boolean, headless: boolean) {
+  kill(f: Foe, a: number, blade: boolean, headless: boolean) {
     this.foes.splice(this.foes.indexOf(f), 1);
     this.kills++;
-    if (!f.risen) this.scrip += SCRIP.kill;
+    if (!f.risen) this.scrip += SCRIP.kill + (f.elite ? ELITE_PAY : 0);
     this.arsenal.killed(f, blade);
     if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
     // The body goes down into the ones beside it, so a blade kill opens a gap. Attacks already under way still come.
@@ -292,7 +305,7 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.risen && f.burn + f.scorch <= 0;
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.haul && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
   }
@@ -300,7 +313,7 @@ export class Game {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
     this.corpses.splice(this.corpses.indexOf(k), 1);
     const def = INFECTED[k.foe.kind];
-    this.foes.push({ ...k.foe, ...CLEAN, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], legs: [true, true], risen: true, stagger: 0.7, windup: 0, lunge: 0, swipe: 0, cool: 0.5, flash: 0 });
+    this.foes.push({ ...k.foe, ...CLEAN, x: k.x, y: k.y, vx: 0, vy: 0, a: k.a, hp: def.hp * 0.6, arms: [true, true], legs: [true, true], risen: true, elite: undefined, haste: 0, stagger: 0.7, windup: 0, lunge: 0, swipe: 0, cool: 0.5, flash: 0 });
     this.emit({ t: 'rise', x: k.x, y: k.y, kind: k.foe.kind });
   }
 
@@ -309,13 +322,25 @@ export class Game {
   static pressure(round: number) { return Math.min(8, 2 + Math.floor(round / 2)); }
   /** A group attacks together and then hangs back together. The pause is the opening to step in, and it shrinks as rounds go on. */
   static lull(round: number) { return Math.max(0.5, 1.3 - round * 0.08); }
-  private mayAttack() { return this.wave > 0 ? this.attackers() < Game.pressure(this.round) : this.lull <= 0; }
-  private attackers() { return this.foes.reduce((n, f) => n + (f.windup > 0 || f.lunge > 0 ? 1 : 0), 0); }
+  mayAttack() { return this.wave > 0 ? this.attackers() < Game.pressure(this.round) : this.lull <= 0; }
+  attackers() { return this.foes.reduce((n, f) => n + (f.windup > 0 || f.lunge > 0 ? 1 : 0), 0); }
+  /** Begins an attack's warning. */
+  windUp(f: Foe, length: number) {
+    f.windup = length;
+    if (this.wave <= 0) this.wave = JOIN;
+    // Plants its feet, so the warning is a real chance to step away.
+    f.vx *= 0.25;
+    f.vy *= 0.25;
+    this.emit({ t: 'windup', x: f.x, y: f.y, kind: f.kind });
+  }
   private moveFoe(f: Foe, dt: number) {
     const def = INFECTED[f.kind], p = this.player;
     f.flash = Math.max(0, f.flash - dt);
     f.cool = Math.max(0, f.cool - dt);
     f.swipe = Math.max(0, f.swipe - dt);
+    if (f.haul) { f.haul.update(f, this, dt); return; }
+    if (f.haste) f.haste = Math.max(0, f.haste - dt);
+    if (f.elite?.update(f, this, dt)) return;
     let want = { a: f.a, speed: 0 };
     if (f.stagger > 0) f.stagger -= dt;
     else if (f.windup > 0) {
@@ -330,13 +355,8 @@ export class Game {
       want = def.move(f, this, dt);
       // Nothing starts a blow that would land while the player is still protected: every blow that connects counts.
       if (f.cool <= 0 && this.mayAttack() && p.safe < def.windup && canStart(f, this)) {
-        f.windup = def.windup;
-        if (this.wave <= 0) this.wave = JOIN;
-        // Plants its feet, so the warning is a real chance to step away.
-        f.vx *= 0.25;
-        f.vy *= 0.25;
+        this.windUp(f, def.windup);
         want = { a: want.a, speed: 0 };
-        this.emit({ t: 'windup', x: f.x, y: f.y, kind: f.kind });
       }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
@@ -361,6 +381,7 @@ export class Game {
       return;
     }
     let speed = want.speed * (f.crawling ? 0.42 : 1) * (1 + Math.min(0.6, this.round * 0.03));
+    if (speed && f.haste) speed += HASTENED;
     // The last of a round hurry until they come into view, so nobody has to go looking for them.
     if (want.speed && this.ending && !this.seen(f)) speed = Math.max(speed, HURRY);
     const k = Math.min(1, dt * 7);
@@ -382,10 +403,12 @@ export class Game {
       const d = Math.hypot(dx, dy);
       if (d >= min || d === 0) continue;
       const m = (min - d) * 0.25 / d;
+      // The boss shoulders everyone else aside.
+      if (a.haul || b.haul) { const k = m * (a.haul ? 2 : -2), o = a.haul ? b : a; o.x += dx * k; o.y += dy * k; continue; }
       a.x -= dx * m; a.y -= dy * m; b.x += dx * m; b.y += dy * m;
     }
   }
-  private hurt(n: number, a: number) {
+  hurt(n: number, a: number) {
     const p = this.player;
     if (p.safe > 0) return;
     p.hp = Math.max(0, p.hp - n);
@@ -396,7 +419,7 @@ export class Game {
     // A hit throws everything close back a step, which leaves one clear moment to get away.
     for (const f of this.foes) {
       const d = Math.hypot(f.x - p.x, f.y - p.y);
-      if (d > 75) continue;
+      if (d > 75 || f.haul) continue;
       const out = Math.atan2(f.y - p.y, f.x - p.x);
       f.windup = f.lunge = 0;
       f.stagger = Math.max(f.stagger, 0.35);
@@ -407,7 +430,8 @@ export class Game {
   }
 
   // --- rounds ---
-  static size(round: number) { return Math.round(5 + round * 2.6); }
+  /** The boss comes with half a crowd. */
+  static size(round: number) { return Math.round((5 + round * 2.6) * (bossRound(round) ? 0.5 : 1)); }
   private runRound(dt: number) {
     // One at a time, with a breather between.
     if (this.solo) {
@@ -422,7 +446,7 @@ export class Game {
       this.spawnClock = 0.4;
       this.emit({ t: 'round', n: this.round });
     }
-    if (this.toSpawn > 0 && this.foes.length < MAX_ALIVE && (this.spawnClock -= dt) <= 0) {
+    if (this.toSpawn > 0 && this.foes.length < (bossRound(this.round) ? COMPANY : MAX_ALIVE) && (this.spawnClock -= dt) <= 0) {
       this.spawn();
       this.spawnClock = this.rng.range(0.5, 1.5) * Math.max(0.35, 1 - this.round * 0.04);
     } else if (this.toSpawn === 0 && this.foes.length === 0) {
@@ -431,7 +455,7 @@ export class Game {
       this.emit({ t: 'clear' });
     }
   }
-  private spawn(only?: Kind) {
+  spawn(only?: Kind) {
     const { rng } = this;
     const kinds = (Object.keys(INFECTED) as Kind[])
       .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit)
@@ -443,6 +467,7 @@ export class Game {
         kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
         arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
       });
+      promote(this.foes[this.foes.length - 1], this);
       this.toSpawn--;
     }
   }
@@ -452,7 +477,7 @@ export class Game {
     return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, view.hh, arena.h - view.hh)) < view.hh + 60;
   }
   /** A spot out of view, no more than so many steps' walk away. */
-  private hidden(radius: number, steps = 110) {
+  hidden(radius: number, steps = 110) {
     const { rng, arena, player: p } = this;
     for (let i = 0; i < 60; i++) {
       const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(arena.h - 24, p.y + 780)) };
