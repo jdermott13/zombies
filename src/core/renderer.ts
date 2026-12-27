@@ -85,6 +85,11 @@ void main(){
   surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,0.);
 }`;
 
+/** One channel carries two kinds of glow. Up to .498 is what the art itself gives off, such as embers, at half strength.
+ *  From .51 is a living body's own faint shine, which only applies where the art has no glow. */
+const GLOW = `
+float glows(float art,float body){ return art>.02||body<=0.?min(.498,art*.5):.51+.49*body; }`;
+
 const VS_SHAPE = `#version 300 es
 layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMisc; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aArt; layout(location=4) in vec4 aBend; layout(location=5) in vec4 aEnd;
 uniform vec2 uRes; out vec2 q; out vec2 at; out vec4 col; flat out vec4 misc; flat out vec4 art; flat out vec2 mirror; flat out vec4 bend; flat out vec4 end;
@@ -124,23 +129,26 @@ const FS_SHAPE = `#version 300 es
 precision highp float; in vec2 q; in vec4 col; flat in vec4 misc; flat in vec4 art; flat in vec2 mirror;
 in vec2 at; flat in vec4 bend; flat in vec4 end; layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
 ${SHEET}
+${GLOW}
 void main(){
+  // The kind is a whole number; what follows the point is how brightly a living body shines.
+  float body=min(1.,fract(misc.y)*2.5);
   vec2 n; float e; float s=sin(misc.x),k=cos(misc.x);
   if(misc.y>2.5){
     vec3 c,f,x; vec2 w; if(bent(at,bend,end,vec2(misc.x,end.w),art,c,f,x,w)<.5) discard;
     n=(f.xy*2.-1.)*vec2(1.,sign(end.z)); n=vec2(n.x*w.x-n.y*w.y,n.x*w.y+n.y*w.x);
-    surf=vec4(c*col.rgb,misc.z+f.z*.5*misc.w); norm=vec4(n*.5+.5,x.r*col.a,x.g); return;
+    surf=vec4(c*col.rgb,misc.z+f.z*.5*misc.w); norm=vec4(n*.5+.5,x.r*col.a,glows(x.g,body)); return;
   }
   if(misc.y>1.5){
     vec3 c,f,x; if(art4(q,art,c,f,x)<.5) discard;
     n=(f.xy*2.-1.)*mirror; n=vec2(n.x*k-n.y*s,n.x*s+n.y*k);
-    surf=vec4(c*col.rgb,misc.z+f.z*.5*misc.w); norm=vec4(n*.5+.5,x.r*col.a,x.g); return;
+    surf=vec4(c*col.rgb,misc.z+f.z*.5*misc.w); norm=vec4(n*.5+.5,x.r*col.a,glows(x.g,body)); return;
   }
   if(misc.y<.5){ float r=length(q); if(r>1.) discard; n=q*r; e=r; }
   else { vec2 a=abs(q); n=sign(q)*smoothstep(.7,1.,a); e=max(a.x,a.y); }
   n=vec2(n.x*k-n.y*s,n.x*s+n.y*k)*.9;
   float g=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9,78.2)))*43758.5), hot=max(1.,max(col.r,max(col.g,col.b)));
-  surf=vec4(col.rgb/hot*(.88+.2*g)*(e>.88?.55:1.),misc.z); norm=vec4(n*.5+.5,col.a,min(1.,(hot-1.)*.5));
+  surf=vec4(col.rgb/hot*(.88+.2*g)*(e>.88?.55:1.),misc.z); norm=vec4(n*.5+.5,col.a,min(1.,(hot-1.)*.5)*.498);
 }`;
 
 const FS_DECAL = `#version 300 es
@@ -165,13 +173,18 @@ void main(){
 const FS_LIGHT = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
 uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog;
+// How far from the flashlight its owner's own arms and weapon can reach. They throw no shadow into the beam.
+const float OWN=36.;
 uniform int uCount; uniform vec4 uL[${MAX_LIGHTS}]; uniform vec3 uLC[${MAX_LIGHTS}];
 ${NOISE}
 float high(vec2 p){ return texture(uSurf,vec2(p.x/uRes.x,1.-p.y/uRes.y)).a*128.; }
-/** How much of a light reaches a point past everything standing between them. */
-float reach(vec2 p,float h,vec2 to,float lz,float clear,int n,float j){
-  vec2 d=to-p; float l=length(d),hid=0.;
-  for(int i=0;i<n;i++){ float k=(float(i)+j)/float(n); if(l*(1.-k)<clear) break; if(l*k>2.5) hid=max(hid,(high(p+d*k)-mix(h,lz,k)-1.5)*.17); }
+/** How much of a light reaches a point past everything standing between them. Nothing closer to the light than 'clear'
+ *  counts, nor does a weapon held out along the light: low, close, and less than a few pixels to the side, given by 'side'. */
+float reach(vec2 p,float h,vec2 to,float lz,float clear,float side,int n,float j){
+  vec2 d=to-p; float l=length(d),hid=0.,span=1.-clear/l; if(span<=0.) return 1.;
+  // Out to where a held weapon can no longer be in the way, measured along the ray.
+  float held=side<900.?max(1.-74./l,1.-7./max(side,.01)):2.;
+  for(int i=0;i<n;i++){ float k=(float(i)+j)/float(n)*span, z=high(p+d*k); hid=max(hid,(l*k<2.5||(k>held&&z<50.))?0.:(z-mix(h,lz,k)-1.5)*.17); }
   return 1.-min(1.,hid);
 }
 void main(){
@@ -183,30 +196,34 @@ void main(){
   // Anything standing close by darkens what lies at its foot.
   float near=0.; for(int i=0;i<8;i++){ float a=float(i)*.785+j; near+=clamp((high(p+vec2(cos(a),sin(a))*(3.+4.*fract(j*7.+float(i)*.37)))-h-1.)*.055,0.,1.); }
   float open=1.-.62*min(1.,near*.24);
-  vec3 c=s.rgb*vec3(.22,.31,.40)*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
+  vec3 c=s.rgb*vec3(.075,.108,.145)*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
   // flashlight
   vec2 d=uFlash.xy-p; float dist=length(d)+.001; vec2 dir=d/dist;
-  float off=acos(clamp(dot(-dir,vec2(cos(uFlash.z),sin(uFlash.z))),-1.,1.));
-  float cone=smoothstep(.52,.34,off)*smoothstep(580.,90.,dist), air=0.;
+  // The beam leaves the man already as wide as his chest, so its edges are measured from a point behind the light.
+  vec2 aim=vec2(cos(uFlash.z),sin(uFlash.z)), from=-d+aim*14.; float ahead=dot(-d,aim);
+  float cone=0., air=0.;
+  if(ahead>-3.&&dist<580.) cone=smoothstep(.52,.34,acos(clamp(dot(from/(length(from)+.001),aim),-1.,1.)))*smoothstep(580.,90.,dist)*smoothstep(-3.,5.,ahead);
   if(cone>.002){
-    float lit=reach(p,h,uFlash.xy,34.,22.,34,j); air=1.;
-    for(int i=0;i<8;i++) if(high(p+d*(float(i)+j)*.125*max(0.,1.-22./dist))>42.) air=min(air,.15);
+    float lit=reach(p,h,uFlash.xy,34.,OWN,abs(d.x*aim.y-d.y*aim.x),28,j); air=1.;
+    for(int i=0;i<8;i++) if(high(p+d*(float(i)+j)*.125*max(0.,1.-OWN/dist))>42.) air=.15;
     float nl=max(0.,dot(N,normalize(vec3(d,30.+dist*.12))));
     float spec=pow(max(0.,dot(N,normalize(vec3(dir,1.6)))),30.)*nm.z;
-    c+=cone*lit*open*(s.rgb*nl*3.3*mix(.5,1.,smoothstep(20.,130.,dist))+spec*.55)*vec3(1.,.88,.66);
+    c+=cone*lit*open*(s.rgb*nl*3.3*mix(.6,1.,smoothstep(10.,110.,dist))+spec*.55)*vec3(1.,.88,.66);
   }
-  float spill=exp(-dist*dist/2600.); c+=s.rgb*spill*open*(.12+1.35*pow(max(0.,dot(N,normalize(vec3(d,26.)))),1.5))*vec3(1.,.85,.65);
+  float spill=exp(-dist*dist/2600.); if(spill>.002) c+=s.rgb*spill*open*(.12+1.35*pow(max(0.,dot(N,normalize(vec3(d,26.)))),1.5))*vec3(1.,.85,.65);
   for(int i=0;i<uCount;i++){
     vec2 e=uL[i].xy-p; float l=length(e),a=max(0.,1.-l/uL[i].z); if(a<=0.) continue; a*=a;
-    float lit=uL[i].w>0.?reach(p,h,uL[i].xy,46.,uL[i].w,18,j):1.;
+    float lit=uL[i].w>0.?reach(p,h,uL[i].xy,46.,uL[i].w,1e4,18,j):1.;
     vec3 L=normalize(vec3(e,40.)); float spec=pow(max(0.,dot(N,normalize(L+vec3(0,0,1)))),28.)*nm.z;
     c+=a*lit*open*(s.rgb*max(0.,dot(N,L))*1.75+spec*.45)*uLC[i]+uLC[i]*a*fog*.10;
   }
-  c+=s.rgb*nm.a*2.2;
-  c=c*(1.-.35*min(fog,1.2))+fog*vec3(.026,.034,.040);
-  c+=cone*air*(.03+.13*fog)*vec3(1.,.92,.76);
+  c=c*(1.-.35*min(fog,1.2))+fog*vec3(.008,.0108,.013);
+  c+=cone*air*(.03+.13*fog+.16*exp(-dist/45.))*vec3(1.,.92,.76);
+  float v=length((uv-.5)*vec2(1.,.8)), rim=1.-v*v*.9;
+  // What shines by itself is added last, so neither the dark, the fog nor the edge of the screen dims a living body.
+  if(nm.a>.505) c+=vec3(.10,.17,.13)*((nm.a-.51)/.49)*(.4+2.*dot(s.rgb,vec3(.333)))/rim; else c+=s.rgb*nm.a*4.4;
   c=c/(c+.62)*1.5; c=pow(max(c,0.),vec3(.86));
-  float v=length((uv-.5)*vec2(1.,.8)); c*=1.-v*v*.9;
+  c*=rim;
   // A limited number of shades with a trace of dithering, so light falls in steps the way the art is drawn.
   ivec2 b=ivec2(p)&3; float dither=float(((b.x^b.y)&1)*8+(b.y&1)*4+(((b.x^b.y)>>1)&1)*2+((b.y>>1)&1))/16.-.47;
   o=vec4(floor(c*48.+.5+dither*.6)/48.,1.);
@@ -219,6 +236,8 @@ export class Renderer {
   width = 0;
   height = 0;
   lost = false;
+  /** 0 to 1: how brightly art queued from now on shines by itself in the dark. It lights nothing around it. Set it back to 0 after. */
+  glow = 0;
   private world: Ground = { w: 16, h: 16, paint: [] };
   private markScale = 1;
   private land!: WebGLTexture;
@@ -379,7 +398,7 @@ export class Renderer {
     this.fbLit = this.target(this.lit);
   }
 
-  begin() { this.count = this.flat = 0; }
+  begin() { this.count = this.flat = this.glow = 0; }
   /** Marks go on top of everything queued so far, and under everything queued after. */
   marks() { this.flat = this.count; }
   /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
@@ -387,7 +406,7 @@ export class Renderer {
     if (this.painting) { this.stamps.push(x, this.world.h - y, hw, -hh, -rot, 2, 0, 0, red, green, blue, 0, r[0], r[1], r[2], r[3], 0, 0, 0, 0, 0, 0, 0, 0); return; }
     const m = Math.max(Math.abs(hw), Math.abs(hh)) * 1.5;
     if (this.count >= MAX_SHAPES || x < -m || y < -m || x > this.width + m || y > this.height + m) return;
-    this.data.set([x, y, hw, hh, rot, 2, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3], 0, 0, 0, 0, 0, 0, 0, 0], this.count++ * FLOATS);
+    this.data.set([x, y, hw, hh, rot, 2 + this.glow * 0.4, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3], 0, 0, 0, 0, 0, 0, 0, 0], this.count++ * FLOATS);
   }
   /**
    * Queue a limb: one drawing bent through three joints. `from` and `to` say where the first and last joints lie along
@@ -398,7 +417,7 @@ export class Renderer {
     // Hands and feet reach past the last joint.
     const len = Math.hypot(bx - ax, by - ay) + Math.hypot(cx - bx, cy - by), pad = Math.abs(half) + len / (to - from) * Math.max(from, 1 - to);
     const x0 = Math.min(ax, bx, cx) - pad, x1 = Math.max(ax, bx, cx) + pad, y0 = Math.min(ay, by, cy) - pad, y1 = Math.max(ay, by, cy) + pad;
-    const row = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, from, 3, z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3], ax, ay, bx, by, cx, cy, half, to];
+    const row = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, from, 3 + (this.painting ? 0 : this.glow * 0.4), z / 128, tall, red, green, blue, gloss, r[0], r[1], r[2], r[3], ax, ay, bx, by, cx, cy, half, to];
     if (this.painting) this.stamps.push(...row);
     else if (this.count < MAX_SHAPES && x1 > 0 && y1 > 0 && x0 < this.width && y0 < this.height) this.data.set(row, this.count++ * FLOATS);
   }
