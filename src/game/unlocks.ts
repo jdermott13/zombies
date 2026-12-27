@@ -45,8 +45,8 @@ const reach = (round: number) => ({ round, goal: `Reach round ${round}`, earned:
 /** To add an unlock, write an entry here, and ask `has` wherever it matters. */
 export const UNLOCKS: Record<UnlockId, Unlock> = {
   still: { ...reach(5), name: 'Mutagen Still', text: 'A station on every map that fuses two upgrades into a new one.', ready: true },
-  fellingAxe: { name: 'Felling axe', text: 'A two-handed axe you can start with instead of the hatchet.', goal: `Sever ${LIMBS} arms and legs`, ready: false, earned: (_, f) => f.limbs >= LIMBS, count: (f) => [Math.min(LIMBS, f.limbs), LIMBS] },
-  nailGun: { name: 'Nail gun', text: 'A slow, heavy gun you can start with instead of the rifle.', goal: 'Clear a round using only the blade', ready: false, earned: (r) => r.bladeRound },
+  fellingAxe: { name: 'Felling axe', text: 'A two-handed axe to start with instead of the hatchet. One slow, wide swing that drops whatever it meets.', goal: `Sever ${LIMBS} arms and legs`, ready: true, earned: (_, f) => f.limbs >= LIMBS, count: (f) => [Math.min(LIMBS, f.limbs), LIMBS] },
+  nailGun: { name: 'Nail gun', text: 'A slow, heavy gun to start with instead of the rifle. Its nails pin the infected where they stand.', goal: 'Clear a round using only the blade', ready: true, earned: (r) => r.bladeRound },
   contracts: { name: 'Contracts', text: 'Run rules you can take on for rarer upgrades.', goal: 'Escape', ready: false, earned: (r) => r.escaped },
   infection: { name: 'Infection', text: 'A risky way to let the infection in for power.', goal: 'Escape without buying healing', ready: false, earned: (r) => r.escaped && !r.healed },
   trophies: { name: 'Trophies', text: 'Parts of a boss that work as rare upgrades.', goal: 'Kill the boss', ready: false, earned: (r) => r.boss },

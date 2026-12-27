@@ -52,7 +52,7 @@ export class After implements Part {
     if (!tree || !this.door) return;
     const ready = this.ready;
     this.weep = Math.max(0, Math.min(1, this.weep + (ready || this.stage ? dt : -dt) / 2.5));
-    if (ready && this.weep > 0.5 && g.weapon === 'hatchet' && g.events.some((e) => e.t === 'swing') && blockDistance(tree, p.x, p.y) < HATCHET.reach && Math.abs(angleTo(p.a, Math.atan2(tree.y - p.y, tree.x - p.x))) < HATCHET.arc) {
+    if (ready && this.weep > 0.5 && g.weapon === 'hatchet' && g.arsenal.kit.blade === 'hatchet' && g.events.some((e) => e.t === 'swing') && blockDistance(tree, p.x, p.y) < HATCHET.reach && Math.abs(angleTo(p.a, Math.atan2(tree.y - p.y, tree.x - p.x))) < HATCHET.arc) {
       this.stage = 1;
       this.round = g.round;
       this.cues.push('struck');

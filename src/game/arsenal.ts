@@ -16,8 +16,6 @@ const SPIN = 0.24;
 const MAX_CLOUDS = 14, MAX_PATCHES = 12, MAX_BURSTS = 6;
 /** A headlong swing: how long it carries you and how fast. You stay planted from then until the next one. */
 const RUSH_TIME = 0.16, RUSH_SPEED = 480;
-/** What a charge's cuts are worth, which makes up for how seldom it comes. */
-const RUSH_POWER = 1.7;
 /** How fast the saw hauls you with Headlong grown in. With the drag of the saw that is still no faster than walking. */
 const SAW_TOW = 60;
 /** How long after a swing is thrown away before another can begin. */
@@ -38,6 +36,7 @@ export class Arsenal {
   /** What a new run holds until `equip` says otherwise. Tests change it to put every weapon through the same checks. */
   static first: Kit = FIRST;
   readonly owned: UpgradeId[] = [];
+  kit = Arsenal.first;
   /** The weapons themselves. Upgrades never change these; they are added up in `gun` and `blade`. */
   gunGear = GUNS[Arsenal.first.gun];
   bladeGear = BLADES[Arsenal.first.blade];
@@ -53,8 +52,8 @@ export class Arsenal {
   /** Time left in which the next swing lands harder, because the last one killed. */
   harvest = 0;
   sawing = 0;
-  /** A swing raised and not yet landed: how long is left, and how safe the player was when last seen. */
-  raised?: { t: number; safe: number };
+  /** A swing raised and not yet landed: how long is left. */
+  raised?: { t: number };
   /** Bodies nailed to the spot, and for how much longer. */
   readonly pinned = new Map<Foe, number>();
   paths: Path[] = [];
@@ -81,6 +80,7 @@ export class Arsenal {
 
   /** Sets which weapons the run is played with. Only before it begins. */
   equip(kit: Kit) {
+    this.kit = kit;
     this.gunGear = GUNS[kit.gun];
     this.bladeGear = BLADES[kit.blade];
     this.ammo = this.gunGear.capacity;
@@ -106,23 +106,24 @@ export class Arsenal {
   /** A heavy blade goes up first. Your feet drag while it does, and the aim stays free until it falls. */
   private raise() {
     const p = this.g.player, t = this.bladeGear.wind / this.blade.rate;
-    this.raised = { t, safe: p.safe };
+    this.raised = { t };
     this.cool = this.every;
     p.drag = t + 0.02;
     this.g.emit({ t: 'raise', time: t });
+  }
+  /** Throws away a swing that is still going up. */
+  fumble() {
+    if (!this.raised) return;
+    this.raised = undefined;
+    this.cool = Math.min(this.cool, FUMBLE);
+    this.g.emit({ t: 'fumble' });
   }
   private lift(dt: number) {
     const { g, raised } = this, p = g.player;
     if (!raised) return;
     // A dodge only puts the swing off: it comes down as you come out of it. Being hit throws it away.
-    if (p.dodge > 0) { raised.safe = p.safe; return; }
-    if (g.weapon !== 'hatchet' || p.safe > raised.safe) {
-      this.raised = undefined;
-      this.cool = Math.min(this.cool, FUMBLE);
-      g.emit({ t: 'fumble' });
-      return;
-    }
-    raised.safe = p.safe;
+    if (p.dodge > 0) return;
+    if (g.weapon !== 'hatchet') { this.fumble(); return; }
     if ((raised.t -= dt) > 0) return;
     this.raised = undefined;
     // Time spent dodging doesn't bring the next swing any closer to this one.
@@ -340,7 +341,8 @@ export class Arsenal {
   }
 
   // --- hatchet ---
-  private get reach() { return this.bladeGear.reach * (1 + this.blade.reach / BLADES.hatchet.reach); }
+  /** How far the edge gets from the player's middle. */
+  get reach() { return this.bladeGear.reach * (1 + this.blade.reach / BLADES.hatchet.reach); }
   /** One more whole swing: works out whether it is a full turn and sends off whatever each swing throws. */
   private count() {
     const { blade } = this;
@@ -404,7 +406,7 @@ export class Arsenal {
     p.rush = RUSH_TIME;
     p.rushA = p.a;
     p.rushSpeed = RUSH_SPEED;
-    this.dash = { a: p.a, round, m: RUSH_POWER * this.might(), met: new Map(), t: 0, kills: g.kills };
+    this.dash = { a: p.a, round, m: this.bladeGear.charge * this.might(), met: new Map(), t: 0, kills: g.kills };
     this.fusions.swing();
     this.tally.rushes++;
     g.emit({ t: 'fx', name: 'rush', x: p.x, y: p.y });

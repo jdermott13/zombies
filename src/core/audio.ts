@@ -116,7 +116,22 @@ export class Sound {
     this.burst('bandpass', 2600, 0.05, 0.35, 0, 2600, 0.34);
     this.burst('bandpass', 1900, 0.06, 0.4, 0, 1900, 0.46);
   }
-  swing(hit: boolean) {
+  /** A slug of air, the driver slamming home and the bottle hissing after it. Much quieter than the rifle. */
+  nail(kick = 0) {
+    this.burst('lowpass', 1500, 0.09, 0.8, 0, 260);
+    this.tone('square', 104, 46, 0.09, 0.32 + kick * 0.04, 0, 900);
+    this.burst('bandpass', 3100, 0.035, 0.6, 0, 2100, 0.02);
+    this.burst('highpass', 4200, 0.34, 0.16, 0, 2400, 0.06);
+    this.burst('bandpass', 1300, 0.05, 0.3, 0, 900, 0.62);
+  }
+  /** A heavy blade going up: cloth, breath and the haft creaking. */
+  heave(length: number) { this.burst('bandpass', 260, length, 0.4, 0, 760, 0, true); this.tone('triangle', 88, 132, length, 0.09, 0, 600); }
+  swing(hit: boolean, heavy = false) {
+    if (heavy) {
+      this.burst('bandpass', 380, 0.26, 0.75, 0, 1500);
+      if (hit) { this.burst('lowpass', 620, 0.22, 1.1, 0, 90, 0.06); this.tone('sine', 120, 38, 0.24, 0.8); this.burst('bandpass', 1500, 0.05, 0.5, 0, 700, 0.07); }
+      return;
+    }
     this.burst('bandpass', 700, 0.16, 0.45, 0, 2200);
     if (hit) { this.burst('lowpass', 900, 0.14, 1, 0, 160, 0.05); this.tone('triangle', 190, 60, 0.14, 0.5); }
   }

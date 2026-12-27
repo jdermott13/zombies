@@ -2,7 +2,8 @@ import type { Air, AirKind, Piece } from '../core/air';
 import type { Light, Renderer } from '../core/renderer';
 import { TAU, angleTo } from '../core/math';
 import { place, type Art } from './art';
-import { HATCHET, type Cloud, type Patch, type Path } from './arsenal';
+import { GUN_HOLDS } from './holds';
+import { type Cloud, type Patch, type Path } from './arsenal';
 import type { Event, Foe, Game } from './game';
 
 type Rgb = readonly [number, number, number];
@@ -25,8 +26,6 @@ const p90 = (a: number) => a + Math.PI * 0.62;
 export const stuck = (g: Game) => g.weapon === 'hatchet' && g.arsenal.blade.form === 'saw' && g.arsenal.cool > 0.11 / g.arsenal.blade.rate;
 /** The height of dust that rolls along the ground, round people's feet and never over them. */
 const LOW = 4;
-/** Where the muzzle is, measured from the middle of the player. */
-const MUZZLE = 53;
 const SHARDS: readonly Art[] = ['shard0', 'shard1', 'shard2'];
 
 /** Something small and short-lived: a puff, a spark, an ember, or a solid bit when it has `art`. */
@@ -69,6 +68,9 @@ export class Effects {
 
   constructor(private g: Game, private mark: (art: Art, x: number, y: number, a: number, size: number, dark?: number) => void) {}
 
+  /** Where the end of the barrel is, measured from the middle of the player. */
+  private get muzzle() { return GUN_HOLDS[this.g.arsenal.kit.gun].muzzle; }
+  private get nails() { return this.g.arsenal.kit.gun === 'nailGun'; }
   private seed(of: object) { let s = this.seeds.get(of); if (s === undefined) this.seeds.set(of, s = Math.random()); return s; }
   private bit(b: Partial<Bit> & Spot & { kind: AirKind; life: number; c: Rgb }, sure = false) {
     if (this.bits.length >= MOST) { if (!sure) return; this.bits.shift(); }
@@ -93,10 +95,16 @@ export class Effects {
   react(e: Event) {
     const { g } = this, p = g.player, gun = g.arsenal.gun;
     this.spend();
-    if (e.t === 'shot') {
+    if (e.t === 'shot' && this.nails) {
+      // No fire, only a breath of cold air from the nose and more of it from the vent.
+      const tip = this.at(this.muzzle, e.a), vent = this.at(24, e.a);
+      for (let i = 0; i < 4; i++) this.puff(tip.x, tip.y, e.a + rand(-0.6, 0.6), rand(30, 110), rand(3, 5) * (1 + e.kick * 0.1), rand(0.25, 0.5), POWDER, 0.3);
+      for (const s of [-1, 1]) this.puff(vent.x, vent.y, e.a + s * rand(1.4, 1.9), rand(50, 100), rand(2.5, 4), rand(0.3, 0.55), POWDER, 0.28);
+      for (let i = 0; i < 2 + e.kick; i++) this.spark(tip.x, tip.y, e.a + rand(-0.3, 0.3), rand(120, 260), rand(0.05, 0.1), WHITE);
+    } else if (e.t === 'shot') {
       this.flare = { t: 0.075, a: e.a, kick: e.kick, seed: Math.random() };
       this.eject = 0.2 / gun.rate;
-      const big = 1 + Math.min(4, e.kick) * 0.14, tip = this.at(MUZZLE - 2, e.a);
+      const big = 1 + Math.min(4, e.kick) * 0.14, tip = this.at(this.muzzle - 2, e.a);
       for (let i = 0; i < 5; i++) this.puff(tip.x, tip.y, e.a + rand(-0.5, 0.5), 20 + i * 38 + rand(0, 20), rand(4, 7) * big, rand(0.5, 1.05), POWDER, 0.42);
       for (let i = 0; i < 6 + e.kick; i++) this.spark(tip.x, tip.y, e.a + rand(-0.35, 0.35), rand(160, 420), rand(0.07, 0.2));
     } else if (e.t === 'wound') {
@@ -124,7 +132,7 @@ export class Effects {
       for (let i = 0; i < 9; i++) this.spark(x, y, rand(0, TAU), rand(50, 190), rand(0.2, 0.45));
       this.puff(x, y, -Math.PI / 2, 20, 9, 0.8, SOOT, 0.6);
     } else if (name === 'breath') {
-      const tip = this.at(MUZZLE - 6, a);
+      const tip = this.at(this.muzzle - 6, a);
       for (let i = 0; i < 4; i++) this.puff(tip.x, tip.y, a + rand(-0.5, 0.5), rand(60, 190), rand(5, 9), rand(0.4, 0.7), SPORE, 0.5);
       for (let i = 0; i < 5; i++) this.mote(tip.x, tip.y, a + rand(-0.5, 0.5), rand(60, 200));
     } else if (name === 'rush') {
@@ -256,21 +264,24 @@ export class Effects {
     if (kind === 'beam') { if (Math.random() < 0.5) this.spark(x, y, a + Math.PI + rand(-1.3, 1.3), rand(60, 220), rand(0.12, 0.3)); if (Math.random() < 0.2) this.puff(x, y, -Math.PI / 2, 22, 6, 0.7, SOOT, 0.45); }
     else if (hard(x, y, a)) {
       this.strike(x, y, a, hot);
-      if (kind === 'bullet') this.mark('scar', x + Math.cos(a) * 2, y + Math.sin(a) * 2, rand(0, TAU), rand(0.7, 1));
+      if (kind === 'bullet' && this.nails) this.mark('nail', x - Math.cos(a) * 3, y - Math.sin(a) * 3, a, 0.7);
+      else if (kind === 'bullet') this.mark('scar', x + Math.cos(a) * 2, y + Math.sin(a) * 2, rand(0, TAU), rand(0.7, 1));
     } else if (kind === 'shard' || kind === 'tooth') this.mark(kind === 'tooth' ? 'tooth' : pick(SHARDS), x, y, a + rand(-0.5, 0.5), 0.75, 0.75);
   }
   /** Shots are worked out from the middle of the player. What is seen of them leaves the end of the barrel and joins that line a little way on. */
   private fromMuzzle(pts: number[]) {
     const p = this.g.player;
     if (Math.hypot(pts[0] - p.x, pts[1] - p.y) > 8) return pts;
-    let left = MUZZLE + 26, i = 0;
+    let left = this.muzzle + 26, i = 0;
     for (; i + 3 < pts.length; i += 2) { const l = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]); if (l >= left) break; left -= l; }
-    const tip = this.at(MUZZLE);
+    const tip = this.at(this.muzzle);
     // Whatever it hit was closer than that.
-    if (i + 3 >= pts.length) { const x = pts[pts.length - 2], y = pts[pts.length - 1]; return Math.hypot(x - p.x, y - p.y) > MUZZLE ? [tip.x, tip.y, x, y] : [x, y]; }
+    if (i + 3 >= pts.length) { const x = pts[pts.length - 2], y = pts[pts.length - 1]; return Math.hypot(x - p.x, y - p.y) > this.muzzle ? [tip.x, tip.y, x, y] : [x, y]; }
     const a = Math.atan2(pts[i + 3] - pts[i + 1], pts[i + 2] - pts[i]);
     return [tip.x, tip.y, pts[i] + Math.cos(a) * left, pts[i + 1] + Math.sin(a) * left, ...pts.slice(i + 2)];
   }
+  /** How long a nail can be seen on its way. It has already landed, so this has to be short. */
+  private flight(t: Trail) { return Math.min(0.08, t.long / 3600); }
   private lasts(t: Trail) { return t.kind === 'beam' ? 0.13 : t.kind === 'bullet' ? 0.42 : 0.1 + t.long / 2600; }
   private heat(f: Foe) { return f.scorch > 0 || f.heat > 0.5 ? 1 : 0.45; }
 
@@ -284,6 +295,10 @@ export class Effects {
   /** Solid things in flight. */
   solids(gfx: Renderer, cam: Spot) {
     for (const b of this.bits) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.rot, 4 + 14 * Math.sin(Math.PI * Math.min(1, b.life / b.max)), { sx: b.hw });
+    if (this.nails) for (const t of this.trails) if (t.kind === 'bullet' && t.age < this.flight(t)) {
+      const p = this.along(t.pts, t.long * t.age / this.flight(t));
+      place(gfx, 'nail', p.x - cam.x, p.y - cam.y, p.a, 12, { sx: 0.9, tint: [1.4, 1.4, 1.35] });
+    }
     for (const t of this.trails) if (t.kind === 'tooth' || t.kind === 'shard') {
       const p = this.along(t.pts, t.long * Math.min(1, t.age / this.lasts(t)));
       place(gfx, t.kind === 'tooth' ? 'tooth' : SHARDS[Math.floor(t.seed * 3)], p.x - cam.x, p.y - cam.y, p.a, 9, { sx: 0.9, tint: [1.3, 1.25, 1.15] });
@@ -349,11 +364,11 @@ export class Effects {
     if (this.flare.t > 0 && g.weapon === 'rifle') {
       const { a, kick, seed, t } = this.flare, big = 1 + Math.min(5, kick) * 0.12, k = 1 - t / 0.075, n = w.gun.pellets, long = 24 * big * (1 - k * 0.2);
       for (let i = 0; i < n; i++) {
-        const o = a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.13, size = i ? 0.75 : 1, tip = this.at(MUZZLE, o);
+        const o = a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.13, size = i ? 0.75 : 1, tip = this.at(this.muzzle, o);
         air.add('blast', { x: tip.x + Math.cos(o) * long * size - cam.x, y: tip.y + Math.sin(o) * long * size - cam.y, hw: long * size, hh: 22 * big * size, rot: o, c: WHITE, alpha: 1, own: 1, age: k, seed: seed + i * 0.31, z: 50, layer: 2 });
       }
     }
-    if (this.lamp > 0 && g.weapon === 'rifle') { const tip = this.at(MUZZLE - 2), r = 17 + 3 * Math.sin(g.time * 47); air.add('shine', { x: tip.x - cam.x, y: tip.y - cam.y, hw: r, hh: r, c: LAMP, alpha: 0.9, own: 1, z: 60, layer: 2 }); glow(tip.x, tip.y, 120, 1.1, 0.72, 0.32); }
+    if (this.lamp > 0 && g.weapon === 'rifle') { const tip = this.at(this.muzzle - 2), r = 17 + 3 * Math.sin(g.time * 47); air.add('shine', { x: tip.x - cam.x, y: tip.y - cam.y, hw: r, hh: r, c: LAMP, alpha: 0.9, own: 1, z: 60, layer: 2 }); glow(tip.x, tip.y, 120, 1.1, 0.72, 0.32); }
     this.smear(air, p.x - cam.x, p.y - cam.y, trail);
     if (g.weapon === 'hatchet' && w.harvest > 0) {
       // It beats like a heart, faster as it runs out. Gold, because it is the player's own strength.
@@ -395,9 +410,9 @@ export class Effects {
     }
     if (kind === 'bullet') {
       // The shot itself is only there for an instant. What stays is the smoke it drew behind it.
-      if (age < 0.06) this.ribbon(air, cam, pts, Math.max(0, long * (age / 0.06 - 0.45)), long, (d) => ({ hh: 5, c: WHITE, alpha: (1 - age / 0.06) * (0.35 + 0.65 * d / long), own: 1, seed, z: 40, layer: 2 }), 'beam');
+      if (age < 0.06 && !this.nails) this.ribbon(air, cam, pts, Math.max(0, long * (age / 0.06 - 0.45)), long, (d) => ({ hh: 5, c: WHITE, alpha: (1 - age / 0.06) * (0.35 + 0.65 * d / long), own: 1, seed, z: 40, layer: 2 }), 'beam');
       const old = age / 0.42;
-      this.ribbon(air, cam, pts, 0, long, () => ({ hh: 2 + 5 * old, c: gun.homing ? [0.62, 0.72, 0.45] : POWDER, alpha: 0.85, age: old, own: 0.06, seed, z: 38, layer: 0 }), 'wisp');
+      this.ribbon(air, cam, pts, 0, long, () => ({ hh: this.nails ? 1.2 + 2 * old : 2 + 5 * old, c: gun.homing ? [0.62, 0.72, 0.45] : POWDER, alpha: this.nails ? 0.5 : 0.85, age: old, own: 0.06, seed, z: 38, layer: 0 }), 'wisp');
       return;
     }
     // Teeth and bone trail a thread of spit and blood.
@@ -406,9 +421,9 @@ export class Effects {
   }
   /** The edge of an echoed cut runs through exactly the ground it covers, dimmer than the blade that made it. */
   private echo(air: Air, x: number, y: number) {
-    const { blade } = this.g.arsenal;
+    const { bladeGear, reach } = this.g.arsenal;
     for (const { a, round, side, age } of this.ghosts) {
-      const wide = round ? TAU : HATCHET.arc * 2, reach = (HATCHET.reach + blade.reach), n = Math.ceil(wide / 0.17), step = wide / n, head = age / GHOST * 1.7;
+      const wide = round ? TAU : bladeGear.arc * 2, n = Math.ceil(wide / 0.17), step = wide / n, head = age / GHOST * 1.7;
       for (let i = 0; i < n; i++) {
         // Each part shows as the edge reaches it, then dies away behind it.
         const past = (k: number) => (head - k / n) * 1.5, from = past(i + 1), to = past(i);

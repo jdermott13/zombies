@@ -2,7 +2,6 @@ import { Sound } from './core/audio';
 import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
-import { RIFLE } from './game/arsenal';
 import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { freshSave, migrate } from './game/progress';
@@ -18,6 +17,7 @@ import { Lab, ShopUi, effects } from './shopui';
 import { FoundUi } from './foundui';
 import { moveProgress } from './moveui';
 import { UnlockUi } from './unlockui';
+import { ArmsUi } from './armsui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -26,6 +26,7 @@ desk.story = save.story;
 follow(save.feats, () => writeSave(save));
 moveProgress(save);
 const unlockUi = new UnlockUi();
+const armsUi = new ArmsUi();
 
 const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textContent = `Something went wrong: ${msg}`; };
 addEventListener('error', (e) => fail(e.message));
@@ -43,6 +44,8 @@ let wantSwap = false, wantDodge = false;
 let seed = 0;
 /** The viewing room: one room, and one infected at a time, each kind in turn. */
 let sampling = false;
+/** A run begun with a weapon that wasn't unlocked yet. It stays a test run, whatever is unlocked during it. */
+let trial = false;
 /** Makes a run ready to play. The same seed gives the same map. */
 const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   seed = from;
@@ -68,15 +71,15 @@ void navigator.storage?.persist?.().catch(() => false);
 // --- heads-up display ---
 const pips = (id: string, n: number) => { $(id).replaceChildren(...Array.from({ length: n }, () => document.createElement('i'))); };
 pips('hp', MAX_HP);
-pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit, g.arsenal.gunGear.name, g.arsenal.bladeGear.name].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
   shown = key;
   [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
+  if ($('ammo').children.length !== g.arsenal.gunGear.capacity) pips('ammo', g.arsenal.gunGear.capacity);
   [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= ammo));
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
   $('round').textContent = status ?? (g.round && !g.solo ? `Round ${g.round}` : '');
@@ -95,7 +98,7 @@ function hud() {
     $('btn-use').textContent = text;
     $('btn-use').classList.toggle('poor', poor);
   }
-  $('btn-swap').textContent = g.weapon === 'rifle' ? 'Hatchet' : 'Rifle';
+  $('btn-swap').textContent = g.weapon === 'rifle' ? g.arsenal.bladeGear.name : g.arsenal.gunGear.name;
 }
 /** Restart a one-shot CSS animation. */
 function pulse(id: string) {
@@ -153,7 +156,7 @@ function step() {
     else if (e.t === 'empty') banner('Empty');
     else if (e.t === 'fx' && e.name === 'heal') gain('Patched up');
     else if (e.t === 'ammo') {
-      gain(`+${e.n} round${e.n === 1 ? '' : 's'}`);
+      gain(`+${e.n} ${game.arsenal.gunGear.round}${e.n === 1 ? '' : 's'}`);
       pulse('ammo');
     }
     else if (e.t === 'hurt') {
@@ -188,6 +191,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
   unlockUi.refresh();
+  armsUi.refresh(paused);
   $('btn-map-new').hidden = $('btn-sample').hidden = paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
   $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
@@ -196,7 +200,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
 }
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
 /** Runs that skip ahead or start with upgrades are for testing, so nothing about them is kept. */
-const counts = () => startRound === 1 && !lab.picked.length && !sampling;
+const counts = () => startRound === 1 && !lab.picked.length && !sampling && !trial;
 function ended() {
   if (counts()) {
     if (game.player.hp <= 0) remember(save.story, game);
@@ -218,6 +222,7 @@ const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdow
 const play = (room: boolean) => {
   sound.start();
   if (game.over || sampling !== room) { sampling = room; newRun(); }
+  if (game.time === 0) { game.arsenal.equip(armsUi.kit); trial = armsUi.trying; }
   // The map was made ahead of time, so any round or upgrades picked since are added now.
   if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
   $('menu').hidden = true;

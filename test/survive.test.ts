@@ -15,7 +15,9 @@ describe('no set of hatchet upgrades makes the player untouchable', () => {
     for (const c of careless) { expect(c.died).toBe(6); expect(careful.time).toBeGreaterThan(c.time * 1.7); }
   }, 120000);
   it.each(Object.entries(once))('%s: someone who misses some warnings gets much further with it than without', (_, build) => {
-    expect(lasts(build, human, 15).time).toBeGreaterThan(lasts([], human, 15).time * 2.5);
+    // Lives differ a lot from one crowd to the next, so it takes many of them to compare.
+    const crowds = Array.from({ length: 18 }, (_, i) => i + 1);
+    expect(lasts(build, human, 15, crowds).time).toBeGreaterThan(lasts([], human, 15, crowds).time * 2.5);
   }, 120000);
   it.each(Object.entries({ allTwice, sawTwice }))('%s: even with two of everything, carelessness kills in the end', (_, build) => {
     for (const player of [masher, backer]) {
