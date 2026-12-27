@@ -3,7 +3,7 @@ import { TAU, angleTo, clamp } from '../core/math';
 import { bend, place, type Art, type Look, type Tint } from './art';
 import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
 import type { Foe } from './game';
-import { INFECTED, type Kind } from './infected';
+import type { Kind } from './infected';
 
 /** Bodies are drawn a little smaller than they were sculpted. */
 export const SIZE = 0.88;
@@ -300,12 +300,39 @@ export class PersonRig {
     }
   }
 }
-/**
- * How brightly an infected shines by itself, so it can be seen coming in the dark. It swells and fades slowly, each body in its own time.
- * `coil` runs from 0 to 1 as a blow comes: the body goes dim as the growth splits open, so the opening is what stands out.
- */
-export const foxfire = (f: Pick<Foe, 'kind' | 'trait'>, time: number, coil: number) =>
-  INFECTED[f.kind].glow * (0.88 + 0.12 * Math.sin(time * 1.3 + f.trait * 40)) * (1 - 0.7 * ease(clamp(coil, 0, 1)));
+/** A point of light on a body: an eye that catches what light there is, or a small fungus that makes its own. */
+export interface Glint { eye: boolean; on: 'head' | 'body'; x: number; y: number; size: number }
+const eye = (x: number, y: number, size = 0.95): Glint => ({ eye: true, on: 'head', x, y, size });
+const cap = (on: Glint['on'], x: number, y: number, size: number): Glint => ({ eye: false, on, x, y, size });
+/** All that gives an infected away in the dark. Keep these few and small: the body itself must stay unseen. */
+export const GLINTS: Record<Person | 'hound', readonly Glint[]> = {
+  shambler: [eye(8, -2.3), eye(8, 2.3), cap('body', -5, 5, 1.15), cap('body', -7.5, 2.5, 0.7)],
+  runner: [eye(8, -2.2), eye(8, 2.2), cap('body', -6, -3, 0.75)],
+  hound: [eye(2.5, -3.2), eye(2.5, 3.2)],
+  // Blind, with nothing left where its eyes were.
+  listener: [cap('head', 3, -3, 1.2), cap('head', -1, 2.5, 0.8), cap('body', -8, -4, 0.7)],
+};
+/** Which of them this one has. Some of the dead have only one good eye. */
+export const glints = (kind: Person | 'hound', trait: number) => {
+  const one = kind === 'shambler' ? trait < 0.6 : kind === 'runner' && trait < 0.25, lost = Math.floor(trait * 997) % 2;
+  return GLINTS[kind].filter((g, i) => !(one && g.eye && i === lost));
+};
+/** 0 to 1. Eyes hold steady and now and then blink; fungus swells and fades like slow breath. */
+export const shine = (g: Glint, trait: number, time: number) => {
+  if (!g.eye) return 0.7 + 0.3 * Math.sin(time * 1.1 + trait * 40 + g.x);
+  const every = 2.6 + trait * 3.1, t = (time + trait * 50) % every;
+  return clamp(Math.abs(t - 0.12) / 0.05 - 1, 0, 1);
+};
+const EYE = [1, 0.8, 0.34] as const, FUNGUS = [0.42, 1, 0.76] as const;
+function shineOut(gfx: Renderer, kind: Person | 'hound', trait: number, time: number, on: Glint['on'], f: Frame, z: number, dim: number) {
+  for (const g of glints(kind, trait)) {
+    const k = shine(g, trait, time) * dim;
+    if (g.on !== on || k < 0.05) continue;
+    // Anything over 1 is light of its own, and how far over is how strong.
+    const p = f.at(g), c = g.eye ? EYE : FUNGUS, hot = 1 + (g.eye ? 0.4 : 0.45) * k;
+    gfx.shape(0, p.x, p.y, g.size, g.size, 0, z, c[0] * hot, c[1] * hot, c[2] * hot);
+  }
+}
 /** `sink` runs from 0, standing, to 1, knees gone and about to hit the ground, toward `toward` in the body's own frame. */
 export function drawPerson(gfx: Renderer, x: number, y: number, f: Foe, rig: PersonRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
   const b = BUILDS[rig.kind], crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint, b.size), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1), out = clamp(rig.call.x, 0, 1.2);
@@ -323,6 +350,9 @@ export function drawPerson(gfx: Renderer, x: number, y: number, f: Foe, rig: Per
   g.put(b.body, 0, 0, base + 1, { tall: mix(1, 0.8, low) });
   const nose = { x: 11 - w * 5 + up * 4 - out * 7, y: rig.nod.x * 3.4 };
   if (has.head) g.put(b.head, nose.x, nose.y, mix(18, 5, low), { rot: rig.nod.x });
+  const alive = 1 - clamp(sink, 0, 1);
+  shineOut(gfx, rig.kind, f.trait, rig.time, 'body', g, base + 13, alive * (1 - 0.7 * w));
+  if (has.head) shineOut(gfx, rig.kind, f.trait, rig.time, 'head', g.turned(rig.nod.x, nose.x, nose.y), mix(27, 14, low), alive);
   else g.put('stub', 8, 0, base + 7, { sx: 1.1 });
   // The growth splits open, wider and paler as the blow comes.
   const open = Math.max(w, up, out * 0.55), at = b.bloom.on === 'head' ? nose : { x: 0, y: 0 };
@@ -393,6 +423,7 @@ export function drawHound(gfx: Renderer, x: number, y: number, f: Foe, rig: Houn
   if (gape > 0.05) h.put('bloom', 5, 0, high - 1, { sx: 0.16 + 0.27 * ease(gape * 1.2), rot: f.trait * 6 });
   // Thrown back, a head is shorter from above.
   h.put('hdHead', 0, 0, high + 1 + out * 5, { sx: 1.12 - out * 0.26, sy: 1 + out * 0.08 });
+  shineOut(gfx, 'hound', f.trait, rig.time, 'head', h, high + 10 + out * 5, 1);
 }
 /** A dog lies on its side, seen in profile, with its legs out to one side and its head thrown back. */
 export function drawDeadHound(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
