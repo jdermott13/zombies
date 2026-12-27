@@ -243,8 +243,8 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
       if (at.blocks.some((b) => Math.abs(b.x - px) < b.hw + b.hh + b.r + m && Math.abs(b.y - py) < b.hw + b.hh + b.r + m && blockDistance(b, px, py) < m)
         || at.clearings.some((o) => Math.hypot(o.x - px, o.y - py) < o.r + bumpy(px, py) * 1.6)) { walk[i] = 1; worn[i] = Math.max(worn[i], 0.3); if (!wet[i]) hard[i] = 1; }
     });
-    // Boards keep feet dry.
-    for (const f of at.paint) { const b: Block = { kind: '', x: f.x, y: f.y, hw: f.hw, hh: f.hh, a: f.a, r: 6 }; each(f.x, f.y, f.hw + f.hh, f.hw + f.hh, (i, px, py) => { if (blockDistance(b, px, py) < 0) { wet[i] = 0; swift[i] = 0; hard[i] = 1; } }); }
+    // Boards keep feet dry, and nothing grows up through them.
+    for (const f of at.paint) { const b: Block = { kind: '', x: f.x, y: f.y, hw: f.hw, hh: f.hh, a: f.a, r: 6 }; each(f.x, f.y, f.hw + f.hh, f.hw + f.hh, (i, px, py) => { if (blockDistance(b, px, py) < 0) { wet[i] = 0; swift[i] = 0; hard[i] = 1; walk[i] = 1; } }); }
     blocks.push(...at.blocks); paint.push(...at.paint); lamps.push(...at.lamps); decor.push(...at.decor);
   };
   for (const { s, at, margin } of placed) level(at, margin, s.x, s.y, s.rx, s.ry);

@@ -29,6 +29,9 @@ describe('camp maps', () => {
     expect(water.crossable).toBe(0);
     expect(water.blocked / water.shallow).toBeLessThan(0.01);
   });
+  it('every floor can be walked on, right to the middle of the largest room', () => {
+    for (const seed of SEEDS) { const { map, arena } = make(seed); for (const f of map.paint) if (f.boards) expect(arena.field('walk', f.x, f.y), `seed ${seed} at ${f.x | 0},${f.y | 0}`).toBeGreaterThan(0); }
+  });
   it('the same seed always gives the same map', () => {
     const plain = (d: Draft) => JSON.stringify([d.map.start, d.map.stations, d.map.gates.map((g) => [g.kind, g.x, g.y, g.price]), d.map.blocks.map((b) => [b.kind, b.x, b.y])]);
     expect(plain(generate(camp, new Rng(3)))).toBe(plain(make(3)));
