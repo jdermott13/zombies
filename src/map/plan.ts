@@ -1,5 +1,6 @@
 import type { Rng } from '../core/math';
 import type { StationId } from '../game/shop';
+import { blockDistance } from './world';
 import type { Block, Decor, Lamp, Paint, Pt } from './world';
 
 export type Side = 'n' | 's' | 'e' | 'w';
@@ -19,6 +20,8 @@ export class Plan {
   clearings: { x: number; y: number; r: number }[] = [];
   /** Where a station could stand, and which way it faces. */
   spots: (Pt & { a: number; only?: StationId })[] = [];
+  /** Doorways: the middle of each, how wide, and which way is indoors. */
+  private doors: { x: number; y: number; wide: number; into: Side }[] = [];
   constructor(readonly rng: Rng, /** Clear ground left around everything. */ public margin = 78) {}
 
   box(kind: string, x: number, y: number, hw: number, hh: number, a = 0, more: Partial<Block> = {}) { this.blocks.push({ kind, x, y, r: 0, hw, hh, a, ...more }); return this; }
@@ -35,10 +38,62 @@ export class Plan {
       const flat = side === 'n' || side === 's', half = flat ? hw : hh, o = side === 'n' ? -hh : side === 's' ? hh : side === 'e' ? hw : -hw;
       let from = -half;
       const run = (a: number, b: number) => { if (b - a > 8) flat ? this.wall(x + a, y + o, x + b, y + o, kind) : this.wall(x + o, y + a, x + o, y + b, kind); };
-      for (const [, at, wide] of doors.filter((d) => d[0] === side).sort((a, b) => a[1] - b[1])) { run(from, at - wide / 2); from = at + wide / 2; }
+      for (const [, at, wide] of doors.filter((d) => d[0] === side).sort((a, b) => a[1] - b[1])) {
+        run(from, at - wide / 2); from = at + wide / 2;
+        this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
+      }
       run(from, half);
     }
     if (floor) this.floor(x, y, w, h, floor);
+    return this;
+  }
+  /** A doorway in a wall. What is left of its door is worked out once everything else is in place. */
+  door(x: number, y: number, wide: number, into: Side) {
+    // Two rooms sharing a doorway share its door.
+    if (!this.doors.some((d) => Math.hypot(d.x - x, d.y - y) < 30)) this.doors.push({ x, y, wide, into });
+    return this;
+  }
+  /**
+   * Leaves every doorway with a broken door: knocked flat, hanging off one hinge, or snapped with a stub still on
+   * its post. Wide openings had a pair. A door never narrows the way through.
+   */
+  finish() {
+    const { rng } = this, solid = [...this.blocks], doors = this.doors.splice(0);
+    for (const d of doors) {
+      const [ix, iy] = ({ n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] } as const)[d.into], ax = Math.abs(iy), ay = Math.abs(ix), wall = Math.atan2(ay, ax);
+      this.dress('sill', d.x, d.y, d.wide / 2 * 1.07, wall);
+      const pair = d.wide > 105, leaf = pair ? d.wide / 2 : d.wide, first = rng.chance(0.5) ? 1 : -1;
+      for (const end of pair ? [first, -first] : [first]) {
+        const hx = d.x + ax * end * d.wide / 2, hy = d.y + ay * end * d.wide / 2;
+        const crowd = (side: number) => this.spots.some((o) => Math.hypot(o.x - hx - ix * side * 20, o.y - hy - iy * side * 20) < 70), way = rng.chance(0.7) !== crowd(1) ? 1 : -1;
+        const hung = () => {
+          for (const side of [way, -way]) {
+            // Swung right back, almost against the wall beside it.
+            const off = rng.range(0.3, 0.6), dx = ax * end * Math.cos(off) + ix * side * Math.sin(off), dy = ay * end * Math.cos(off) + iy * side * Math.sin(off);
+            const b: Block = { kind: 'door', x: hx + dx * leaf / 2, y: hy + dy * leaf / 2, r: 0, hw: leaf / 2, hh: 7, a: Math.atan2(dy, dx) }, tip = { x: hx + dx * leaf, y: hy + dy * leaf };
+            const clear = [0.3, 0.6, 1].every((t) => solid.every((o) => o.kind === 'wall' || blockDistance(o, hx + dx * leaf * t, hy + dy * leaf * t) > 52))
+              && solid.every((o) => o.kind !== 'wall' || blockDistance(o, tip.x, tip.y) > 8) && doors.every((o) => o === d || Math.hypot(o.x - tip.x, o.y - tip.y) > o.wide / 2 + 34)
+              && this.spots.every((o) => Math.hypot(o.x - b.x, o.y - b.y) > leaf / 2 + 74);
+            if (clear) { this.blocks.push(b); return true; }
+          }
+          return false;
+        };
+        const flat = () => {
+          for (const side of [way, -way]) for (const far of [62, 78]) {
+            const slip = rng.range(-10, 10), q = { x: d.x + (pair ? ax * end * leaf / 2 : 0) + ix * side * far + ax * slip, y: d.y + (pair ? ay * end * leaf / 2 : 0) + iy * side * far + ay * slip };
+            if (solid.some((o) => blockDistance(o, q.x, q.y) < 36) || this.spots.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 86)) continue;
+            this.dress(rng.chance(0.5) ? 'doorDown' : 'doorSplit', q.x, q.y, 54, Math.atan2(iy * side, ix * side) + rng.range(-0.5, 0.5) + (rng.chance(0.5) ? Math.PI : 0));
+            return true;
+          }
+          return false;
+        };
+        const roll = rng.next();
+        if (roll < 0.4 ? flat() || hung() : roll < 0.78 && (hung() || flat())) continue;
+        const l = Math.min(24, leaf * 0.32), lean = rng.range(0.9, 1.3), dx = ax * end * Math.cos(lean) + ix * way * Math.sin(lean), dy = ay * end * Math.cos(lean) + iy * way * Math.sin(lean);
+        this.box('doorStub', hx + dx * l / 2, hy + dy * l / 2, l / 2 + 2, 6, Math.atan2(dy, dx));
+        for (let i = 0; i < 3; i++) this.dress('broken', d.x + ix * way * rng.range(14, 66) + ax * rng.range(-26, 26), d.y + iy * way * rng.range(14, 66) + ay * rng.range(-26, 26), rng.range(20, 32), rng.range(0, 3.1));
+      }
+    }
     return this;
   }
   /** Boards laid along the longer side, each a slightly different shade. */
@@ -59,7 +114,7 @@ export class Plan {
     const at: Pt[] = [];
     for (let i = 0; i < n * 30 && at.length < n; i++) {
       const q = this.rng.range(0, 6.283), d = Math.sqrt(this.rng.next()), x = Math.cos(q) * d * w, y = Math.sin(q) * d * h;
-      if (at.some((p) => Math.hypot(p.x - x, p.y - y) < apart) || !free(x, y)) continue;
+      if (at.some((p) => Math.hypot(p.x - x, p.y - y) < apart) || this.spots.some((p) => Math.hypot(p.x - x, p.y - y) < 100) || !free(x, y)) continue;
       if (this.blocks.some((b) => Math.abs(b.x - x) < b.hw + b.r + apart * 0.6 && Math.abs(b.y - y) < b.hh + b.r + apart * 0.6)) continue;
       at.push({ x, y });
       put(x, y);

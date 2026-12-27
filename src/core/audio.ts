@@ -47,7 +47,7 @@ export class Sound {
     }
   }
 
-  private burst(type: BiquadFilterType, freq: number, len: number, gain: number, pan = 0, sweepTo = freq, delay = 0, swell = false) {
+  burst(type: BiquadFilterType, freq: number, len: number, gain: number, pan = 0, sweepTo = freq, delay = 0, swell = false) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + delay;
@@ -67,7 +67,7 @@ export class Sound {
     src.start(t, Math.random());
     src.stop(t + len);
   }
-  private tone(type: OscillatorType, from: number, to: number, len: number, gain: number, pan = 0, cutoff = 8000) {
+  tone(type: OscillatorType, from: number, to: number, len: number, gain: number, pan = 0, cutoff = 8000) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;

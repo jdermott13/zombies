@@ -85,7 +85,7 @@ export function audit(d: Draft): string[] {
     const p = l.pts[i], q = l.pts[i + 1], g = gap(p, q), nx = -(q.y - p.y) / g, ny = (q.x - p.x) / g;
     const free = (x: number, y: number) => a.field('walk', x, y) > 0 && !map.blocks.some((b) => !b.gate && Math.abs(b.x - x) < 200 && blockDistance(b, x, y) < 0);
     let run = 0, best = 0;
-    for (let o = -130; o <= 130; o += 8) { run = free(p.x + nx * o, p.y + ny * o) ? run + 8 : 0; best = Math.max(best, run); }
+    for (let o = -200; o <= 200; o += 8) { run = free(p.x + nx * o, p.y + ny * o) ? run + 8 : 0; best = Math.max(best, run); }
     if (best < 80) { bad.push('trail too narrow'); return bad; }
   }
 
