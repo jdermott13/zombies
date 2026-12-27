@@ -20,7 +20,7 @@ describe('feats', () => {
     w.hear([{ t: 'round', n: 5 }]);
     expect(feats.done).toEqual(['still']);
     w.hear([{ t: 'round', n: 25 }]);
-    expect(feats.done).toEqual(['still', 'secondMap']);
+    expect(feats.done).toEqual(['still', 'harsherNight']);
   });
   it('adds up arms and legs over many runs, but not heads', () => {
     for (let run = 0; run < 4; run++) start().w.hear([...Array.from({ length: LIMBS / 4 - 1 }, () => cut('arm')), cut('head')]);
@@ -55,13 +55,13 @@ describe('feats', () => {
     expect(a.g.shop.heal()).toBe(true);
     a.g.escape();
     a.w.hear(a.g.events);
-    expect(feats.done).toEqual(['contracts']);
+    expect(feats.done).toEqual(['contracts', 'base', 'secondMap']);
     const b = start();
     b.g.player.hp = 1;
     b.g.heal(1);
     b.g.escape();
     b.w.hear(b.g.events);
-    expect(feats.done).toEqual(['contracts', 'infection']);
+    expect(feats.done).toEqual(['contracts', 'base', 'secondMap', 'infection']);
     expect([escapes('camp'), escapes('elsewhere')]).toEqual([2, 0]);
   });
   it('counts the boss only when the bear itself falls', () => {

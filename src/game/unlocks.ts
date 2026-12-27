@@ -4,7 +4,7 @@ import type { Event, Game } from './game';
  * What carries over between runs. Playing unlocks new things to use, never higher numbers, and each comes from one feat.
  * Nothing here knows about screens: `unlockui.ts` shows it, and anything else can.
  */
-export type UnlockId = 'still' | 'fellingAxe' | 'nailGun' | 'contracts' | 'infection' | 'trophies' | 'tunnels' | 'secondMap';
+export type UnlockId = 'still' | 'fellingAxe' | 'nailGun' | 'contracts' | 'infection' | 'trophies' | 'tunnels' | 'base' | 'secondMap' | 'harsherNight';
 /** What a run can be set up with. A new kind of choice needs only a new name. */
 export type Slot = 'gun' | 'blade' | (string & {});
 
@@ -51,7 +51,9 @@ export const UNLOCKS: Record<UnlockId, Unlock> = {
   infection: { name: 'Infection', text: 'A risky way to let the infection in for power.', goal: 'Escape without buying healing', ready: false, earned: (r) => r.escaped && !r.healed },
   trophies: { name: 'Trophies', text: 'Parts of a boss that work as rare upgrades.', goal: 'Kill the boss', ready: false, earned: (r) => r.boss },
   tunnels: { name: 'The Tunnels', text: 'A hidden place that can appear under the logging camp.', goal: 'Open every path in one run', ready: false, earned: (r) => r.allPaths },
-  secondMap: { ...reach(25), name: 'The second map', text: 'Somewhere else to go.', ready: false },
+  base: { name: 'The base', text: 'A place to return to between runs.', goal: 'Escape the logging camp', ready: false, earned: (r) => r.escaped },
+  secondMap: { name: 'The second map', text: 'Somewhere else to go.', goal: 'Escape the logging camp', ready: false, earned: (r) => r.escaped },
+  harsherNight: { ...reach(25), name: 'Harsher night', text: 'A harder night on any map you have escaped.', ready: false },
 };
 export const UNLOCK_IDS = Object.keys(UNLOCKS) as UnlockId[];
 
