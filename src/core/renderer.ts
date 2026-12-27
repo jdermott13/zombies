@@ -221,7 +221,7 @@ void main(){
   c+=cone*air*(.03+.13*fog+.16*exp(-dist/45.))*vec3(1.,.92,.76);
   float v=length((uv-.5)*vec2(1.,.8)), rim=1.-v*v*.9;
   // What shines by itself is added last, so neither the dark, the fog nor the edge of the screen dims a living body.
-  if(nm.a>.505) c+=vec3(.10,.17,.13)*((nm.a-.51)/.49)*(.4+2.*dot(s.rgb,vec3(.333)))/rim; else c+=s.rgb*nm.a*4.4;
+  if(nm.a>.505) c+=vec3(.10,.17,.13)*((nm.a-.51)/.49)*(.12+4.2*dot(s.rgb,vec3(.333)))*(.25+.75*N.z*N.z)/rim; else c+=s.rgb*nm.a*4.4;
   c=c/(c+.62)*1.5; c=pow(max(c,0.),vec3(.86));
   c*=rim;
   // A limited number of shades with a trace of dithering, so light falls in steps the way the art is drawn.

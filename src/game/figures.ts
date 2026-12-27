@@ -3,7 +3,7 @@ import { TAU, angleTo, clamp } from '../core/math';
 import { bend, place, type Art, type Look, type Tint } from './art';
 import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
 import type { Foe } from './game';
-import type { Kind } from './infected';
+import { INFECTED, type Kind } from './infected';
 
 /** Bodies are drawn a little smaller than they were sculpted. */
 export const SIZE = 0.88;
@@ -300,6 +300,12 @@ export class PersonRig {
     }
   }
 }
+/**
+ * How brightly an infected shines by itself, so it can be seen coming in the dark. It swells and fades slowly, each body in its own time.
+ * `coil` runs from 0 to 1 as a blow comes: the body goes dim as the growth splits open, so the opening is what stands out.
+ */
+export const foxfire = (f: Pick<Foe, 'kind' | 'trait'>, time: number, coil: number) =>
+  INFECTED[f.kind].glow * (0.88 + 0.12 * Math.sin(time * 1.3 + f.trait * 40)) * (1 - 0.7 * ease(clamp(coil, 0, 1)));
 /** `sink` runs from 0, standing, to 1, knees gone and about to hit the ground, toward `toward` in the body's own frame. */
 export function drawPerson(gfx: Renderer, x: number, y: number, f: Foe, rig: PersonRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
   const b = BUILDS[rig.kind], crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint, b.size), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1), out = clamp(rig.call.x, 0, 1.2);

@@ -7,7 +7,7 @@ import { INFECTED } from './infected';
 import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
 import { Scenery } from './scenery';
 import { place, print, type Art, type Look, type Tint } from './art';
-import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
+import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, foxfire, type Doing, type Lay, type PlayerState } from './figures';
 
 type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
@@ -263,7 +263,9 @@ export class View {
     for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
     for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
     for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
-    for (const f of g.foes) this.foe(cam, f);
+    // The fungus shines faintly through whatever it has taken, so they can be seen coming before anything around them can.
+    for (const f of g.foes) { gfx.glow = foxfire(f, g.time, this.coil(f)); this.foe(cam, f); }
+    gfx.glow = 0;
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.aboard && (!g.over || g.escaped)) this.playerShape(cam);
     this.scenery.draw(gfx, cam, g.time, true);
@@ -358,9 +360,12 @@ export class View {
   }
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
     const f = k.foe, rig = this.rigs.get(f), x = k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, y = k.y - cam.y;
+    // The glow goes out of it as it falls.
+    this.gfx.glow = foxfire(f, this.g.time, 0) * Math.max(0, 1 - age / 0.4);
     // Knees go first, then the body lands.
     if (rig instanceof PersonRig && age < FOLD) drawPerson(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: f.legs, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
     else this.resting(x, y, k, Math.min(1, (age - (rig instanceof PersonRig ? FOLD : 0)) / LAND), DEAD);
+    this.gfx.glow = 0;
   }
   private resting(x: number, y: number, k: Corpse, flat: number, tint: Tint) {
     const has = { arms: k.foe.arms, legs: k.foe.legs, head: k.head };
