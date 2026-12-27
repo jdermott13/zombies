@@ -1,6 +1,6 @@
 import type { Sound } from '../core/audio';
-import { clamp } from '../core/math';
-import { place } from '../game/art';
+import { Rng, clamp } from '../core/math';
+import { place, type Art } from '../game/art';
 import type { Canvas, Part } from '../game/parts';
 import type { Block } from '../map/world';
 import { STATION } from '../maps/station';
@@ -10,7 +10,9 @@ import type { Scale } from './scale';
 /** How long the engine turns over first, how hard it pulls and how fast it gets. */
 const START = 0.7, PULL = 210, TOP = 470;
 /** Where along the road the picture begins to fade, and how long that takes. */
-const FADE = { from: 1640, time: 0.8 };
+const FADE = { from: 2480, time: 1.1 };
+/** Where the woods beside the road stop, which is further than anyone sees. */
+const BEYOND = 3900;
 
 /** The truck out. Climb in, over the scale, under the barrier and into the fog. */
 export class Leaving implements Part {
@@ -24,11 +26,31 @@ export class Leaving implements Part {
   private cues: ('door' | 'start' | 'lift')[] = [];
   private readonly cab: Block;
   private readonly trailer: Block;
+  /** The woods past the edge of the map, drawn only for the drive out. */
+  private readonly verge: { art: Art; x: number; y: number; a: number; z: number; size: number; tint: number }[] = [];
   constructor(private h: Home, private scale: Scale, label: () => string) {
     const { blocks } = h.g.arena.map, { truck } = STATION;
     this.cab = blocks.find((b) => b.kind === 'cab' && b.y === truck.y)!;
     this.trailer = blocks.find((b) => b.kind === 'trailer')!;
+    this.plant(h.g.arena.w + 24);
     h.spots.add({ at: [{ x: truck.x + 200, y: truck.y - 74 }, { x: truck.x + 254, y: truck.y - 74 }], r: 44, label, act: () => this.go() });
+  }
+  /** Carries the woods on along both sides of the road, spaced and sized like the ones round the yard. */
+  private plant(from: number) {
+    const rng = new Rng(11), trees: { x: number; y: number }[] = [], { road } = STATION;
+    const add = (kinds: readonly Art[], x: number, y: number, z: number, size: number) => this.verge.push({ art: kinds[Math.floor(rng.next() * kinds.length)], x, y, a: rng.range(0, 6.28), z, size, tint: rng.range(0.78, 1.05) });
+    for (let tries = 0; tries < 2600; tries++) {
+      const x = rng.range(from, BEYOND), y = road + rng.range(-420, 420);
+      if (Math.abs(y - road) < 122 || trees.some((t) => Math.hypot(t.x - x, t.y - y) < 66)) continue;
+      trees.push({ x, y }); add(['pine0', 'pine1', 'pine2'], x, y, 84, rng.range(0.95, 1.5));
+      if (rng.chance(0.7)) add(['bush0', 'bush1', 'fern0', 'fern1'], x + rng.range(-46, 46), road + Math.sign(y - road) * Math.max(108, Math.abs(y - road) + rng.range(-46, 46)), 4, rng.range(0.5, 0.85));
+    }
+  }
+  private woods({ gfx, cam }: Canvas, trees: boolean) {
+    if (this.going) for (const q of this.verge) if (q.z > 50 === trees) {
+      const x = q.x - cam.x, y = q.y - cam.y;
+      if (x > -90 && y > -90 && x < gfx.width + 90 && y < gfx.height + 90) place(gfx, q.art, x, y, q.a, q.z, { sx: q.size, tint: [q.tint, q.tint, q.tint] });
+    }
   }
   go() {
     if (this.going) return;
@@ -64,7 +86,10 @@ export class Leaving implements Part {
     sound.tone('sawtooth', f * 1.06, f, 0.2, 0.3 * loud, 0, 560 + 300 * rev);
     sound.burst('lowpass', 260 + 160 * rev, 0.11, 0.35 * loud, 0, 90);
   }
-  above({ gfx, cam, lights }: Canvas) {
+  below(c: Canvas) { this.woods(c, false); }
+  above(c: Canvas) {
+    const { gfx, cam, lights } = c;
+    this.woods(c, true);
     const { barrier } = STATION, up = this.lift * this.lift * (3 - 2 * this.lift);
     // Seen from above, a rising pole only gets shorter.
     place(gfx, 'barrier', barrier.x - cam.x, barrier.y + 6 - cam.y - up * 76, Math.PI / 2, 10 + up * 60, { sx: 1 - 0.8 * up, sy: 1 });

@@ -6,12 +6,13 @@ import { place } from './art';
 import type { Sign } from './fusions';
 import type { Game } from './game';
 import type { Canvas, Part } from './parts';
+import { Roots, SPREAD } from './roots';
 
 type Rgb = readonly [number, number, number];
 const SIZE = 1.1;
 /** Where things are on the still, from its middle: the top of the pot, the mouth of the fire and the jar. */
 const POT = [-19, -3], FIRE = [-19, 15], JAR = [31, 20];
-const STEAM: Rgb = [0.6, 0.62, 0.52], GORE: Rgb = [0.17, 0.008, 0.008], MIST: Rgb = [0.13, 0.014, 0.012], SPORE: Rgb = [0.27, 0.29, 0.14], EMBER: Rgb = [1, 0.55, 0.16], WHITE: Rgb = [1, 0.8, 0.5], FIRELIGHT: Rgb = [1, 0.5, 0.15];
+const STEAM: Rgb = [0.6, 0.62, 0.52], GORE: Rgb = [0.17, 0.008, 0.008], MIST: Rgb = [0.13, 0.014, 0.012], SPORE: Rgb = [0.27, 0.29, 0.14], WHITE: Rgb = [1, 0.8, 0.5];
 /** How long each sign of a fusion takes to pass. */
 const LASTS: Record<Sign['t'], number> = { flash: 0.34, limbs: 0.3, clash: 0.2, burr: 0.14, bloom: 0.5 };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -70,8 +71,8 @@ export class Still implements Part {
     c.lights.push({ x: f.x - c.cam.x, y: f.y - c.cam.y, radius: 105, r: 0.95 * beat * warm, g: 0.46 * beat * warm, b: 0.14 * warm });
     c.lights.push({ x: j.x - c.cam.x, y: j.y - c.cam.y, radius: 48, r: 0.34 * warm, g: 0.36 * warm, b: 0.1 * warm });
   }
-  above({ gfx: { air }, cam, time, lights }: Canvas) {
-    const { g } = this, w = g.arsenal;
+  above({ gfx, cam, time, lights }: Canvas) {
+    const { air } = gfx, { arsenal: w, foes } = this.g;
     for (const q of this.steam) air.add('puff', { x: q.x - cam.x, y: q.y - cam.y, hw: 5 + 11 * q.age, hh: 5 + 11 * q.age, c: STEAM, alpha: 0.3 * this.warm, age: q.age, seed: q.seed, z: 60, layer: 0 });
     for (const s of this.signs) {
       const x = s.x - cam.x, y = s.y - cam.y, k = 1 - s.age, out = 1 - k * k;
@@ -91,10 +92,17 @@ export class Still implements Part {
         for (let i = 0; i < 3; i++) { const t = Math.min(1, s.age * 1.1 - i * 0.05), o = (i - 1) * 5 * Math.sin(Math.PI * t); air.add('streak', { x: x + (tx - x) * t - Math.sin(a) * o, y: y + (ty - y) * t + Math.cos(a) * o, hw: 7, hh: 1.1, rot: a, c: [0.7, 0.6, 0.45], alpha: 1, own: 0.15, z: 36, layer: 1 }); }
       } else for (let i = 0; i < 5; i++) { const a = i * TAU / 5 + s.seed * 6, d = 8 + 22 * out; air.add('puff', { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, hw: 7 + 8 * out, hh: 7 + 8 * out, c: SPORE, alpha: 0.5, age: s.age, seed: s.seed + i * 0.17, z: 34, layer: 0 }); }
     }
-    // White Heat: the fire on a body goes from orange to white as it is cut.
-    for (const f of g.foes) {
-      const hot = w.fusions.glow(f);
-      if (hot > 0) air.add('shine', { x: f.x - cam.x, y: f.y - cam.y, hw: 8 + 9 * hot, hh: 8 + 9 * hot, c: hot > 0.6 ? WHITE : hot > 0.3 ? EMBER : FIRELIGHT, alpha: (0.2 + 0.35 * hot) * (0.85 + 0.15 * Math.sin(time * 19 + f.trait * 9)), own: 1, z: 40, layer: 2 });
+    // Root Fire: it creeps along the roots, low enough that whoever stands in it stays in plain view.
+    let near = 0;
+    for (const q of w.fusions.burning) {
+      const x = q.x - cam.x, y = q.y - cam.y, up = Roots.up(q);
+      if (x < -80 || y < -80 || x > gfx.width + 80 || y > gfx.height + 80) continue;
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.4 + q.seed * 9, d = SPREAD * (0.15 + 0.12 * i), fx = q.x + Math.cos(a) * d, fy = q.y + Math.sin(a) * d;
+        const low = foes.some((f) => Math.hypot(f.x - fx, f.y + 8 - fy) < 20) ? 0.5 : 1, size = (11 - i * 0.7) * low * up * (0.8 + 0.2 * Math.sin(time * (6 + i) + q.seed * 30 + i * 2)), lean = -Math.PI / 2 + 0.22 * Math.sin(time * 3 + i + q.seed * 20);
+        air.add('flame', { x: fx - cam.x + Math.cos(lean) * size * 0.75, y: fy - cam.y + Math.sin(lean) * size * 0.75, hw: size * 1.1, hh: size * 0.72, rot: lean, c: [1, 1, 1], alpha: 0.95, own: 1, age: 0.6 * (1 - up), seed: q.seed + i * 0.17, z: 12, layer: 1 });
+      }
+      if (near++ < 2 && lights.length < MAX_LIGHTS) lights.push({ x, y, radius: 80, r: 0.8 * up, g: 0.38 * up, b: 0.1 * up });
     }
   }
 }

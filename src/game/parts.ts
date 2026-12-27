@@ -3,6 +3,7 @@ import type { Light, Renderer } from '../core/renderer';
 import { After } from './after';
 import { Clues } from './clues';
 import { truck } from './escape';
+import type { Frame } from './figures';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
 import { Still } from './still';
@@ -31,6 +32,8 @@ export interface Part {
   sounds?(sound: Sound, dt: number): void;
   /** Drawn on the ground, before anyone stands on it. */
   below?(c: Canvas): void;
+  /** Drawn on the player, over everything he wears and holds. `body` moves, turns and leans with him, so its middle is his. */
+  worn?(c: Canvas, body: Frame): void;
   /** Drawn over people's heads. Lights can be added in either. */
   above?(c: Canvas): void;
 }

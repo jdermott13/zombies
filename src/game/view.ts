@@ -11,6 +11,7 @@ import { Scenery } from './scenery';
 import { CLIMB } from './tunnels';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
+import type { Canvas } from './parts';
 
 type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
@@ -279,7 +280,7 @@ export class View {
     this.scenery.floor(gfx, cam);
     gfx.marks();
     this.scenery.draw(gfx, cam, time, false);
-    const lights: Light[] = [], canvas = { gfx, cam, time, lights };
+    const lights: Light[] = [], canvas: Canvas = { gfx, cam, time, lights };
     for (const q of g.parts) q.below?.(canvas);
     this.effects.ground(gfx, cam);
     for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
@@ -294,7 +295,7 @@ export class View {
     for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
-    if (!g.aboard && (!g.over || g.escaped)) this.playerShape(cam);
+    if (!g.aboard && (!g.over || g.escaped)) this.playerShape(canvas);
     this.effects.solids(gfx, cam);
     this.scenery.draw(gfx, cam, time, true);
     for (const q of g.parts) q.above?.(canvas);
@@ -397,10 +398,10 @@ export class View {
     if (this.g.arsenal.pinned.has(f)) for (const o of [0.4, 2.9]) place(this.gfx, 'nail', x + Math.cos(f.a + o + f.trait) * r * 0.7, y + Math.sin(f.a + o + f.trait) * r * 0.7, f.a + o * 2 + f.trait * 6, 36, { sx: 0.85, tint: [1.25, 1.25, 1.2] });
     for (let i = 0; i < Math.min(5, f.barbs); i++) { const a = i * 2.2 + f.trait * 6; place(this.gfx, 'quill', x + Math.cos(f.a + a) * r, y + Math.sin(f.a + a) * r, f.a + a, 34, { sx: 0.8 }); }
   }
-  private playerShape(cam: { x: number; y: number }) {
-    const { g, gfx } = this, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? this.soft ? 1.25 : 1.7 : 1;
+  private playerShape(canvas: Canvas) {
+    const { g, gfx } = this, { cam } = canvas, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? this.soft ? 1.25 : 1.7 : 1;
     if (!this.me.walk.feet.length) this.me.update(1 / 60, now, 1);
-    drawPlayer(gfx, p.x - cam.x, p.y - cam.y, now, this.me, [blink, blink, blink], () => this.growths(cam, now.long));
+    drawPlayer(gfx, p.x - cam.x, p.y - cam.y, now, this.me, [blink, blink, blink], (body) => { this.growths(cam, now.long); for (const q of g.parts) q.worn?.(canvas, body); });
   }
   /** Where the hatchet's head is in the world. */
   private head() {

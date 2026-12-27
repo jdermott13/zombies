@@ -93,6 +93,23 @@ describe('things to use', () => {
     for (const q of [AT.stove, AT.lever, AT.desk, AT.wall, AT.table]) use(q);
     expect(g.arena.map.lamps.length).toBe(all);
   });
+  it('never shows where the map stops, all the way down the road', () => {
+    const { g, step, stand, use } = open(), banks: { x: number; hw: number; shift?: number }[] = [], trees: number[] = [];
+    const gfx = { width: 874, height: 402, sprite: (_r: unknown, x: number, y: number, _w: number, _h: number, _a: number, z: number) => { if (z === 84) trees.push(x + cam.x); void y; }, shape: () => {}, air: { add: (kind: string, p: { x: number; hw: number }) => { if (kind === 'bank') banks.push(p); return true; } } }, cam = { x: 0, y: 489 };
+    stand(AT.truck); use(); expect(g.aboard).toBe(true);
+    let far = 0;
+    for (let i = 0; i < 600 && g.dim < 1; i++) {
+      step(1 / 60); cam.x = Math.round(g.player.x + 110 - 437); far = cam.x + 874;
+      banks.length = 0;
+      for (const p of g.parts) { p.below?.({ gfx, cam, time: i / 60, lights: [] } as never); p.above?.({ gfx, cam, time: i / 60, lights: [] } as never); }
+      // The far side of the fog stays out of view.
+      expect(banks[0].x + banks[0].hw).toBeGreaterThan(874);
+    }
+    expect(far).toBeGreaterThan(g.arena.w + 1000);
+    // Woods stand beside every stretch of it.
+    const past = trees.filter((x) => x > g.arena.w).sort((a, b) => a - b);
+    for (let x = g.arena.w; x < far - 120; x += 120) expect(past.some((t) => t >= x && t < x + 120), `${x}`).toBe(true);
+  });
   it('drives out once, and can be hurried', () => {
     const a = open();
     a.use(AT.truck);

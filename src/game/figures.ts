@@ -231,7 +231,7 @@ export class PlayerRig {
     }
   }
 }
-export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, rig: PlayerRig, tint: Tint, extra: () => void) {
+export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, rig: PlayerRig, tint: Tint, extra: (body: Frame) => void) {
   const dip = Math.sin(p.roll * Math.PI), root = new Frame(gfx, x, y, p.a, tint);
   legs(root, rig.walk, p.x, p.y, p.a, 'leg', 'boot', [0.12, 0.12], rig.heading.x);
   const breath = Math.sin(rig.time * 2.1) * 0.3, f = root.turned(rig.whirl, rig.sway.x + rig.lean.x + dip * 4, rig.sway.y + rig.lean.y, 1 - dip * 0.08), t = rig.twist.x;
@@ -259,7 +259,7 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
     for (const [h, side] of [[hand, 1], [off, -1]] as const) if (two || side > 0) f.put('fist', h.x, h.y, 21, { rot: two ? -side * 0.9 : a, sx: two ? 0.72 : 0.9 });
   }
   f.put('cap', 4 + breath * 0.3, p.rifle ? 1.4 : 0, 21);
-  extra();
+  extra(f.turned(t));
 }
 
 // --- people, and what each kind of infection has made of them ---
