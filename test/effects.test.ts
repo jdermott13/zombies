@@ -90,8 +90,8 @@ describe('weapon effects', () => {
     };
     const kills = run(0.1), none = run(1000);
     expect(kills.kills).toBeGreaterThan(0);
-    // Half a second each, less the moment before its next bite.
-    expect(kills.caught / kills.kills).toBeGreaterThan(8);
+    // Half a second each, less the moment before its next bite. A heavy one tears through instead.
+    if (new Game(4, 8).arsenal.bladeGear.wind) expect(kills.caught).toBe(0); else expect(kills.caught / kills.kills).toBeGreaterThan(8);
     expect(none.caught).toBe(0);
   });
   it('clear away once the shooting stops', () => {
