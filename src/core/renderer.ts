@@ -53,7 +53,7 @@ void main(){
   float a=h(w), m=smoothstep(.42,.6,noise(w*.012));
   // Worn earth, water, undergrowth and rock, with their edges broken up so nothing looks drawn with a ruler.
   vec2 j=vec2(noise(w*.13),noise(w*.13+40.))-.5; vec4 g=texture(uLand,(w+j*16.)/uWorld);
-  vec3 c=mix(vec3(.21,.17,.13),vec3(.13,.17,.11),m*(1.-g.r));
+  vec3 c=mix(vec3(.21,.17,.13),vec3(.165,.15,.105),m*(1.-g.r));
   c=mix(c,vec3(.27,.22,.165),g.r*.85); c=mix(c,vec3(.24,.24,.235),smoothstep(.3,1.,g.a)*.8); c*=.6+.8*a;
   float z=0., amp=2.2, wetness=0.;
   float brush=smoothstep(.44,.6,g.b);

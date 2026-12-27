@@ -65,22 +65,6 @@ export function bush(seed: number) {
   if (seed === 1) for (let i = 0; i < 12; i++) q.blob(d.in(-14, 14), d.in(-11, 11), 0.9, 0.9, 14, 1, hex('4c1717'), { gloss: 0.8 });
   return q;
 }
-/** Bramble grown shut: a dark bank bound up in thorned canes, longer than it is deep. It only ever grows where nobody can walk. */
-export function bramble(seed: number) {
-  const q = new Clay(84, 60), d = new Dice(610 + seed), leaf = [hex('1b2619'), hex('22281a'), hex('18221c')][seed % 3];
-  for (let i = 0; i < 420; i++) { const a = d.in(0, TAU), r = Math.sqrt(d.next()), x = Math.cos(a) * r * 33, y = Math.sin(a) * r * 18, z = 16 * (1 - r * r * 0.75) + d.in(-3, 2); q.blob(x, y, d.in(1.6, 2.9), d.in(1, 1.7), Math.max(0.5, z), 1.2, dim(mix(leaf, hex('4a3320'), d.next() < 0.14 ? 0.8 : 0), d.in(0.45, 0.85) + z * 0.022), { gloss: 0.15 }, d.in(0, TAU)); }
-  for (let i = 0; i < 22; i++) {
-    // Canes spring from the bank, arch along or across it, and dive back in. A few whip out over the open ground.
-    const wild = i % 5 === 0, x = d.in(-26, 26), y = d.in(-11, 11), a = wild ? d.in(0, TAU) : (d.next() < 0.5 ? Math.PI : 0) + d.in(-0.75, 0.75), l = wild ? d.in(16, 23) : d.in(20, 40), bow = d.in(-0.9, 0.9), top = d.in(17, 25), n = Math.round(l / 3.4);
-    const c = mix(hex('75624f'), hex('4e3d33'), d.next()), pts: [number, number, number, number][] = [];
-    let u = x - Math.cos(a) * l * 0.5, v = y - Math.sin(a) * l * 0.5;
-    if (wild) { u = x; v = y; }
-    for (let k = 0; k <= n; k++) { const t = k / n, g = a + bow * (t - 0.5) * 2; pts.push([clamp(u, -40, 40), clamp(v, -28, 28), 1.3 - t * 0.7, 4 + (top - 4) * Math.sin(Math.PI * (0.12 + t * 0.8))]); u += Math.cos(g) * l / n; v += Math.sin(g) * l / n; }
-    q.path(pts, (_x, _y, t) => dim(c, 0.55 + t.dome * 0.55), { id: 2, gloss: 0.2 });
-    for (let k = 1; k < n; k++) { const [px, py, , z] = pts[k], g = Math.atan2(pts[k + 1][1] - py, pts[k + 1][0] - px) + (k % 2 ? 1.15 : -1.15); q.limb(px, py, 0.6, z, px + Math.cos(g) * 3.2, py + Math.sin(g) * 3.2, 0.12, z + 1, hex('a08c70'), { id: 2, gloss: 0.3 }); }
-  }
-  return q;
-}
 export function grass(seed: number) {
   const q = new Clay(34, 28), d = new Dice(250 + seed), c = [hex('5a5430'), hex('454c28')][seed % 2];
   for (let i = 0; i < 80; i++) { const x = d.in(-10, 10), y = d.in(-7, 7), a = d.in(0, TAU), l = d.in(3, 7); q.limb(x, y, 0.5, 1.5, x + Math.cos(a) * l, y + Math.sin(a) * l, 0.15, d.in(3, 6), dim(c, d.in(0.5, 1.15))); }

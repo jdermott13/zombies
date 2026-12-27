@@ -313,6 +313,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     const x = i % cols, y = Math.floor(i / cols);
     if (!hard[i] || x < 4 || y < 4 || x > cols - 5 || y > rows - 5) walk[i] = 0;
   }
+  trim(walk, hard, cols, rows);
   fill(walk, hard, cols);
   const terrain: Terrain = { cols, rows, walk: scaled(signedDistance(walk, cols, rows)), hard: scaled(signedDistance(hard, cols, rows)), wet, pixels: new Uint8Array(n * 4), tracks };
 
@@ -351,8 +352,39 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links);
   return { map, arena: new Arena(map) };
 }
+/**
+ * Opens the thin tongues and scraps of growth that stick out over open ground. Too narrow for a tree, they looked like
+ * something to walk over. A narrow strip that keeps two places apart stays, and `grow` puts trees along it.
+ */
+function trim(walk: Uint8Array, hard: Uint8Array, cols: number, rows: number, narrow = 5) {
+  const deep = signedDistance(walk, cols, rows), core = new Uint8Array(walk.length);
+  for (let i = 0; i < core.length; i++) core[i] = Number(!walk[i] && deep[i] <= -narrow);
+  const reach = signedDistance(core, cols, rows), thin = (i: number) => !walk[i] && hard[i] === 1 && reach[i] < -narrow - 0.5, seen = new Uint8Array(walk.length);
+  const edge = (i: number) => { const x = i % cols, y = Math.floor(i / cols); return x < 8 || y < 8 || x > cols - 9 || y > rows - 9; };
+  const around = [-1, 1, -cols, cols, -cols - 1, 1 - cols, cols - 1, cols + 1];
+  for (let s = 0; s < walk.length; s++) if (!seen[s] && !edge(s) && thin(s)) {
+    const cells = [s], held = new Set<number>();
+    let framed = false;
+    seen[s] = 1;
+    for (const c of cells) for (const o of around) {
+      const q = c + o;
+      if (edge(q)) framed = true;
+      else if (thin(q)) { if (!seen[q]) { seen[q] = 1; cells.push(q); } }
+      else if (!walk[q]) held.add(q);
+    }
+    // Held in one place it is a tongue. Held in two it is a strip with something on either side.
+    let ends = 0;
+    for (const h of held) {
+      ends++;
+      const run = [h];
+      held.delete(h);
+      for (const c of run) for (const o of around) if (held.delete(c + o)) run.push(c + o);
+    }
+    if (!framed && ends < 2) for (const c of cells) walk[c] = 1;
+  }
+}
 /** Opens the scraps of ground nobody could enter that are too small to look like a thicket, such as the middle of a broad pen. */
-function fill(walk: Uint8Array, hard: Uint8Array, cols: number, small = 160) {
+function fill(walk: Uint8Array, hard: Uint8Array, cols: number, small = 420) {
   const seen = new Uint8Array(walk.length);
   for (let s = 0; s < walk.length; s++) if (!walk[s] && !seen[s]) {
     const cells = [s];
@@ -421,31 +453,27 @@ function grow(map: WorldMap, rng: Rng, noise: Noise, bare: Uint8Array) {
   };
   /** Nothing takes root in the road, even past where anyone can walk. */
   const road = (x: number, y: number) => bare[Math.floor(y / FIELD) * t.cols + Math.floor(x / FIELD)] === 1;
-  // Bramble closes every edge the player can't cross, in one unbroken line, and grows nowhere else.
-  const line = new Map<number, Pt[]>(), solid = map.blocks.filter((b) => !b.gate), patch = (x: number, y: number) => Math.floor(y / 30) * 9999 + Math.floor(x / 30);
-  const closed = (x: number, y: number, apart: number) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (line.get(patch(x + i * 30, y + j * 30))?.some((p) => Math.hypot(p.x - x, p.y - y) < apart)) return true; return false; };
-  // First a step back from the edge, then in the corners and thin tongues too narrow to have any depth.
-  for (const [deep, near, firm, apart] of [[-22, -11, 8, 24], [-14, -3, 1, 21]]) for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) {
-    const c = j * t.cols + i, d = t.walk[c], x = (i + 0.5) * FIELD + rng.range(-3, 3), y = (j + 0.5) * FIELD + rng.range(-3, 3);
-    if (d > near || d < deep || t.hard[c] < firm || road(x, y) || closed(x, y, apart)) continue;
-    if (solid.some((b) => Math.abs(b.x - x) < 240 && Math.abs(b.y - y) < 240 && blockDistance(b, x, y) < 6)) continue;
-    const k = patch(x, y), here = line.get(k);
-    if (here) here.push({ x, y }); else line.set(k, [{ x, y }]);
-    // Laid along the edge, so one bank runs into the next.
-    const e = (a: number, b: number) => sample(t, t.walk, x + a, y + b), along = Math.atan2(e(20, 0) - e(-20, 0), -(e(0, 20) - e(0, -20)));
-    map.decor.push({ kind: 'bramble', x, y, r: rng.range(25, 31) * (near < -5 ? 1 : 0.8), a: along + rng.range(-0.25, 0.25) });
-  }
   for (let i = 0; i < map.w * map.h / 2050; i++) {
     const x = rng.range(10, map.w - 10), y = rng.range(10, map.h - 10), d = sample(t, t.walk, x, y);
     if (d > -28 || sample(t, t.hard, x, y) < 24 || !spaced(x, y, 78 + 95 * Math.max(0, noise(x / 230, y / 230) - 0.35)) || road(x, y)) continue;
     grid[Math.floor(y / size) * cols + Math.floor(x / size)].push({ x, y });
     map.blocks.push({ kind: 'tree', x, y, r: rng.range(10, 16), hw: 0, hh: 0, a: rng.range(0, 6) });
   }
+  // A stretch of growth with no tree near its edge reads as ground to walk on, so none is left without one.
+  for (let j = 4; j < t.rows - 4; j++) for (let i = 4; i < t.cols - 4; i++) {
+    const c = j * t.cols + i, d = t.walk[c], x = (i + 0.5) * FIELD + rng.range(-4, 4), y = (j + 0.5) * FIELD + rng.range(-4, 4);
+    if (d > -14 || d < -60 || t.hard[c] < 24 || road(x, y)) continue;
+    // In a strip too thin for a full tree, a slim one stands along the middle.
+    const middle = [-2, -1, 1, 2].every((o) => t.walk[c + o] >= d && t.walk[c + o * t.cols] >= d);
+    if ((d > -28 && !middle) || !spaced(x, y, 86)) continue;
+    grid[Math.floor(y / size) * cols + Math.floor(x / size)].push({ x, y });
+    map.blocks.push({ kind: 'tree', x, y, r: d > -28 ? rng.range(9, 11) : rng.range(10, 15), hw: 0, hh: 0, a: rng.range(0, 6) });
+  }
   for (let i = 0; i < map.w * map.h / 900; i++) {
     const x = rng.range(0, map.w), y = rng.range(0, map.h), d = sample(t, t.walk, x, y), h = sample(t, t.hard, x, y);
     if (h < 8) { if (h > -14 && sample(t, t.wet, x, y) < 0.1 && x > 40 && y > 40 && x < map.w - 40 && y < map.h - 40) map.decor.push({ kind: 'crag', x, y, r: rng.range(8, 19), a: rng.range(0, 6) }); continue; }
-    // Softer growth stays well behind the bramble, so it never looks like something to push through.
-    if (d < -40 && d > -190 && rng.chance(0.3) && !road(x, y)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
+    // Thickest right along the edge, where it has to read as a barrier.
+    if (d < -4 && d > -170 && rng.chance(d > -34 ? 1 : 0.22) && !road(x, y)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
   }
 }
 function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Float32Array, rock: Float32Array, bare: Uint8Array) {
