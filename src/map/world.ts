@@ -29,6 +29,8 @@ export interface Terrain {
   wet: Float32Array;
   /** For drawing: worn earth, water, undergrowth, rock. */
   pixels: Uint8Array;
+  /** For drawing the road's ruts, two values a cell: how far to one side of its middle, and how much of it is road. */
+  tracks: Uint8Array;
 }
 export interface WorldMap {
   w: number;

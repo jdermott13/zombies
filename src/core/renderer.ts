@@ -10,7 +10,7 @@ export interface Light { x: number; y: number; radius: number; r: number; g: num
 export interface Ground {
   w: number; h: number;
   paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean }[];
-  land?: { cols: number; rows: number; pixels: Uint8Array };
+  land?: { cols: number; rows: number; pixels: Uint8Array; tracks: Uint8Array };
 }
 export interface Flashlight { x: number; y: number; angle: number }
 
@@ -32,8 +32,18 @@ float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uLand;
+uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uLand,uTracks;
 ${NOISE}
+// The road as wheels leave it: how deep the rut is here, how far from the middle, and how much of this is road.
+vec3 rut(vec2 w){
+  vec2 t=textureLod(uTracks,w/uWorld,0.).rg; if(t.g<=0.) return vec3(0.);
+  float s=(t.r*255.-128.)/1.4+(noise(w*.012)-.5)*16.+(noise(w*.075+5.)-.5)*7., gauge=36.+(noise(w*.021+70.)-.5)*9.;
+  float d=abs(s)-gauge, deep=exp(-d*d/58.)*(.12+1.1*noise(w*.022+11.))*(.7+.6*noise(w*.16+80.));
+  // An older pair, half filled in, that comes and goes beside the first.
+  float o=abs(s+17.)-gauge, old=exp(-o*o/34.)*smoothstep(.42,.68,noise(w*.009+50.))*.55;
+  float lip=exp(-(abs(d)-14.)*(abs(d)-14.)/22.)*.3;
+  return vec3((max(deep,old)-lip)*t.g,s,t.g);
+}
 float h(vec2 w){ return noise(w*.09)*.6+noise(w*.31)*.4; }
 void main(){
   vec2 w=uCam+vec2(uv.x,1.-uv.y)*uRes; w=floor(w);
@@ -49,6 +59,19 @@ void main(){
   float grit=noise(w*.62+7.), bit=hash(w), strand=noise(vec2(w.x*.9+w.y*.35,w.y*.16-w.x*.05)+20.);
   c*=.84+.2*grit+.14*bit; c=mix(c,vec3(.25,.17,.09),smoothstep(.74,.82,strand)*(1.-g.r*.7)*.45); c=mix(c,vec3(.3,.29,.26),step(.988,bit)*(.3+.7*g.r));
   vec2 n=vec2(h(w+vec2(1,0))-a,h(w+vec2(0,1))-a)*-amp+vec2(noise((w+vec2(1,0))*.62+7.)-grit,noise((w+vec2(0,1))*.62+7.)-grit)*-.45;
+  // The slope comes from the neighbouring pixels, so the road costs one texture read.
+  vec3 road=rut(w); vec2 slope=vec2(dFdx(road.x),-dFdy(road.x));
+  if(road.z>0.){
+    float deep=max(road.x,0.), clod=noise(w*.19+60.);
+    // Weeds hold on between the wheels and along the shoulders, in patches.
+    float weed=(smoothstep(19.,8.,abs(road.y))+smoothstep(50.,62.,abs(road.y)))*smoothstep(.4,.66,noise(w*.028+15.)*.65+clod*.35)*road.z;
+    c=mix(c,vec3(.1,.115,.06)*(.6+.9*grit),weed*.75);
+    c*=1.-.5*deep*(.75+.5*clod); c*=1.+max(-road.x,0.)*.9;
+    n+=slope*5.2;
+    // Rain stands in the deepest stretches: brown and still, nothing like the creek.
+    float pool=smoothstep(.5,.62,deep*(.35+noise(w*.014+33.)))*road.z;
+    c=mix(c,vec3(.085,.07,.052),pool*.85); n=mix(n,vec2(0.),pool*.85); wetness=pool*.7;
+  }
   float water=smoothstep(.05,.15,g.g);
   if(water>0.){
     // Shallow: silty and still, with the bottom showing. Swift: black, broken and shining.
@@ -199,6 +222,7 @@ export class Renderer {
   private world: Ground = { w: 16, h: 16, paint: [] };
   private markScale = 1;
   private land!: WebGLTexture;
+  private tracks!: WebGLTexture;
   private gl: WebGL2RenderingContext;
   private prog!: Record<'ground' | 'shape' | 'decal' | 'marks' | 'light' | 'copy', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
   private data = new Float32Array(MAX_SHAPES * FLOATS);
@@ -296,6 +320,7 @@ export class Renderer {
     this.stamps.length = 0;
     gl.deleteTexture(this.decals);
     gl.deleteTexture(this.land);
+    gl.deleteTexture(this.tracks);
     gl.deleteFramebuffer(this.fbDecals);
     this.ground();
   }
@@ -308,12 +333,17 @@ export class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
     this.land = this.texture(land?.cols ?? 1, land?.rows ?? 1, gl.LINEAR);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, land?.cols ?? 1, land?.rows ?? 1, gl.RGBA, gl.UNSIGNED_BYTE, land?.pixels ?? new Uint8Array(4));
+    // Two bytes a cell, so rows need not end on a multiple of four.
+    this.tracks = this.texture(land?.cols ?? 1, land?.rows ?? 1, gl.LINEAR, 1, gl.RG8);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, land?.cols ?? 1, land?.rows ?? 1, gl.RG, gl.UNSIGNED_BYTE, land?.tracks ?? new Uint8Array(2));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const p of paint) if (!p.boards) this.stamp(p.x, p.y, p.hw, p.hh, p.a, p.c[0], p.c[1], p.c[2], p.round ? 0 : 1);
   }
-  private texture(w: number, h: number, filter: number, levels = 1) {
+  private texture(w: number, h: number, filter: number, levels = 1, format: number = this.gl.RGBA8) {
     const gl = this.gl, t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, format, w, h);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -421,6 +451,7 @@ export class Renderer {
     gl.uniform2f(g.u('uWorld'), this.world.w, this.world.h);
     gl.uniform1f(g.u('uTime'), time % 3600);
     this.bind(1, this.land, g.u('uLand'));
+    this.bind(2, this.tracks, g.u('uTracks'));
     gl.bindVertexArray(this.vaoEmpty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * FLOATS);

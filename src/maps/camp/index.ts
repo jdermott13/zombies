@@ -28,7 +28,10 @@ export const camp: MapPack = {
       return wobble(smooth([a, mid, b], 14), 34, rng.range(280, 420), rng.range(0, 6));
     };
     const start = near(rng, 740, 2770, 230, 200), exit = { x: W + 40, y: rng.range(2750, 3170) };
-    const road = smooth([start, near(rng, 1660, 2880, 140, 230), near(rng, 2740, 2840, 160, 240), near(rng, 3770, 2930, 140, 160), exit], 14);
+    // It winds the way a road does when it was cut round stumps and wet ground, but runs true where the truck stands and through the gate.
+    const lane = smooth([start, near(rng, 1660, 2880, 140, 230), near(rng, 2740, 2840, 160, 240), near(rng, 3770, 2930, 140, 160), exit], 14);
+    const yard = lane.findIndex((p) => p.x > 4060), gate = lane.findIndex((p) => p.x > 4850);
+    const road = [...wobble(lane.slice(0, yard), 38, rng.range(740, 980), rng.range(0, 6)), ...lane.slice(yard, gate), ...wobble(lane.slice(gate), 40, 700, rng.range(0, 6))];
     return {
       pools: [pool], ridges: [ridge], road, roadWidth: 66,
       streams: [{ pts: run(from, pool), r: 24 }, { pts: run(pool, { x: W + 40, y: rng.range(1830, 2280) }), r: 27 }],
