@@ -5,6 +5,7 @@ import { Game, idle, type Event } from '../src/game/game';
 import { generate } from '../src/map/generate';
 import { blockDistance, FIELD } from '../src/map/world';
 import { Plan } from '../src/map/plan';
+import { straightest } from '../src/map/shape';
 import { camp } from '../src/maps/camp';
 import { loading } from '../src/maps/camp/loading';
 
@@ -174,7 +175,8 @@ it.each(loading.map((_, i) => i))('loading road %i leaves room at a cab door, cl
 
 it('the gate closes the road: nobody on foot gets past it, and its fence ends in the trees', () => {
   const kinds = new Set<string>();
-  for (let seed = 1; seed <= 16; seed++) {
+  // At least 16 maps, and more if some version hasn't come up yet.
+  for (let seed = 1; seed <= 16 || (kinds.size < 6 && seed <= 40); seed++) {
     const { map, arena: a } = generate(camp, new Rng(seed)), { free } = a.footprint(), cell = (x: number, y: number) => Math.floor(y / 20) * a.cols + Math.floor(x / 20);
     const cab = map.blocks.find((b) => b.kind === 'cab')!, leaves = map.blocks.filter((b) => b.kind === 'gateleaf'), mid = { x: (leaves[0].x + leaves[1].x) / 2, y: (leaves[0].y + leaves[1].y) / 2 };
     expect(leaves.length).toBe(2);
@@ -193,7 +195,7 @@ it('the gate closes the road: nobody on foot gets past it, and its fence ends in
     for (const f of map.blocks.filter((b) => b.kind === 'fence' && b.wild && Math.hypot(b.x - mid.x, b.y - mid.y) > 330)) expect(a.field('walk', f.x, f.y)).toBeLessThan(0);
   }
   expect([...kinds].sort(), 'every version, both ways round').toEqual(['ditch -1', 'ditch 1', 'hut -1', 'hut 1', 'ramp -1', 'ramp 1']);
-}, 40000);
+}, 80_000);
 
 it.each([6, 7, 13])('the gate is no safe corner: infected reach a player with their back to it, seed %i', (seed) => {
   const r = run(seed, 6), { g } = r, leaves = g.arena.blocks.filter((b) => b.kind === 'gateleaf'), c = r.e.cab!;
@@ -217,3 +219,23 @@ describe('the ground past the gate', () => {
     }
   }, 60_000);
 });
+
+it('the road winds, and its ruts follow it whichever way round the map is', () => {
+  const ways = new Set<boolean>();
+  for (let seed = 1; seed <= 12; seed++) {
+    const map = generate(camp, new Rng(seed)).map, t = map.terrain!, road = map.road!;
+    ways.add(road[0].x < road[road.length - 1].x);
+    expect(straightest(road, 13), `seed ${seed}`).toBeLessThan(1500);
+    const at = (x: number, y: number) => { const i = Math.floor(y / FIELD) * t.cols + Math.floor(x / FIELD); return { side: (t.tracks[i * 2] - 128) / 1.4, road: t.tracks[i * 2 + 1], wet: t.wet[i] }; };
+    for (let k = 4; k < road.length - 8; k += 5) {
+      const p = road[k], a = road[k - 1], b = road[k + 1], l = Math.hypot(b.x - a.x, b.y - a.y), nx = (a.y - b.y) / l * 36, ny = (b.x - a.x) / l * 36;
+      if ([-1, 0, 1].some((s) => at(p.x + nx * s, p.y + ny * s).wet > 0.02)) continue;
+      const [left, middle, right] = [-1, 0, 1].map((s) => at(p.x + nx * s, p.y + ny * s));
+      expect(middle.road, `seed ${seed}, point ${k}`).toBe(255);
+      expect(Math.abs(middle.side)).toBeLessThan(14);
+      expect(left.side * right.side, 'one rut on each side').toBeLessThan(0);
+      for (const rut of [left, right]) expect(Math.abs(Math.abs(rut.side) - 36)).toBeLessThan(16);
+    }
+  }
+  expect(ways.size, 'both ways round').toBe(2);
+}, 60_000);

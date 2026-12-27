@@ -286,7 +286,8 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     level(plan.placed(at.x, at.y, rng.range(0, 6.28), false), 40, at.x, at.y, 130, 130);
   }
   // The road runs on past the end of the walkable ground, so the way out can be seen.
-  land.road.forEach((p) => each(p.x, p.y, 70, 70, (i, x, y) => { worn[i] = Math.max(worn[i], clamp((62 - Math.hypot(x - p.x, y - p.y)) / 44, 0, 1)); }));
+  land.road.forEach((p) => each(p.x, p.y, 78, 78, (i, x, y) => { worn[i] = Math.max(worn[i], clamp((62 + (noise(x / 46 + 9, y / 46) - 0.5) * 30 - Math.hypot(x - p.x, y - p.y)) / 30, 0, 1)); }));
+  const tracks = ruts(land.road, wet, each);
 
   // Quick water shows it: white streaks along the current, and broken rock down both banks and across the pond's mouth.
   const isSwift = (x: number, y: number) => swift[clamp(Math.floor(y / FIELD), 0, rows - 1) * cols + clamp(Math.floor(x / FIELD), 0, cols - 1)] === 1;
@@ -304,7 +305,11 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     const x = i % cols, y = Math.floor(i / cols);
     if (!hard[i] || x < 4 || y < 4 || x > cols - 5 || y > rows - 5) walk[i] = 0;
   }
-  const terrain: Terrain = { cols, rows, walk: scaled(signedDistance(walk, cols, rows)), hard: scaled(signedDistance(hard, cols, rows)), wet, pixels: new Uint8Array(n * 4) };
+  const terrain: Terrain = { cols, rows, walk: scaled(signedDistance(walk, cols, rows)), hard: scaled(signedDistance(hard, cols, rows)), wet, pixels: new Uint8Array(n * 4), tracks };
+
+  // A fence that runs off into the woods has to reach them, not stop in the middle of a clearing.
+  const wild = blocks.filter((b) => b.wild), joined = (b: Block) => wild.filter((o) => o !== b && gap(o, b) < o.hw + b.hw + 14).length;
+  need(wild.every((b) => joined(b) > 1 || sample(terrain, terrain.walk, b.x, b.y) < 0), 'fence ends in the open');
 
   // Blockages, dearer the further they are from the start.
   const depth = distances(pack, links);
@@ -415,6 +420,21 @@ function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Floa
     t.pixels[i * 4 + 3] = rock[i] * 255;
   }
 }
+/** Where the wheels have run: each cell near the road learns how far it lies to one side of the middle. */
+function ruts(road: Pt[], wet: Float32Array, each: (x: number, y: number, rx: number, ry: number, fn: (i: number, px: number, py: number) => void) => void) {
+  const tracks = new Uint8Array(wet.length * 2), near = new Float32Array(wet.length).fill(Infinity);
+  road.forEach((p, k) => {
+    const a = road[Math.max(0, k - 1)], b = road[Math.min(road.length - 1, k + 1)], l = gap(a, b) || 1;
+    each(p.x, p.y, 90, 90, (i, x, y) => {
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d >= near[i] || d > 90) return;
+      near[i] = d;
+      tracks[i * 2] = clamp(128 + ((x - p.x) * (a.y - b.y) + (y - p.y) * (b.x - a.x)) / l * 1.4, 0, 255);
+      tracks[i * 2 + 1] = wet[i] > 0.02 ? 0 : clamp((78 - d) / 22, 0, 1) * 255;
+    });
+  });
+  return tracks;
+}
 /** Flips the finished map, so the same bones never sit the same way round every run. */
 function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: Link[]) {
   if (!fx && !fy) return;
@@ -437,5 +457,5 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
     for (let y = 0; y < t.rows; y++) for (let x = 0; x < t.cols; x++) for (let k = 0; k < wide; k++) out[(y * t.cols + x) * wide + k] = f[((fy ? t.rows - 1 - y : y) * t.cols + (fx ? t.cols - 1 - x : x)) * wide + k];
     return out;
   };
-  t.walk = flip(t.walk, 1); t.hard = flip(t.hard, 1); t.wet = flip(t.wet, 1); t.pixels = flip(t.pixels, 4);
+  t.walk = flip(t.walk, 1); t.hard = flip(t.hard, 1); t.wet = flip(t.wet, 1); t.pixels = flip(t.pixels, 4); t.tracks = flip(t.tracks, 2);
 }
