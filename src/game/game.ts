@@ -5,6 +5,7 @@ import { blockDistance, type Gate, type Station, type WorldMap } from '../map/wo
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
 import { Shop } from './shop';
+import { terms, type ContractId } from './contracts';
 import { PARTS, type Part, type Use } from './parts';
 import { INFECTED, bossRound, canStart, connects, type Kind } from './infected';
 import type { Haul, HaulSign, Job, Move } from './boss';
@@ -19,6 +20,8 @@ export type Limb = 'head' | 'arm' | 'leg';
 export type Event =
   | { t: 'shot'; a: number; kick: number }
   | { t: 'fx'; name: 'beam' | 'breath' | 'grind' | 'saw' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
+  /** A trophy doing its part. */
+  | { t: 'trophy'; what: 'stab' | 'roar' | 'saw' | 'maul'; x: number; y: number; a: number }
   | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'escape' }
   | { t: 'swing'; hit: boolean }
   /** A heavy blade going up, how long before it falls, and the swing being thrown away in between. */
@@ -64,6 +67,8 @@ export interface Hit {
   dot?: boolean;
   /** A glancing blade hit: it wounds, but never staggers, shoves or stops an attack. */
   light?: boolean;
+  /** Can't finish off someone already attacking, so what an upgrade does by itself never saves the player from a blow. */
+  spare?: boolean;
   /** Takes a limb even though it isn't the hatchet. */
   cut?: boolean;
 }
@@ -95,6 +100,11 @@ export class Game {
   readonly arsenal = new Arsenal(this);
   readonly shop = new Shop(this);
   bandages: { x: number; y: number }[] = [];
+  /** Contracts taken on for this run, and what they add up to. */
+  contracts: readonly ContractId[] = [];
+  terms = terms([]);
+  /** Health the infection has been given. It never comes back. */
+  given = 0;
   scrip = 0;
   kills = 0;
   round = 0;
@@ -148,12 +158,29 @@ export class Game {
     for (let r = 1; r < round; r++) this.scrip += Game.size(r) * SCRIP.kill + SCRIP.clear;
   }
   emit(e: Event) { this.events.push(e); }
+  /** Takes on contracts. Only before the run begins. */
+  sign(ids: readonly ContractId[]) {
+    this.contracts = ids;
+    this.terms = terms(ids);
+    if (this.terms.dark) this.lit = false;
+  }
+  /** The most health there can be now. */
+  get fit() { return MAX_HP - this.given; }
+  /** Gives one health to the infection for good. The last can't be given. */
+  give() {
+    if (this.fit <= 1) return false;
+    this.given++;
+    this.player.hp = Math.min(this.player.hp, this.fit);
+    return true;
+  }
+  /** What a way through costs on this run, given its plain price. */
+  toll(price: number) { return price * this.terms.toll; }
   /** Whether the fog has closed in. */
-  get thick() { return !this.solo && fogRound(this.round); }
-  get healthy() { return this.player.hp >= MAX_HP; }
+  get thick() { return !this.solo && (fogRound(this.round) || (this.terms.fog && this.round > 0 && !bossRound(this.round))); }
+  get healthy() { return this.player.hp >= this.fit; }
   heal(n: number) {
     const p = this.player;
-    p.hp = Math.min(MAX_HP, p.hp + n);
+    p.hp = Math.min(this.fit, p.hp + n);
     this.emit({ t: 'fx', name: 'heal', x: p.x, y: p.y });
   }
   /** The station within arm's reach, if any. */
@@ -174,8 +201,8 @@ export class Game {
   /** Pays to clear the blockage in reach. */
   unblock() {
     const gate = this.barrier;
-    if (!gate || this.scrip < gate.price) return false;
-    this.scrip -= gate.price;
+    if (!gate || this.scrip < this.toll(gate.price)) return false;
+    this.scrip -= this.toll(gate.price);
     this.arena.open(gate);
     this.navClock = 0;
     this.emit({ t: 'open', gate });
@@ -287,11 +314,11 @@ export class Game {
   }
 
   // --- damage ---
-  damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, cut: rip }: Hit) {
+  damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, spare, cut: rip }: Hit) {
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
-    f.hp -= n;
+    f.hp -= spare && (f.windup > 0 || f.lunge > 0) ? Math.min(n, f.hp - 0.1) : n;
     if (!dot) {
       f.flash = 0.09;
     }
@@ -326,7 +353,7 @@ export class Game {
   kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
     this.kills++;
-    if (!f.risen) this.scrip += SCRIP.kill + (f.elite ? ELITE_PAY : 0);
+    if (!f.risen) this.scrip += SCRIP.kill * this.terms.pay + (f.elite ? ELITE_PAY : 0);
     this.arsenal.killed(f, blade);
     if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
     // The body goes down into the ones beside it, so a kill from the swing itself opens a gap. Attacks already under way still come.
@@ -478,7 +505,7 @@ export class Game {
     if (this.rest > 0) {
       if ((this.rest -= dt) > 0) return;
       this.round++;
-      this.toSpawn = Game.size(this.round);
+      this.toSpawn = Math.round(Game.size(this.round) * this.terms.crowd);
       this.spawnClock = 0.4;
       this.emit({ t: 'round', n: this.round });
     }
@@ -487,7 +514,7 @@ export class Game {
       this.spawnClock = this.rng.range(0.5, 1.5) * Math.max(0.35, 1 - this.round * 0.04);
     } else if (this.toSpawn === 0 && this.foes.length === 0) {
       this.scrip += SCRIP.clear;
-      this.rest = REST;
+      this.rest = REST * this.terms.rest;
       this.emit({ t: 'clear' });
     }
   }

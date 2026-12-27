@@ -23,6 +23,9 @@ export interface GunBuild {
   shardPower: number;
   /** What fusions add, by how many of each are owned. `fusions.ts` does the work. */
   fused: Record<GunFusion, number>;
+  /** What trophies add, by how many of each are owned. `trophies.ts` says what they are and the arsenal does the work. */
+  pike: number;
+  roar: number;
 }
 export interface BladeBuild {
   form: 'swing' | 'saw' | 'rush';
@@ -49,6 +52,8 @@ export interface BladeBuild {
   /** How many swings one kill feeds. */
   fed: number;
   fused: Record<BladeFusion, number>;
+  sawyer: number;
+  paw: number;
 }
 
 type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr';
@@ -142,12 +147,34 @@ const FUSED = {
   whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'chainsaw'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
 } satisfies Record<string, Upgrade & { of: readonly [PlainId, PlainId] }>;
 export type FusedId = keyof typeof FUSED;
-export type UpgradeId = PlainId | FusedId;
+
+/** How hard a trophy hits next to a shot or a cut, and how often each one comes. */
+export const PIKE = { reach: 125, wide: 16, every: 1.1, hit: (n: number) => 0.5 + 0.5 * n } as const;
+export const ROAR = { every: 6, range: 135, reel: 0.7, hit: (n: number) => 0.3 + 0.5 * n } as const;
+export const SAWYER = { time: 2, tick: 0.2, hit: (n: number) => 0.3 + 0.3 * n } as const;
+export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
+/**
+ * Parts of a boss, worn like any other upgrade and just as useful alone. They belong to no fusion. Each is cut from the boss itself,
+ * and now and then one grows at a station. The hatchet's keep the hatchet's two rules above. A new boss adds its own here.
+ */
+const TROPHY = {
+  pikemansArm: { weapon: 'rifle', boss: 'haul', name: "Pikeman's Arm", layer: 'pattern', text: 'A dead man\u2019s arm under the barrel. Fire with something close ahead and it runs a pike through everything in line.', tint: [0.62, 0.5, 0.36], level: (n) => `Hits ${Math.round(PIKE.hit(n) * 100)}% as hard as a shot, about once a second`, apply(b, n) { b.pike = n; } },
+  bearsLungs: { weapon: 'rifle', boss: 'haul', name: "Bear's Lungs", layer: 'pattern', text: 'Every sixth round leaves the gun as a roar. It throws back everything close and leaves it reeling.', tint: [0.5, 0.24, 0.2], level: (n) => `The roar hits ${Math.round(ROAR.hit(n) * 100)}% as hard as a shot`, apply(b, n) { b.roar = n; } },
+  sawyersArm: { weapon: 'hatchet', boss: 'haul', name: "Sawyer's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. Whoever you cut, it goes on sawing at for two seconds, while they stay in reach.', tint: [0.56, 0.52, 0.44], level: (n) => `Does ${Math.round(SAWYER.hit(n) * 100)}% of a cut every second`, apply(b, n) { b.sawyer = n; } },
+  bearsPaw: { weapon: 'hatchet', boss: 'haul', name: "Bear's Paw", layer: 'numbers', text: 'Hold the blade still for a second, and the next swing comes down like the bear\u2019s.', tint: [0.36, 0.22, 0.14], level: (n) => `+${100 * n}% damage on a swing you waited for`, apply(b, n) { b.paw = n; } },
+} satisfies Record<string, Upgrade & { boss: string }>;
+export type TrophyId = keyof typeof TROPHY;
+export type UpgradeId = PlainId | FusedId | TrophyId;
 /** Everything that can be owned. */
-export const UPGRADES: Record<UpgradeId, Upgrade> = { ...PLAIN, ...FUSED };
+export const UPGRADES: Record<UpgradeId, Upgrade> = { ...PLAIN, ...FUSED, ...TROPHY };
 /** What the stations offer. Fused upgrades only come from the still. */
 export const ALL = Object.keys(PLAIN) as PlainId[];
 export const FUSIONS = Object.keys(FUSED) as FusedId[];
+export const TROPHIES = Object.keys(TROPHY) as TrophyId[];
+export const isTrophy = (id: UpgradeId): id is TrophyId => id in TROPHY;
+/** The parts that can be cut from one boss. */
+export const trophiesOf = (boss: string) => TROPHIES.filter((id) => TROPHY[id].boss === boss);
+export const trophiesFor = (w: WeaponId) => TROPHIES.filter((id) => UPGRADES[id].weapon === w);
 export const upgradesFor = (w: WeaponId) => ALL.filter((id) => UPGRADES[id].weapon === w);
 export const fusionsFor = (w: WeaponId) => FUSIONS.filter((id) => UPGRADES[id].weapon === w);
 /** The two upgrades a fusion is made from, or nothing if it isn't one. */
@@ -170,8 +197,8 @@ export function fuse(owned: UpgradeId[], id: FusedId) {
 
 /** Builds both weapons from everything owned, in the order it was bought: the newest form leads. */
 export function compile(owned: readonly UpgradeId[]) {
-  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0 } };
-  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0 } };
+  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0 }, pike: 0, roar: 0 };
+  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0 }, sawyer: 0, paw: 0 };
   const count = new Map<UpgradeId, number>();
   for (const id of owned.flatMap((o): UpgradeId[] => [...partsOf(o) ?? [], o])) {
     count.set(id, (count.get(id) ?? 0) + 1);

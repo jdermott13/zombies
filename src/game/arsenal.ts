@@ -4,7 +4,7 @@ import { BEHEAD } from './boss';
 import { BLADES, FIRST, GUNS, type Kit } from './gear';
 import { girth } from './infected';
 import { Fusions } from './fusions';
-import { UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
+import { PAW, PIKE, ROAR, SAWYER, UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
 
 /** What a shot and a cut do before any weapon or upgrade changes them. */
 const SHOT = 2, CUT = 2.5;
@@ -60,7 +60,7 @@ export class Arsenal {
   clouds: Cloud[] = [];
   patches: Patch[] = [];
   /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
-  readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0 };
+  readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0, stabs: 0, roars: 0, saws: 0, mauls: 0 };
   readonly fusions: Fusions;
   /** Swings the last kill still feeds. */
   private feeds = 0;
@@ -69,6 +69,13 @@ export class Arsenal {
   private bursts: { x: number; y: number; depth: number }[] = [];
   private depth = 0;
   private spent = 0;
+  /** Until the pike can run something through again, and rounds fired toward the next roar. */
+  private stabbed = 0;
+  private breath = 0;
+  /** Who the arm out of your back is sawing at, and for how much longer. */
+  prey?: { f: Foe; t: number; tick: number };
+  /** How long the blade has been held still. */
+  still = 0;
   private pulse = 0;
   private grind = 0;
   /** Whether the swing under way has touched the boss. */
@@ -86,8 +93,9 @@ export class Arsenal {
     this.ammo = this.gunGear.capacity;
   }
 
-  add(id: UpgradeId) {
-    this.owned.push(id);
+  /** Grows an upgrade on, as many stacks deep as asked. */
+  add(id: UpgradeId, deep = 1) {
+    for (let i = 0; i < deep; i++) this.owned.push(id);
     Object.assign(this, compile(this.owned));
   }
 
@@ -95,6 +103,9 @@ export class Arsenal {
   fuse(id: FusedId) {
     if (fuse(this.owned, id)) Object.assign(this, compile(this.owned));
   }
+
+  /** Whether the next swing has been waited for long enough to come down like the bear's. */
+  get mauling() { return this.blade.paw > 0 && this.still >= PAW.wait; }
 
   attack() {
     if (this.g.weapon === 'rifle') this.fire();
@@ -138,6 +149,9 @@ export class Arsenal {
   update(dt: number) {
     this.cool = Math.max(0, this.cool - dt);
     this.swing = Math.max(0, this.swing - dt);
+    this.stabbed = Math.max(0, this.stabbed - dt);
+    this.worry(dt);
+    if (this.g.weapon === 'rifle' || (this.cool <= 0 && !this.raised && !this.dash)) this.still += dt;
     this.spinning = Math.max(0, this.spinning - dt);
     this.harvest = Math.max(0, this.harvest - dt);
     this.sawing = Math.max(0, this.sawing - dt);
@@ -163,17 +177,18 @@ export class Arsenal {
     this.tally.shots++;
     if (gun.form === 'lamp') {
       this.cool = TICK / gun.rate;
-      if ((this.spent += this.cool * gun.rate ** 0.5) >= held.burn) { this.spent -= held.burn; this.ammo--; }
+      if ((this.spent += this.cool * gun.rate ** 0.5) >= held.burn) { this.spent -= held.burn; this.use(); }
       g.makeNoise(held.loud * 0.6);
       this.fan((a) => {
         const end = this.trace(p.x, p.y, a, { kind: 'beam', range: 330, damage: (0.62 + gun.add * 0.3) * gun.power * held.beam, push: 14 });
         if (gun.lung && this.pulse % 4 === 0) this.breathe(end.x, end.y, 0, 0, 0.6 * gun.lung * held.beam);
       });
       if (this.pulse++ % 5 === 0) this.spit();
+      this.stab();
       g.emit({ t: 'fx', name: 'beam', x: p.x, y: p.y });
       return;
     }
-    this.ammo--;
+    this.use();
     g.makeNoise(held.loud);
     if (gun.form === 'lung') {
       this.cool = held.breath / gun.rate;
@@ -185,6 +200,37 @@ export class Arsenal {
       g.emit({ t: 'shot', a: p.a, kick: gun.kick });
     }
     this.spit();
+    this.stab();
+  }
+  /** Spends one round, whatever form it leaves in, so every sixth is a roar for all of them. */
+  private use() {
+    this.ammo--;
+    if (this.gun.roar && ++this.breath >= ROAR.every) { this.breath = 0; this.roar(); }
+  }
+  /** What a trophy's blow is measured against: one ordinary shot from this gun with this build. */
+  private get blow() { return (SHOT + this.gun.add) * this.gunGear.heft * this.gun.power; }
+  private roar() {
+    const { g } = this, p = g.player, n = this.blow * ROAR.hit(this.gun.roar);
+    this.tally.roars++;
+    g.emit({ t: 'trophy', what: 'roar', x: p.x, y: p.y, a: p.a });
+    for (const f of [...g.foes]) {
+      const a = Math.atan2(f.y - p.y, f.x - p.x);
+      if (Math.hypot(f.x - p.x, f.y - p.y) > ROAR.range + girth(f, a + Math.PI) || !g.arena.clear(p.x, p.y, f.x, f.y)) continue;
+      this.shot(f, n, a, 'body', 0, false, 330);
+      if (!f.haul) f.stagger = Math.max(f.stagger, ROAR.reel);
+    }
+  }
+  /** The pike under the barrel. It only comes out for someone close enough to be run through. */
+  private stab() {
+    const { g, gun } = this, p = g.player, c = Math.cos(p.a), s = Math.sin(p.a);
+    if (!gun.pike || this.stabbed > 0) return;
+    const line = g.foes.map((f) => { const dx = f.x - p.x, dy = f.y - p.y; return { f, on: dx * c + dy * s, off: dx * s - dy * c }; })
+      .filter(({ f, on, off }) => on > 0 && on < PIKE.reach + girth(f, p.a + Math.PI) && Math.abs(off) < PIKE.wide + girth(f, p.a + Math.PI / 2) && g.arena.clear(p.x, p.y, f.x, f.y));
+    if (!line.length) return;
+    this.stabbed = PIKE.every;
+    this.tally.stabs++;
+    g.emit({ t: 'trophy', what: 'stab', x: p.x, y: p.y, a: p.a });
+    for (const { f, off } of line) this.shot(f, this.blow * PIKE.hit(gun.pike), p.a, 'body', off, false, 240);
   }
   /** Runs once per barrel. The first always goes exactly where you aim, and the rest open out on alternate sides. */
   private fan(each: (a: number, main: boolean) => void) {
@@ -357,7 +403,9 @@ export class Arsenal {
   }
   /** The strength of a whole swing. A kill just before it is spent here: once, unless a fusion makes it last. */
   private might() {
-    const m = this.harvest > 0 ? 1 + 0.6 * this.blade.harvest : 1;
+    let m = this.harvest > 0 ? 1 + 0.6 * this.blade.harvest : 1;
+    if (this.mauling) { m *= PAW.hit(this.blade.paw); this.tally.mauls++; this.g.emit({ t: 'trophy', what: 'maul', x: this.g.player.x, y: this.g.player.y, a: this.g.player.a }); }
+    this.still = 0;
     if (--this.feeds <= 0) this.harvest = 0;
     return m;
   }
@@ -463,6 +511,18 @@ export class Arsenal {
     if (g.chopBodies((x, y) => inside(x, y, 0), a)) hit = true;
     return hit;
   }
+  /** The arm out of your back goes on sawing at whoever the swing last cut, for as long as they stay within the blade's own reach. */
+  private worry(dt: number) {
+    const { g, blade, prey } = this, p = g.player;
+    if (!prey) return;
+    const { f } = prey, d = Math.hypot(f.x - p.x, f.y - p.y), a = Math.atan2(f.y - p.y, f.x - p.x);
+    if ((prey.t -= dt) <= 0 || f.hp <= 0 || !g.foes.includes(f) || d > this.reach + girth(f, a + Math.PI) - 8 || !g.arena.clear(p.x, p.y, f.x, f.y)) { this.prey = undefined; return; }
+    if ((prey.tick -= dt) > 0) return;
+    prey.tick += SAWYER.tick;
+    this.tally.saws++;
+    g.damage(f, { n: (CUT + blade.add) * this.bladeGear.heft * blade.power * SAWYER.hit(blade.sawyer) * SAWYER.tick, a, zone: 'body', side: 0, blade: true, dot: true, spare: true });
+    g.emit({ t: 'trophy', what: 'saw', x: f.x, y: f.y, a });
+  }
   private pull(f: Foe, k: number) {
     const p = this.g.player, d = Math.hypot(p.x - f.x, p.y - f.y);
     this.tally.pulls++;
@@ -486,6 +546,7 @@ export class Arsenal {
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
     const n = (CUT + blade.add) * this.bladeGear.heft * blade.power * power * edge * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
     g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light });
+    if (!light && blade.sawyer) this.prey = { f, t: SAWYER.time, tick: this.prey?.f === f ? this.prey.tick : SAWYER.tick };
     if (!light && f.stagger > 0 && !f.haul) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
     this.fusions.cut(f, x, y, n, power, stood && (f.haul ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));
     if (blade.hook && !spray) this.pull(f, 0.8);

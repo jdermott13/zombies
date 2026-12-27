@@ -11,7 +11,7 @@ export const STATION = {
   office: { x: 695, y: 365, w: 870, h: 290, divide: 640 },
   truck: { x: 420, y: 690 }, deck: { x: 1030, y: 690 }, barrier: { x: 1750, y: 690 },
   rack: { x: 735, y: 262 }, survey: { x: 906, y: 264 }, notices: { x: 1044, y: 258 }, desk: { x: 865, y: 388 }, beam: { x: 1010, y: 480 }, window: { x: 1010, y: 510 },
-  cot: { x: 324, y: 262 }, shelf: { x: 505, y: 246 }, stove: { x: 470, y: 345 }, radio: { x: 575, y: 474 }, hook: { x: 503, y: 480 },
+  cot: { x: 324, y: 262 }, mount: { x: 408, y: 240 }, shelf: { x: 505, y: 246 }, stove: { x: 470, y: 345 }, radio: { x: 575, y: 474 }, hook: { x: 503, y: 480 },
   range: { line: 1230, rail: { x: 1450, y: 368 }, far: 1625 },
   wallLamp: { x: 818, y: 252 },
   /** Lamps on iron arms. `a` is the way the arm points, from the wall or pole that holds it. */

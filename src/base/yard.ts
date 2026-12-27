@@ -3,6 +3,7 @@ import { desk, type Find } from '../game/clues';
 import type { Canvas, Part } from '../game/parts';
 import type { Block, Pt } from '../map/world';
 import { STATION, mount } from '../maps/station';
+import { has } from '../game/unlocks';
 import type { Home } from './home';
 
 const pick = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
@@ -32,10 +33,16 @@ export class Yard implements Part {
     if (u > -140 && v > -140 && u < gfx.width + 140 && v < gfx.height + 140) place(gfx, art, u, v, a, z, look);
   }
   below(c: Canvas) {
-    const { deck, radio, hook, desk: table, wallLamp, shelf, office } = STATION, { on } = this.h.lamps, lit = (is: boolean, look: Look = {}) => is ? look : { ...look, ...OFF };
+    const { deck, radio, hook, desk: table, wallLamp, shelf, office, mount: peg } = STATION, { on } = this.h.lamps, lit = (is: boolean, look: Look = {}) => is ? look : { ...look, ...OFF };
     this.put(c, 'scaleDeck', deck.x - 117, deck.y, 0, 0); this.put(c, 'scaleDeck', deck.x + 117, deck.y, Math.PI, 0);
     for (const b of this.h.g.arena.map.blocks) { const art = PLAIN[b.kind]; if (art) this.put(c, art, b.x, b.y, b.a ?? 0, 0); }
     desk.known().forEach((id, i) => { const art = KEPT[id]; if (art) this.put(c, art, shelf.x + 8 + (i % 5) * 7, shelf.y - 5 + (i % 2) * 9, i * 1.3, 19, { sx: 0.42 }); });
+    if (has('trophies')) {
+      // What was left of the bear, on a board on the wall with its jaws hung open.
+      this.put(c, 'board1', peg.x, peg.y - 6, 0, 8, { sx: 0.8, sy: 1.6 });
+      for (const s of [-1, 1]) this.put(c, 'haulJaw', peg.x - s * 6, peg.y + 14, HALF + s * 0.3, 14, { flip: s < 0 });
+      this.put(c, 'haulHead', peg.x, peg.y + 6, HALF, 18);
+    }
     this.put(c, 'radio', radio.x, radio.y - 1, 0, 16, { sx: 0.9 }); this.put(c, 'lantern', hook.x, hook.y, 0, 22, lit(on.table));
     this.put(c, 'lantern', table.x + 43, table.y + 10, 0.5, 20, lit(on.desk, { sx: 0.85 }));
     this.put(c, 'stationSign', 915, office.y + office.h / 2 + 31, 0, 12); this.put(c, 'roadSign', STATION.sign.x, STATION.sign.y, 0, 12);

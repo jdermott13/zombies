@@ -1,6 +1,6 @@
 import type { Game } from './game';
 import { has } from './unlocks';
-import { UPGRADES, fusable, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from './upgrades';
+import { UPGRADES, fusable, isTrophy, trophiesFor, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from './upgrades';
 
 export type StationId = 'bench' | 'grindstone' | 'aid' | 'still';
 export const STATIONS: Record<StationId, { name: string; weapon?: WeaponId }> = {
@@ -9,6 +9,10 @@ export const STATIONS: Record<StationId, { name: string; weapon?: WeaponId }> = 
   aid: { name: 'First aid' },
   still: { name: 'Mutagen Still' },
 };
+/** How often a trophy grows at a station by itself, next to 1 for anything common and 0.6 for a form. */
+const TROPHY = 0.12;
+/** How many stacks deep something grows when it is let into the body instead of paid for. */
+export const DEEP = 2;
 const AID = 400, AID_RISE = 200, UPGRADE = 500, UPGRADE_RISE = 100, REROLL = 100, FUSE = 600, FUSE_RISE = 200;
 export const AID_HEALS = 2;
 
@@ -28,6 +32,7 @@ export class Shop {
   sign(id: StationId): { text: string; poor: boolean } {
     const { name } = STATIONS[id], price = this.price(id);
     if (id === 'still' && !this.lit) return { text: 'A cold still', poor: true };
+    if (id === 'aid' && !this.g.terms.aid) return { text: `${name}: emptied`, poor: true };
     if (id === 'aid' && this.g.healthy) return { text: `${name}: not hurt`, poor: true };
     // What goes with what is worth a look even without the scrip.
     if (id === 'still' && !fusable(this.g.arsenal.owned).length) return { text: `${name}: nothing to fuse yet`, poor: false };
@@ -37,16 +42,24 @@ export class Shop {
     if (this.round !== this.g.round) { this.round = this.g.round; this.rerolls = 0; }
     return REROLL * 2 ** this.rerolls;
   }
-  /** The three growths on a station. They stay until one is taken or they are rerolled. */
+  /** What a contract brings in: forms, and trophies once the player has earned them. */
+  rare(weapon: WeaponId): UpgradeId[] { return [...upgradesFor(weapon).filter((id) => UPGRADES[id].layer === 'form'), ...this.trophies(weapon)]; }
+  private trophies(weapon: WeaponId): UpgradeId[] { return has('trophies') ? trophiesFor(weapon) : []; }
+  /** The three growths on a station, one of them rare for each contract. They stay until one is taken or they are rerolled. */
   offers(id: StationId) {
     const weapon = STATIONS[id].weapon;
-    return weapon ? this.buds[id] ??= this.pick(upgradesFor(weapon), 3) : [];
+    if (!weapon) return [];
+    return this.buds[id] ??= this.grow(weapon);
   }
-  private pick(pool: readonly UpgradeId[], n: number) {
+  private grow(weapon: WeaponId) {
+    const rare = this.g.contracts.length ? this.pick(this.rare(weapon), Math.min(3, this.g.contracts.length), true) : [];
+    return [...rare, ...this.pick([...upgradesFor(weapon), ...this.trophies(weapon)].filter((id) => !rare.includes(id)), 3 - rare.length)];
+  }
+  private pick(pool: readonly UpgradeId[], n: number, rare = false) {
     const left = [...pool], out: UpgradeId[] = [];
     // Forms are rarer, so finding one feels like an event.
     while (out.length < n && left.length) {
-      const id = this.g.rng.weighted(left.map((item) => ({ item, weight: UPGRADES[item].layer === 'form' ? 0.6 : 1 })));
+      const id = this.g.rng.weighted(left.map((item) => ({ item, weight: isTrophy(item) && !rare ? TROPHY : UPGRADES[item].layer === 'form' && !rare ? 0.6 : 1 })));
       out.push(id);
       left.splice(left.indexOf(id), 1);
     }
@@ -64,6 +77,15 @@ export class Shop {
     this.g.arsenal.add(upgrade);
     return true;
   }
+  /** Whether there is health left to give for a growth. */
+  get open() { return has('infection') && this.g.fit > 1; }
+  /** Lets a growth into the body instead of paying for it. It takes one health for good, and grows in deeper than any bought one. */
+  letIn(id: StationId, upgrade: UpgradeId) {
+    if (!this.open || !this.offers(id).includes(upgrade) || !this.g.give()) return false;
+    delete this.buds[id];
+    this.g.arsenal.add(upgrade, DEEP);
+    return true;
+  }
   fuse(id: FusedId) {
     if (!this.lit || !fusable(this.g.arsenal.owned).includes(id) || !this.pay(this.price('still'))) return false;
     this.fused++;
@@ -77,7 +99,7 @@ export class Shop {
     return true;
   }
   heal() {
-    if (this.g.healthy || !this.pay(this.price('aid'))) return false;
+    if (!this.g.terms.aid || this.g.healthy || !this.pay(this.price('aid'))) return false;
     this.aided++;
     this.g.heal(AID_HEALS);
     return true;

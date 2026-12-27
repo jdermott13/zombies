@@ -5,7 +5,7 @@ import { STATION } from '../maps/station';
 import type { Lamp, Pt, WorldMap } from '../map/world';
 
 /** The screens that open from things in the yard. */
-export type Page = 'rack' | 'survey' | 'ledger' | 'bench' | 'journal';
+export type Page = 'rack' | 'survey' | 'ledger' | 'bench' | 'journal' | 'notices';
 /** What the base asks of whoever runs it. */
 export interface Hooks { open(page: Page): void; /** The truck has gone. */ leave(): void; /** Something worth keeping has changed. */ keep(): void }
 /** What every part of the base works with. */
