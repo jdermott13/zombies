@@ -140,6 +140,8 @@ export class Game {
   foes: Foe[] = [];
   corpses: Corpse[] = [];
   readonly noise = { x: 0, y: 0, loud: 0, age: 9 };
+  /** Set while thunder is loud enough that nothing can hear the player. */
+  deafened = false;
   events: Event[] = [];
   /** Half the visible area, so nothing ever appears in view. */
   view = { hw: 437, hh: 201 };
@@ -302,6 +304,7 @@ export class Game {
   }
   makeNoise(loud: number) {
     const n = this.noise;
+    if (this.deafened) return;
     if (n.age < 0.1 && n.loud > loud) return;
     Object.assign(n, { x: this.player.x, y: this.player.y, loud, age: 0 });
   }

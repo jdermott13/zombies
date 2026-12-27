@@ -13,13 +13,19 @@ export interface Light { x: number; y: number; radius: number; r: number; g: num
 /** A map as the renderer needs it: its size, what is painted on the ground, and what the ground is made of. */
 export interface Ground {
   w: number; h: number;
-  paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean }[];
+  paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean; roof?: boolean }[];
   land?: { cols: number; rows: number; pixels: Uint8Array; tracks: Uint8Array; flood?: Float32Array };
+  /** It storms here. The light pass that can draw that is only built for a map that needs it. */
+  stormy?: boolean;
   /** From this far down, everything is underground: bare rock with floors cut into it. */
   deep?: number;
 }
+/** The weather over the yard, whose corner is `x`, `y`. Everything from 0 to 1, but for `slant`, how far rain leans as it falls, and `from`, the way lightning lies. */
+export interface Weather { x: number; y: number; rain: number; slant: number; flash: number; from: number }
 export interface Flashlight { x: number; y: number; angle: number; /** Off only when this is false. The faint light round whoever holds it stays. */ on?: boolean }
 
+/** The size of one step of the map of roofs. */
+const EAVES = 10;
 /** Added to how low the ground lies, so that it fits in a byte. */
 const UNDER = 100;
 const FLOATS = 24;
@@ -221,7 +227,8 @@ void main(){
   a*=uFade; surf=vec4(c,a); norm=vec4(.5,.5,c.r>c.g*2.2?.85:.15,a*.75);
 }`;
 
-const FS_LIGHT = `#version 300 es
+const lightPass = (storm: boolean) => `#version 300 es
+${storm ? '#define STORM' : ''}
 precision highp float; in vec2 uv; out vec4 o;
 uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog,uThick,uBeam,uSky;
 // How far from the flashlight its owner's own arms and weapon can reach. They throw no shadow into the beam.
@@ -238,6 +245,24 @@ float reach(vec2 p,float h,vec2 to,float lz,float clear,float side,int n,float j
   for(int i=0;i<n;i++){ float k=(float(i)+j)/float(n)*span, z=high(p+d*k); hid=max(hid,(l*k<2.5||(k>held&&z<50.))?0.:(z-mix(h,lz,k)-1.5)*.17); }
   return 1.-min(1.,hid);
 }
+#ifdef STORM
+#define REACH uReach
+uniform float uRain,uReach,uFlare,uSlant; uniform vec3 uSun,uHigh; uniform vec2 uWorld,uYard; uniform sampler2D uRoof;
+float roofed(vec2 w){ return smoothstep(.35,.65,texture(uRoof,w/uWorld).r); }
+/** Falling rain, near enough to pass in front of everything. Closer rain slides past faster as the view moves. */
+float fall(vec2 p,float near,float seed){
+  vec2 q=p+uYard*near; q.x+=q.y*uSlant; float col=floor(q.x/5.), k=hash(vec2(col,seed)), y=q.y-uTime*(620.+260.*k)*near+k*900., row=floor(y/110.);
+  float drop=hash(vec2(col,row+seed)), long=(9.+15.*fract(drop*17.))*near, at=y-row*110.-fract(drop*7.)*70.;
+  return step(drop,.34*uRain)*step(abs(q.x-(col+.2+.6*fract(drop*31.))*5.),.55)*step(0.,at)*step(at,long)*(.35+.65*at/long);
+}
+/** Rings where drops land. */
+float rings(vec2 w){
+  vec2 cell=floor(w/19.); float k=hash(cell+3.), t=uTime*2.6+k*9., n=floor(t), age=t-n, r=hash(cell+n*1.7); if(r>.75*uRain) return 0.;
+  vec2 e=w-(cell+.25+.5*vec2(fract(r*13.),fract(r*29.)))*19.; float d=length(e)-age*5.; return (age<.16?step(length(e),1.1):step(abs(d),.6)*.6)*(1.-age);
+}
+#else
+#define REACH 580.
+#endif
 void main(){
   vec2 p=vec2(uv.x,1.-uv.y)*uRes; p=floor(p)+.5;
   vec4 s=texture(uSurf,uv), nm=texture(uNorm,uv); float h=s.a*128.;
@@ -248,12 +273,16 @@ void main(){
   float near=0.; for(int i=0;i<8;i++){ float a=float(i)*.785+j; near+=clamp((high(p+vec2(cos(a),sin(a))*(3.+4.*fract(j*7.+float(i)*.37)))-h-1.)*.055,0.,1.); }
   float open=1.-.62*min(1.,near*.24);
   vec3 c=s.rgb*vec3(.075,.108,.145)*uSky*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
+#ifdef STORM
+  vec3 lum=vec3(.016,.02,.026)*uSky; float dry=max(roofed(p+uYard),uHigh.z>0.?roofed(p+uHigh.xy):0.), wet=1.-dry;
+  nm.z=max(nm.z,.42*uRain*wet);
+#endif
   // flashlight
   vec2 d=uFlash.xy-p; float dist=length(d)+.001; vec2 dir=d/dist;
   // The beam leaves the man already as wide as his chest, so its edges are measured from a point behind the light.
   vec2 aim=vec2(cos(uFlash.z),sin(uFlash.z)), from=-d+aim*14.; float ahead=dot(-d,aim);
   float cone=0., air=0.;
-  if(ahead>-3.&&dist<580.) cone=uBeam*smoothstep(.52,.34,acos(clamp(dot(from/(length(from)+.001),aim),-1.,1.)))*smoothstep(580.,90.,dist)*smoothstep(-3.,5.,ahead);
+  if(ahead>-3.&&dist<REACH) cone=uBeam*smoothstep(.52,.34,acos(clamp(dot(from/(length(from)+.001),aim),-1.,1.)))*smoothstep(REACH,90.,dist)*smoothstep(-3.,5.,ahead);
   if(cone>.002){
     float lit=reach(p,h,uFlash.xy,34.,OWN,abs(d.x*aim.y-d.y*aim.x),28,j); air=1.;
     for(int i=0;i<8;i++) if(high(p+d*(float(i)+j)*.125*max(0.,1.-OWN/dist))>42.) air=.15;
@@ -267,12 +296,28 @@ void main(){
     float lit=uL[i].w>0.?reach(p,h,uL[i].xy,46.,uL[i].w,1e4,18,j):1.;
     vec3 L=normalize(vec3(e,40.)); float spec=pow(max(0.,dot(N,normalize(L+vec3(0,0,1)))),28.)*nm.z;
     c+=a*lit*open*(s.rgb*max(0.,dot(N,L))*1.75+spec*.45)*uLC[i]+uLC[i]*a*fog*.10;
+#ifdef STORM
+    lum+=a*lit*uLC[i]*.5;
+#endif
   }
   // A thick bank hides what stands far off, and hangs in the beam like a wall.
   float bank=uThick*(.55+.45*fog); vec3 haze=vec3(.024,.031,.035);
   c=c*(1.-.35*min(fog,1.2))+fog*vec3(.008,.0108,.013);
   c=mix(c,haze,bank*.55*smoothstep(60.,260.,dist));
   c+=cone*air*(.03+.13*fog+.16*exp(-dist/45.)+bank*.13*smoothstep(30.,140.,dist)*exp(-dist/260.))*vec3(1.,.92,.76);
+#ifdef STORM
+  if(uFlare>.002){
+    // One hard light from low in the sky, through the fog as if it weren't there. Indoors only what gets in at the gaps.
+    float shut=0.; for(int i=0;i<9;i++){ float l=(float(i)+j)*8.; shut=max(shut,(high(p+uSun.xy*l)-h-l*uSun.z-2.)*.12); }
+    float hit=(1.-.8*min(1.,shut))*mix(1.,.24,dry)*uFlare; vec3 S=normalize(uSun);
+    c+=hit*open*(s.rgb*(.3+1.15*max(0.,dot(N,S)))*1.55+pow(max(0.,dot(N,normalize(S+vec3(0,0,1)))),24.)*nm.z*.1)*vec3(.78,.9,1.12)+uFlare*wet*vec3(.012,.016,.022);
+    lum+=uFlare*.38*vec3(.8,.92,1.1);
+  }
+  if(wet>.01){
+    lum+=(cone*air*.75*exp(-dist/330.)+spill*.12)*vec3(1.,.92,.78);
+    c+=min(lum,vec3(.6))*wet*((fall(p,1.12,1.)+fall(p,1.45,5.)*.8)*.42+(h<34.?rings(floor(w))*.4:0.));
+  }
+#endif
   float v=length((uv-.5)*vec2(1.,.8)), rim=1.-v*v*.9;
   // What shines by itself is added last, so neither the dark, the fog nor the edge of the screen dims a living body.
   if(nm.a>.505) c+=vec3(.10,.17,.13)*((nm.a-.51)/.49)*(.12+4.2*dot(s.rgb,vec3(.333)))*(.25+.75*N.z*N.z)/rim; else c+=s.rgb*nm.a*4.4;
@@ -286,12 +331,30 @@ void main(){
 const FS_COPY = `#version 300 es
 precision mediump float; in vec2 uv; out vec4 o; uniform sampler2D uSurf; uniform float uBright; void main(){ o=vec4(texture(uSurf,uv).rgb*uBright,1.); }`;
 
+/** Which steps of the map are under a roof. */
+export function eaves(paint: Ground['paint'], cols: number, rows: number) {
+  const out = new Uint8Array(cols * rows);
+  for (const p of paint) if (p.roof) {
+    // A little over the edge, to take in the wall round it.
+    const c = Math.cos(p.a), s = Math.sin(p.a), hw = p.hw + 8, hh = p.hh + 6, rx = Math.abs(c) * hw + Math.abs(s) * hh, ry = Math.abs(s) * hw + Math.abs(c) * hh;
+    for (let j = Math.max(0, Math.floor((p.y - ry) / EAVES)); j <= Math.min(rows - 1, (p.y + ry) / EAVES); j++) for (let i = Math.max(0, Math.floor((p.x - rx) / EAVES)); i <= Math.min(cols - 1, (p.x + rx) / EAVES); i++) {
+      const dx = (i + 0.5) * EAVES - p.x, dy = (j + 0.5) * EAVES - p.y;
+      if (Math.abs(dx * c + dy * s) < hw && Math.abs(dy * c - dx * s) < hh) out[j * cols + i] = 255;
+    }
+  }
+  return out;
+}
+
 export class Renderer {
   width = 0;
   height = 0;
   lost = false;
   /** Scales the finished picture. Black stays black. */
   brightness = 1;
+  /** Rain and lightning, for this frame only. A map without storms ignores it. */
+  storm?: Weather;
+  private roofs?: WebGLTexture;
+  private storming?: { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null };
   /** 0 to 1: how brightly art queued from now on shines by itself in the dark. It lights nothing around it. Set it back to 0 after. */
   glow = 0;
   /** Smoke, fire and light in the air. Queue pieces between begin() and draw(). */
@@ -340,25 +403,27 @@ export class Renderer {
     this.resize(true);
   }
 
-  private setup() {
+  private make(vs: string, fs: string) {
     const gl = this.gl;
-    const make = (vs: string, fs: string) => {
-      const p = gl.createProgram()!;
-      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
-        const s = gl.createShader(type)!;
-        gl.shaderSource(s, src);
-        gl.compileShader(s);
-        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader error');
-        gl.attachShader(p, s);
-      }
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? 'link error');
-      const cache = new Map<string, WebGLUniformLocation | null>();
-      return { p, u: (n: string) => { if (!cache.has(n)) cache.set(n, gl.getUniformLocation(p, n)); return cache.get(n)!; } };
-    };
+    const p = gl.createProgram()!;
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader error');
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? 'link error');
+    const cache = new Map<string, WebGLUniformLocation | null>();
+    return { p, u: (n: string) => { if (!cache.has(n)) cache.set(n, gl.getUniformLocation(p, n)); return cache.get(n)!; } };
+  }
+  private setup() {
+    const gl = this.gl, make = (vs: string, fs: string) => this.make(vs, fs);
+    this.storming = undefined;
     this.prog = {
       ground: make(VS_FULL, FS_GROUND), shape: make(VS_SHAPE, FS_SHAPE), decal: make(VS_SHAPE, FS_DECAL), marks: make(VS_FULL, FS_MARKS),
-      light: make(VS_FULL, FS_LIGHT), copy: make(VS_FULL, FS_COPY),
+      light: make(VS_FULL, lightPass(false)), copy: make(VS_FULL, FS_COPY),
     };
     this.air.setup(gl, (vs, fs) => make(vs, fs).p);
     this.vaoEmpty = gl.createVertexArray()!;
@@ -407,6 +472,7 @@ export class Renderer {
     gl.deleteTexture(this.land);
     gl.deleteTexture(this.tracks);
     if (this.flood) gl.deleteTexture(this.flood);
+    if (this.roofs) gl.deleteTexture(this.roofs);
     this.tide = 0;
     gl.deleteFramebuffer(this.fbDecals);
     this.ground();
@@ -428,6 +494,14 @@ export class Renderer {
     if (land?.flood) {
       this.flood = this.texture(land.cols, land.rows, gl.LINEAR, 1, gl.R8);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, land.cols, land.rows, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(land.flood, (f) => Math.max(0, f + UNDER)));
+    }
+    this.roofs = undefined;
+    if (this.world.stormy) {
+      const cols = Math.ceil(w / EAVES), rows = Math.ceil(h / EAVES);
+      this.roofs = this.texture(cols, rows, gl.LINEAR, 1, gl.R8);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RED, gl.UNSIGNED_BYTE, eaves(paint, cols, rows));
+      // Without it the storm can still be heard, and everything else is drawn as on any map.
+      try { this.storming ??= this.make(VS_FULL, lightPass(true)); } catch (e) { console.warn('no storm:', e); }
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const p of paint) if (!p.boards) this.stamp(p.x, p.y, p.hw, p.hh, p.a, p.c[0], p.c[1], p.c[2], p.round ? 0 : 1);
@@ -471,7 +545,7 @@ export class Renderer {
     this.fbLit = this.target(this.lit);
   }
 
-  begin() { this.count = this.flat = this.glow = 0; this.storey = undefined; this.air.begin(this.width, this.height); }
+  begin() { this.storm = undefined; this.count = this.flat = this.glow = 0; this.storey = undefined; this.air.begin(this.width, this.height); }
   /** Marks go on top of everything queued so far, and under everything queued after. */
   marks() { if (this.storey) this.storey.flat = this.count; else this.flat = this.count; }
   /** Everything queued so far is on the ground. What follows, up to `level`, is a floor over it, and the ground is seen dimly past its edges. `k` from 0 to 1 is how much of it shows. */
@@ -581,8 +655,24 @@ export class Renderer {
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbLit);
-    const l = this.prog.light;
+    const air_ = this.roofs && this.storming ? this.storm : undefined, l = air_ ? this.storming! : this.prog.light;
     gl.useProgram(l.p);
+    if (air_) {
+      const { rain, flash: flare, from } = air_;
+      this.bind(2, this.roofs!, l.u('uRoof'));
+      // The same part of the sheet that the pictures use, which ends on a whole step.
+      gl.uniform2f(l.u('uWorld'), Math.ceil(this.world.w / EAVES) * EAVES, Math.ceil(this.world.h / EAVES) * EAVES);
+      gl.uniform2f(l.u('uYard'), air_.x, air_.y);
+      gl.uniform3f(l.u('uHigh'), up?.x ?? 0, up?.y ?? 0, up ? 1 : 0);
+      gl.uniform1f(l.u('uRain'), rain);
+      gl.uniform1f(l.u('uReach'), 580 - 220 * rain);
+      gl.uniform1f(l.u('uSlant'), air_.slant);
+      gl.uniform1f(l.u('uFlare'), flare);
+      gl.uniform3f(l.u('uSun'), Math.cos(from), Math.sin(from), 0.85);
+      // Rain washes most of the fog out of the air.
+      fog *= 0.55;
+      thick *= 0.5;
+    }
     this.bind(0, this.surf, l.u('uSurf'));
     this.bind(1, this.norm, l.u('uNorm'));
     gl.uniform2f(l.u('uRes'), this.width, this.height);
