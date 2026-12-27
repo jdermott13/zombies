@@ -17,7 +17,7 @@ import { sample } from './maps/sample';
 import { artFiles } from './game/art';
 import { drawMap } from './mapview';
 import { View } from './game/view';
-import { Lab, ShopUi, effects, names } from './shopui';
+import { Lab, ShopUi, effects } from './shopui';
 import { FoundUi } from './foundui';
 import { moveProgress } from './moveui';
 import { UnlockUi } from './unlockui';
@@ -263,9 +263,7 @@ function menu(now: Mode, title: string, note: string, button: string) {
 /** Brings what other pages can change up to date. */
 function refresh() {
   unlockUi.refresh();
-  const { gun, blade } = armsUi.kit, extras = [startRound > 1 ? `from round ${startRound}` : '', armsUi.trying ? `with the ${GUNS[gun].name.toLowerCase()} and ${BLADES[blade].name.toLowerCase()}` : '', lab.picked.length ? `with ${names(lab.picked)}` : ''].filter(Boolean);
-  $('menu-test').hidden = mode === 'run' || !extras.length && !trialSave;
-  $('menu-test').textContent = extras.length ? `Test run ${extras.join(', ')}. Nothing from it is saved. Change this in Settings, under Testing.` : 'Test save, with everything unlocked. Your real progress is kept apart.';
+  $('menu-test').hidden = mode === 'run' || !trialSave;
 }
 /** Back to the start, with a new camp waiting. */
 function mainMenu() {
