@@ -157,7 +157,7 @@ const FUSED = {
 export type FusedId = keyof typeof FUSED;
 
 /** How hard a trophy hits next to a shot or a cut, and how often each one comes. */
-export const PIKE = { reach: 125, wide: 16, every: 1.1, hit: (n: number) => 0.5 + 0.5 * n } as const;
+export const PIKE = { reach: 90, wide: 16, every: 1.1, hit: (n: number) => 0.5 + 0.5 * n } as const;
 export const ROAR = { every: 6, range: 135, reel: 0.7, hit: (n: number) => 0.3 + 0.5 * n } as const;
 export const SAWYER = { time: 2, tick: 0.2, hit: (n: number) => 0.3 + 0.3 * n } as const;
 export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
@@ -166,7 +166,7 @@ export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
  * and now and then one grows at a station. The hatchet's keep the hatchet's two rules above. A new boss adds its own here.
  */
 const TROPHY = {
-  pikemansArm: { weapon: 'rifle', boss: 'haul', name: "Pikeman's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. Fire with something close ahead and it runs a pike through everything in line.', tint: [0.62, 0.5, 0.36], level: (n) => `Hits ${Math.round(PIKE.hit(n) * 100)}% as hard as a shot, about once a second`, apply(b, n) { b.pike = n; } },
+  pikemansArm: { weapon: 'rifle', boss: 'haul', name: "Pikeman's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. Fire with something close ahead and it jabs a broken pike through everything in line.', tint: [0.62, 0.5, 0.36], level: (n) => `Hits ${Math.round(PIKE.hit(n) * 100)}% as hard as a shot, about once a second`, apply(b, n) { b.pike = n; } },
   bearsLungs: { weapon: 'rifle', boss: 'haul', name: "Bear's Lungs", layer: 'pattern', text: 'Every sixth round leaves the gun as a roar. It throws back everything close and leaves it reeling.', tint: [0.5, 0.24, 0.2], level: (n) => `The roar hits ${Math.round(ROAR.hit(n) * 100)}% as hard as a shot`, apply(b, n) { b.roar = n; } },
   sawyersArm: { weapon: 'hatchet', boss: 'haul', name: "Sawyer's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. It goes on sawing at the last body you cut for two seconds, while it stays in reach.', tint: [0.56, 0.52, 0.44], level: (n) => `Does ${Math.round(SAWYER.hit(n) * 100)}% of a cut every second`, apply(b, n) { b.sawyer = n; } },
   bearsPaw: { weapon: 'hatchet', boss: 'haul', name: "Bear's Paw", layer: 'numbers', text: 'Hold the blade still for a second, and the next swing comes down like the bear\u2019s.', tint: [0.36, 0.22, 0.14], level: (n) => `+${100 * n}% damage on a swing you waited for`, apply(b, n) { b.paw = n; } },

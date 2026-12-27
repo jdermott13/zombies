@@ -1,5 +1,7 @@
 import type { Sound } from '../core/audio';
 import { TAU, angleTo, clamp } from '../core/math';
+import { half } from './art';
+import { ATLAS, SHEET } from './atlas';
 import { SIZE, type Frame } from './figures';
 import type { Event, Foe, Game } from './game';
 import { Spring, Spring2, joint, type Pt } from './motion';
@@ -20,12 +22,17 @@ const ARM = [18, 19] as const;
 /** Measured from his middle, facing right. The saw keeps to his left and the pike to his right. */
 const SAW = { root: { x: -9, y: -5 }, rest: { x: -13, y: -25 }, turn: -2.55, over: { x: 3, y: -18 } } as const;
 const POLE = {
+  /** The pike has snapped short, so he can jab with it. `slide` is how far its middle is past the fist. */
+  long: 66,
   root: { x: -9, y: 6 },
-  ready: { hand: { x: 9, y: 21 }, slide: -8, turn: -0.05 },
+  ready: { hand: { x: 6, y: 21 }, slide: 13, turn: -0.05 },
   /** Drawn back out of the way of the blade. */
-  stowed: { hand: { x: -3, y: 22 }, slide: -42, turn: 0.2 },
-  out: { hand: { x: 24, y: 13 }, slide: 38 },
+  stowed: { hand: { x: -3, y: 22 }, slide: -15, turn: 0.2 },
+  out: { hand: { x: 27, y: 13 }, slide: 26 },
 } as const;
+
+/** Only the head end of the boss's pike. */
+const HEAD = (() => { const [x, y, w, h] = ATLAS.haulPike, share = POLE.long * SHEET.fine / w; return [(x + w * (1 - share)) / SHEET.w, y / SHEET.h, (x + w) / SHEET.w, (y + h) / SHEET.h] as const; })();
 
 /** Bosses that can be cut from, and how the parts taken from them look and sound once they are worn. */
 export class Trophies implements Part {
@@ -108,7 +115,8 @@ export class Trophies implements Part {
       pike.slide.to(out ? POLE.out.slide : rest.slide, dt, out ? 46 : 14, 0.82);
       pike.turn.to(out ? aim : rest.turn + (ready ? clamp(angleTo(f.a, p.a), -0.6, 0.6) : 0), dt, out ? 40 : 12, 0.85);
       const a = pike.turn.x, d = pike.slide.x, hand = { x: pike.hand.x, y: pike.hand.y };
-      f.put('haulPike', hand.x + Math.cos(a) * d, hand.y + Math.sin(a) * d, 23, { rot: a, sx: 0.8 });
+      const at = f.at({ x: hand.x + Math.cos(a) * d, y: hand.y + Math.sin(a) * d });
+      c.gfx.sprite(HEAD, at.x, at.y, POLE.long / 2 * SIZE, half('haulPike').h * SIZE, f.a + a, 23);
       this.arm(f, 'haulArm1', POLE.root, hand, 1);
     }
   }
