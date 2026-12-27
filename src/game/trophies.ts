@@ -23,7 +23,7 @@ const POLE = {
   root: { x: -9, y: 6 },
   ready: { hand: { x: 9, y: 21 }, slide: -8, turn: -0.05 },
   /** Drawn back out of the way of the blade. */
-  stowed: { hand: { x: -3, y: 22 }, slide: -24, turn: 0.12 },
+  stowed: { hand: { x: -3, y: 22 }, slide: -42, turn: 0.2 },
   out: { hand: { x: 24, y: 13 }, slide: 38 },
 } as const;
 
