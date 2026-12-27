@@ -241,7 +241,7 @@ export class Haul {
     g.scrip += PAY.man;
     const c = Math.cos(f.a), s = Math.sin(f.a), x = f.x + man.x * c - man.y * s, y = f.y + man.x * s + man.y * c;
     g.emit({ t: 'haul', what: 'torn', job: man.job, move: this.move, x, y, a: h.a });
-    // He dies like anyone else, so the hatchet drinks and bodies burst. He lands clear of the bear, where shards can fly back into it.
+    // He dies like anyone else, so bodies burst and a kill's upgrades go off. He lands clear of the bear, where shards can fly back into it.
     const out = girth(f, h.a) + 14;
     g.arsenal.killed({ ...f, x: f.x + Math.cos(h.a) * out, y: f.y + Math.sin(h.a) * out }, h.blade);
     if (this.phase !== 'strike' || this.move !== 'charge') this.to('reel');

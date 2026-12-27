@@ -141,7 +141,7 @@ function step() {
     else if (e.t === 'empty') banner('Empty');
     else if (e.t === 'fx' && e.name === 'heal') gain('Patched up');
     else if (e.t === 'ammo') {
-      gain(`+${e.n} rounds`);
+      gain(`+${e.n} round${e.n === 1 ? '' : 's'}`);
       pulse('ammo');
     }
     else if (e.t === 'hurt') {

@@ -124,9 +124,8 @@ describe('fighting it', () => {
     const plain = fight(1, bladeOnly).time, built = fight(1, bladeOnly, ['whetstone', 'rust', 'secondEdge', 'butcher']).time;
     expect(built).toBeLessThan(plain / 3);
   });
-  it('each man torn off takes his attack with him, makes the bear faster and refills the rifle', () => {
+  it('each man torn off takes his attack with him, and makes the bear faster', () => {
     const { g, f, h } = duel(4), seen: number[] = [h.speed], before = g.scrip;
-    g.arsenal.ammo = 0;
     while (h.lost < 3) {
       const man = h.men.find((m) => !m.gone)!, c = Math.cos(f.a), s = Math.sin(f.a);
       f.hp = h.max;
@@ -139,12 +138,51 @@ describe('fighting it', () => {
     }
     for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1]);
     expect(h.has('axe') || h.has('pike') || h.has('saw')).toBe(false);
-    expect(g.arsenal.ammo).toBeGreaterThan(0);
     expect(g.scrip).toBeGreaterThan(before);
     g.events.length = 0;
     const log: Event[] = [];
     for (let i = 0; i < 1800; i++) { g.player.hp = 5; f.hp = h.max; g.update(STEP, idle()); log.push(...g.events.splice(0)); }
     expect(new Set(tells(log, 'tell'))).toEqual(new Set(['maul', 'charge']));
+  });
+  it.each([[], ['secondEdge'], ['fullTurn', 'fullTurn', 'fullTurn'], ['redSpray'], ['headlong'], ['secondEdge', 'redSpray', 'headlong', 'fullTurn']] as UpgradeId[][])('every swing that lands loads exactly one round, and a miss loads none: %s', (...owned) => {
+    for (const near of [true, false]) {
+      const { g, f, h } = duel(1, 60), p = g.player;
+      for (const id of owned) g.arsenal.add(id);
+      g.weapon = 'hatchet';
+      g.arsenal.ammo = 0;
+      for (let swing = 1; swing <= 6; swing++) {
+        // One press, then long enough for every echo of it to finish.
+        for (let i = 0; i < 60; i++) {
+          Object.assign(p, { hp: 5 }); Object.assign(f, { x: p.x + (near ? 60 : 400), y: p.y, a: 0, hp: h.max }); Object.assign(h, { phase: 'rest', t: 0, move: 'maul' });
+          for (const m of h.men) m.hp = h.max;
+          g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i === 0 });
+        }
+        expect(g.arsenal.ammo, `after ${swing}`).toBe(near ? swing : 0);
+      }
+    }
+  });
+  it('tearing a man off is still one swing and one round', () => {
+    const { g, f, h } = duel(1, 60);
+    g.weapon = 'hatchet';
+    g.arsenal.ammo = 0;
+    Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0 }); Object.assign(h, { phase: 'rest', t: 0 });
+    for (const m of h.men) m.hp = 0.1;
+    g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true });
+    expect(h.lost).toBe(1);
+    expect(g.arsenal.ammo).toBe(1);
+  });
+  it('the chainsaw loads at about the pace of swings, not once for every tooth', () => {
+    const { g, f, h } = duel(1, 60);
+    g.arsenal.add('chainsaw');
+    g.weapon = 'hatchet';
+    g.arsenal.ammo = 0;
+    for (let i = 0; i < 120; i++) { Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0, hp: h.max }); Object.assign(h, { phase: 'rest', t: 0, move: 'maul' }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); }
+    expect(g.arsenal.ammo).toBeGreaterThanOrEqual(3);
+    expect(g.arsenal.ammo).toBeLessThanOrEqual(6);
+  });
+  it('can always be shot again once its crowd is dead', () => {
+    const { log } = fight(1, both);
+    expect(log.filter((e) => e.t === 'shot').length).toBeGreaterThan(12);
   });
   it('pays well and leaves bandages', () => {
     const { g, f } = fight(2, bladeOnly);

@@ -4,7 +4,7 @@ import { BEHEAD } from './boss';
 import { girth } from './infected';
 import { UPGRADES, compile, type UpgradeId } from './upgrades';
 
-export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 4, loud: 620 };
+export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 1, loud: 620 };
 export const HATCHET = { damage: 2.5, every: 0.42, reach: 46, arc: 1.05, drag: 0.32 };
 /** Time between ticks of anything continuous: the beam, the saw and rot. */
 const TICK = 0.1;
@@ -50,6 +50,8 @@ export class Arsenal {
   private spent = 0;
   private pulse = 0;
   private grind = 0;
+  /** Whether the swing under way has touched the boss. */
+  private bit = false;
 
   constructor(private g: Game) {}
 
@@ -73,7 +75,7 @@ export class Arsenal {
     this.sawing = Math.max(0, this.sawing - dt);
     for (const p of this.paths) p.life -= dt;
     this.paths = this.paths.filter((p) => p.life > 0);
-    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; this.cut(e.a, e.round, e.power); if (e.round) this.spinning = SPIN; }
+    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, e.round, e.power); this.bit = bit; if (e.round) this.spinning = SPIN; }
     this.echoes = this.echoes.filter((e) => e.t > 0);
     this.burst();
     this.moveClouds(dt);
@@ -268,6 +270,7 @@ export class Arsenal {
     p.vx += Math.cos(p.a) * 110;
     p.vy += Math.sin(p.a) * 110;
     const hit = this.cut(p.a, round, 1);
+    this.drink();
     this.follow(p.a, round, 1);
     g.emit({ t: 'swing', hit });
   }
@@ -282,6 +285,7 @@ export class Arsenal {
     const whole = ++this.grind % 4 === 0, round = whole && this.count();
     const hit = this.cut(p.a, round, round ? 1 : 0.5 * (1 + 0.15 * blade.rush), round ? undefined : 0.75);
     if (whole) {
+      this.drink();
       this.follow(p.a, round, 1);
     }
     g.emit({ t: 'fx', name: hit ? 'grind' : 'saw', x: p.x, y: p.y });
@@ -309,6 +313,7 @@ export class Arsenal {
       // With the saw grown in, it keeps grinding for as long as you are passing.
       if (last !== undefined && !(blade.saw && dash.t - last > 0.045)) continue;
       dash.met.set(f, dash.t);
+      if (f.haul) this.bit = true;
       this.slash(f, last === undefined ? 1 : 0.25 * blade.saw, dash.a);
     }
     if (p.rush > 0) return;
@@ -316,6 +321,7 @@ export class Arsenal {
     this.drag(HATCHET.drag);
     if (dash.round) this.spinning = SPIN;
     const hit = this.cut(dash.a, dash.round, dash.met.size ? 0.6 : 1);
+    this.drink();
     this.follow(dash.a, dash.round, 1);
     g.emit({ t: 'swing', hit: hit || dash.met.size > 0 });
   }
@@ -336,6 +342,7 @@ export class Arsenal {
       }
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
+      if (f.haul) this.bit = true;
       this.slash(f, power * (round ? blade.turnPower : 1), round ? Math.atan2(f.y - p.y, f.x - p.x) : a);
       // A full turn passes through more than one of the bodies the boss is made of.
       if (round && f.haul) this.slash(f, power * blade.turnPower * 0.5, a, true);
@@ -432,11 +439,20 @@ export class Arsenal {
     if (any) g.emit({ t: 'fx', name: 'tear', x: p.x, y: p.y });
   }
 
+  /** The hatchet drinks from the boss: one round for each swing that lands, however many times that swing cuts it. */
+  private drink() {
+    if (this.bit) this.load();
+    this.bit = false;
+  }
+  private load() {
+    const n = Math.min(RIFLE.refill, RIFLE.capacity - this.ammo);
+    if (n > 0) { this.ammo += n; this.g.emit({ t: 'ammo', n }); }
+  }
   killed(f: Foe, blade: boolean) {
     if (blade) {
       if (this.blade.harvest) this.harvest = 1.2 + 0.5 * this.blade.harvest;
-      const n = Math.min(RIFLE.refill, RIFLE.capacity - this.ammo);
-      if (n > 0) { this.ammo += n; this.g.emit({ t: 'ammo', n }); }
+      // The boss pays by the swing instead, so there is always a way to load the rifle once its crowd is dead.
+      if (!f.haul) this.load();
     } else if (this.gun.shards && this.depth < 3 && this.bursts.length < MAX_BURSTS) this.bursts.push({ x: f.x, y: f.y, depth: this.depth + 1 });
   }
   /** Bodies burst a moment after they fall, and shards can set off a few more in turn. */
