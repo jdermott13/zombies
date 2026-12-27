@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BLADES, FIRST, GUNS, kit, type Kit } from '../src/game/gear';
 import { Game, idle, type Foe } from '../src/game/game';
 import { BLADE_LIMIT } from '../src/game/upgrades';
+import { INFECTED } from '../src/game/infected';
 import { choose, grant, has, loadout } from '../src/game/unlocks';
 
 const STEP = 1 / 60, HEAVY: Kit = { gun: 'nailGun', blade: 'fellingAxe' };
@@ -109,5 +110,63 @@ describe('the nail gun', () => {
     far.g.update(STEP, press);
     expect(far.f.hp).toBe(1e5);
     expect(far.g.noise.loud).toBeLessThan(300);
+  });
+});
+
+describe('a chain on each blade', () => {
+  const saw = (held: Kit, over: Partial<Foe> = {}) => { const r = face(held, 'hatchet', 44, over); r.g.arsenal.add('chainsaw'); r.g.player.safe = 9; return r; };
+  /** Steps until the first damage, with the trigger held. */
+  const first = (g: Game, f: Foe) => { const { hp } = f; for (let i = 1; i < 90; i++) { g.update(STEP, press); if (f.hp < hp) return { i, n: hp - f.hp }; } throw new Error('never landed'); };
+  it('grinds at once on the hatchet, and lands as one heavy blow on the axe before it grinds', () => {
+    const quick = saw(FIRST), slow = saw(HEAVY), a = first(quick.g, quick.f), b = first(slow.g, slow.f);
+    expect(a.i).toBeLessThan(3);
+    expect(b.i).toBeGreaterThan(BLADES.fellingAxe.wind * 60 - 2);
+    expect(b.n).toBeGreaterThan(a.n * 3);
+    expect([slow.g.arsenal.tally.grinds, slow.g.arsenal.tally.swings]).toEqual([0, 1]);
+    for (let i = 0; i < 60; i++) slow.g.update(STEP, press);
+    expect(slow.g.arsenal.tally.grinds).toBeGreaterThan(5);
+  });
+  it('has to be raised again on the axe after letting go, a kill or a hit', () => {
+    const raises = (then: (g: Game, f: Foe) => void) => {
+      const { g, f } = saw(HEAVY);
+      for (let i = 0; i < 60; i++) g.update(STEP, press);
+      expect(g.arsenal.tally.grinds).toBeGreaterThan(0);
+      g.events.length = 0;
+      then(g, f);
+      const { grinds } = g.arsenal.tally;
+      let up = 0;
+      for (let i = 0; i < 60 && !up; i++) { g.update(STEP, press); if (g.events.some((e) => e.t === 'raise')) up = i + 1; }
+      expect(up).toBeGreaterThan(0);
+      return g.arsenal.tally.grinds - grinds;
+    };
+    expect(raises((g) => { for (let i = 0; i < 20; i++) g.update(STEP, wait); })).toBe(0);
+    expect(raises((g) => { g.player.safe = 0; g.hurt(1, 0); g.player.safe = 9; })).toBe(0);
+    expect(raises((g, f) => { g.foes.push({ ...f, x: 860, y: 520 }); f.hp = 0.1; })).toBeLessThan(2);
+  });
+});
+
+describe('a round after the slow weapons are picked up', () => {
+  it('still drops a Shambler with one swing or one nail in the first round of Hounds', () => {
+    const { hp } = INFECTED.shambler, late = hp * 1.12;
+    for (const [weapon, x] of [['rifle', 200], ['hatchet', 44]] as const) {
+      const { g, f } = face(HEAVY, weapon, x, { hp: late });
+      for (let i = 0; i < 40 && g.foes.includes(f); i++) g.update(STEP, i ? wait : press);
+      expect(g.foes.includes(f), weapon).toBe(false);
+    }
+  });
+  it('sends the first Hounds a few at a time, and still makes the round theirs', () => {
+    let hounds = 0, all = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = new Game(seed, 5), met = new Set<Foe>();
+      for (let i = 0; i < 60 * 60 && g.round <= 5 && !(g.round === 5 && !g.toSpawn && !g.foes.length); i++) {
+        g.player.hp = 5;
+        g.update(STEP, idle());
+        for (const f of g.foes) if (!met.has(f)) { met.add(f); all++; if (f.kind === 'hound') hounds++; }
+        expect(g.foes.filter((f) => f.kind === 'hound').length).toBeLessThanOrEqual(3);
+        // Each lives a few seconds, as it would against someone fighting.
+        if (i % 60 === 0 && g.foes.length) g.kill(g.foes[0], 0, true, false);
+      }
+    }
+    expect(hounds / all).toBeGreaterThan(0.45);
   });
 });

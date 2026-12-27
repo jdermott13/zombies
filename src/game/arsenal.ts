@@ -11,6 +11,8 @@ const SHOT = 2, CUT = 2.5;
 export const RIFLE = GUNS.rifle, HATCHET = BLADES.hatchet;
 /** Time between ticks of anything continuous: the beam, the saw and rot. */
 const TICK = 0.1;
+/** From a heavy blow landing until its chain starts to grind: long enough to see it land. */
+const SEAT = 0.22;
 /** How long a full turn takes to draw. */
 const SPIN = 0.24;
 const MAX_CLOUDS = 14, MAX_PATCHES = 12, MAX_BURSTS = 6;
@@ -54,6 +56,8 @@ export class Arsenal {
   sawing = 0;
   /** A swing raised and not yet landed: how long is left. */
   raised?: { t: number };
+  /** How long a heavy blade's chain stays down in the cut by itself. Out of it, the blade has to be raised again. */
+  private down = 0;
   /** Bodies nailed to the spot, and for how much longer. */
   readonly pinned = new Map<Foe, number>();
   paths: Path[] = [];
@@ -98,7 +102,7 @@ export class Arsenal {
 
   attack() {
     if (this.g.weapon === 'rifle') this.fire();
-    else if (this.blade.form === 'saw') this.saw();
+    else if (this.blade.form === 'saw' && (this.down > 0 || !this.bladeGear.wind)) this.saw();
     else if (this.bladeGear.wind) this.raise();
     else this.land();
   }
@@ -111,10 +115,11 @@ export class Arsenal {
     p.drag = t + 0.02;
     this.g.emit({ t: 'raise', time: t });
   }
-  /** Throws away a swing that is still going up. */
+  /** Throws away a swing that is still going up, or knocks a heavy chain out of the cut. */
   fumble() {
-    if (!this.raised) return;
+    if (!this.raised && this.down <= 0) return;
     this.raised = undefined;
+    this.down = 0;
     this.cool = Math.min(this.cool, FUMBLE);
     this.g.emit({ t: 'fumble' });
   }
@@ -131,6 +136,8 @@ export class Arsenal {
     const { kills } = g;
     this.land();
     this.cool = this.blade.form === 'rush' ? cool : cool * this.rest(kills);
+    // With a chain on it the blade stays where it landed and starts to grind, unless a kill has let it through.
+    if (this.blade.form === 'saw' && g.kills === kills) { this.cool = SEAT / this.blade.rate; this.down = this.cool + 0.1; this.grind = 0; }
   }
   /** Time from the start of one swing to the start of the next, however it swings. */
   private get every() { return (this.blade.form === 'rush' ? this.bladeGear.rush : this.bladeGear.every) / this.blade.rate; }
@@ -141,6 +148,7 @@ export class Arsenal {
     this.spinning = Math.max(0, this.spinning - dt);
     this.harvest = Math.max(0, this.harvest - dt);
     this.sawing = Math.max(0, this.sawing - dt);
+    this.down = Math.max(0, this.down - dt);
     this.lift(dt);
     this.hold(dt);
     for (const p of this.paths) p.life -= dt;
@@ -382,6 +390,7 @@ export class Arsenal {
     const { g, blade, bladeGear: held } = this, p = g.player;
     this.cool = TICK / this.blade.rate;
     this.sawing = 0.16;
+    if (held.wind) this.down = 0.16;
     this.tally.grinds++;
     // With Headlong grown in, the saw hauls you along behind it.
     if (blade.rush) { p.tow = 0.16; p.towSpeed = SAW_TOW; }
@@ -390,7 +399,7 @@ export class Arsenal {
     // Only the bite that ends a whole swing staggers. The rest just grind.
     const { kills } = g, hit = this.cut(p.a, round, (whole ? 1 : held.grind * (1 + 0.15 * blade.rush)) * m, round ? undefined : 0.75, !whole);
     // It comes free with a whole bite, so catching costs time but never a swing.
-    if (g.kills > kills) { this.cool = held.caught / blade.rate; this.grind = held.bite - 1; }
+    if (g.kills > kills) { this.cool = held.caught / blade.rate; this.grind = held.bite - 1; this.down = 0; }
     if (whole) {
       this.drink();
       this.follow(p.a, round, m);

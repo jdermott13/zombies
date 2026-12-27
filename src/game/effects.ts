@@ -22,8 +22,8 @@ export const GLOWS = 4;
 const GHOST = 0.16;
 /** Which side a saw throws what it cuts. */
 const p90 = (a: number) => a + Math.PI * 0.62;
-/** Whether the saw's chain has caught in someone it has just killed. It bites every tenth of a second otherwise. */
-export const stuck = (g: Game) => g.weapon === 'hatchet' && g.arsenal.blade.form === 'saw' && g.arsenal.cool > 0.11 / g.arsenal.blade.rate;
+/** Whether the saw's chain has caught in someone it has just killed. It bites every tenth of a second otherwise. A heavy one tears through instead, and has to be raised again. */
+export const stuck = (g: Game) => g.weapon === 'hatchet' && g.arsenal.blade.form === 'saw' && !g.arsenal.bladeGear.wind && g.arsenal.cool > 0.11 / g.arsenal.blade.rate;
 /** The height of dust that rolls along the ground, round people's feet and never over them. */
 const LOW = 4;
 const SHARDS: readonly Art[] = ['shard0', 'shard1', 'shard2'];

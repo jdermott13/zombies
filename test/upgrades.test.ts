@@ -56,7 +56,7 @@ describe('behaviour stays the same whatever else is owned', () => {
       expect(t.swings, name).toBeGreaterThan(2);
       expect(t.rushes, `${name}: every swing hurls you`).toBe(blade.form === 'rush' ? t.rushes : 0);
       if (blade.form === 'rush') expect(Math.abs(t.rushes - t.swings), `${name}: dashes`).toBe(0);
-      if (blade.form === 'saw') expect(Math.floor(t.grinds / g.arsenal.bladeGear.bite), `${name}: grinds`).toBe(t.swings);
+      if (blade.form === 'saw') expect(Math.floor(t.grinds / g.arsenal.bladeGear.bite) + (g.arsenal.bladeGear.wind ? 1 : 0), `${name}: grinds, after the blow that seats a heavy chain`).toBe(t.swings);
       expect(t.rounds, `${name}: full turns`).toBe(blade.turn ? Math.floor(t.swings / blade.turn) : 0);
       // The last swing's repeats may still be on their way.
       expect(t.swings * blade.echo - t.echoes, `${name}: echoes`).toBeGreaterThanOrEqual(0);
