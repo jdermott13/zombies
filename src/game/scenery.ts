@@ -208,8 +208,8 @@ export class Scenery {
   constructor(private map: WorldMap) {
     this.boards = map.paint.filter((p) => p.boards);
     for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) this.indoors.add(this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v));
-    // Where something has been built to the water's edge there are no loose rocks on it.
-    const built = map.decor.filter((d) => EDGES.has(d.kind)), onEdge = (d: Decor) => d.kind === 'bank' && built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; });
+    // Where something has been built to the water's edge no loose rock lies on it.
+    const built = map.decor.filter((d) => EDGES.has(d.kind)), onEdge = (d: Decor) => (d.kind === 'bank' || d.kind === 'crag') && built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; });
     for (const d of map.decor) { if (onEdge(d)) continue; const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
   }
   private patch(x: number, y: number) { return Math.floor(y / 8) * 10000 + Math.floor(x / 8); }
