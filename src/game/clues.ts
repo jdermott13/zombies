@@ -159,7 +159,9 @@ export class Clues implements Part {
   }
 
   use(): Use | undefined {
-    const p = this.g.player, t = this.things.find((q) => q.look && Math.hypot((q.at ?? q).x - p.x, (q.at ?? q).y - p.y) < REACH);
+    const p = this.g.player, away = (q: Thing) => Math.hypot((q.at ?? q).x - p.x, (q.at ?? q).y - p.y);
+    // The nearest, or something lying beside another could never be picked.
+    const t = this.things.filter((q) => q.look && away(q) < REACH).sort((a, b) => away(a) - away(b))[0];
     return t && { label: 'Look closer', act: () => desk.look(t.look!) };
   }
   react(e: Event) { if (e.t === 'round') this.pulled = 0; }

@@ -50,6 +50,14 @@ describe('things about the camp', () => {
       }
     }
   }, 60000);
+  it('offers whichever of two is nearer', () => {
+    const c = clues(run(1)), p = { x: 500, y: 500 }, seen: Find[] = [];
+    desk.look = (id) => seen.push(id);
+    c.things.splice(0, Infinity, { art: 'paper0', x: 500, y: 500, a: 0, z: 0, look: 'survey0' }, { art: 'thimble', x: 520, y: 500, a: 0, z: 0, look: 'thimbleBig' });
+    const { player } = (c as unknown as { g: Game }).g;
+    for (const x of [498, 522]) { Object.assign(player, p, { x }); c.use()!.act(); }
+    expect(seen).toEqual(['survey0', 'thimbleBig']);
+  }, 20000);
   it('carry over from one run to the next', () => {
     const g = run(2), before = strokes(clues(g)), s = g.arena.map.places.find((q) => q.id === 'mess')!;
     Object.assign(g.player, { x: s.x + 40, y: s.y - 30 });
