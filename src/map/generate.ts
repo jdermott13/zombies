@@ -422,16 +422,18 @@ function grow(map: WorldMap, rng: Rng, noise: Noise, bare: Uint8Array) {
   /** Nothing takes root in the road, even past where anyone can walk. */
   const road = (x: number, y: number) => bare[Math.floor(y / FIELD) * t.cols + Math.floor(x / FIELD)] === 1;
   // Bramble closes every edge the player can't cross, in one unbroken line, and grows nowhere else.
-  const line = new Set<number>(), solid = map.blocks.filter((b) => !b.gate);
-  const closed = (x: number, y: number) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (line.has((Math.floor(y / 15) + j) * 9999 + Math.floor(x / 15) + i)) return true; return false; };
-  for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) {
-    const d = t.walk[j * t.cols + i], x = (i + 0.5) * FIELD + rng.range(-4, 4), y = (j + 0.5) * FIELD + rng.range(-4, 4);
-    if (d > -11 || d < -22 || t.hard[j * t.cols + i] < 8 || road(x, y) || closed(x, y)) continue;
+  const line = new Map<number, Pt[]>(), solid = map.blocks.filter((b) => !b.gate), patch = (x: number, y: number) => Math.floor(y / 30) * 9999 + Math.floor(x / 30);
+  const closed = (x: number, y: number, apart: number) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (line.get(patch(x + i * 30, y + j * 30))?.some((p) => Math.hypot(p.x - x, p.y - y) < apart)) return true; return false; };
+  // First a step back from the edge, then in the corners and thin tongues too narrow to have any depth.
+  for (const [deep, near, firm, apart] of [[-22, -11, 8, 24], [-14, -3, 1, 21]]) for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) {
+    const c = j * t.cols + i, d = t.walk[c], x = (i + 0.5) * FIELD + rng.range(-3, 3), y = (j + 0.5) * FIELD + rng.range(-3, 3);
+    if (d > near || d < deep || t.hard[c] < firm || road(x, y) || closed(x, y, apart)) continue;
     if (solid.some((b) => Math.abs(b.x - x) < 240 && Math.abs(b.y - y) < 240 && blockDistance(b, x, y) < 6)) continue;
-    line.add(Math.floor(y / 15) * 9999 + Math.floor(x / 15));
+    const k = patch(x, y), here = line.get(k);
+    if (here) here.push({ x, y }); else line.set(k, [{ x, y }]);
     // Laid along the edge, so one bank runs into the next.
     const e = (a: number, b: number) => sample(t, t.walk, x + a, y + b), along = Math.atan2(e(20, 0) - e(-20, 0), -(e(0, 20) - e(0, -20)));
-    map.decor.push({ kind: 'bramble', x, y, r: rng.range(25, 31), a: along + rng.range(-0.25, 0.25) });
+    map.decor.push({ kind: 'bramble', x, y, r: rng.range(25, 31) * (near < -5 ? 1 : 0.8), a: along + rng.range(-0.25, 0.25) });
   }
   for (let i = 0; i < map.w * map.h / 2050; i++) {
     const x = rng.range(10, map.w - 10), y = rng.range(10, map.h - 10), d = sample(t, t.walk, x, y);

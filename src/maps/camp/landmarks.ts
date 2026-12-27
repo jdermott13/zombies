@@ -146,7 +146,7 @@ export const lookout: Version[] = [
   },
   // The tower has come down across the ridge. Its light still turns where it fell.
   (p) => {
-    p.log('beam', -100, -56, 150, 12, 0.35).log('beam', -66, 8, 140, 12, 0.35).log('beam', -210, 60, 52, 10, 1.9, LOW).box('wreckage', 130, 58, 60, 50, 0.35);
+    p.log('beam', -100, -56, 150, 12, 0.35, LOW).log('beam', -66, 8, 140, 12, 0.35, LOW).log('beam', -210, 60, 52, 10, 1.9, LOW).box('wreckage', 130, 58, 60, 50, 0.35);
     p.round('rock', 260, -90, 42).round('rock', 160, -160, 32).round('rock', -260, 150, 34).round('rock', -310, -80, 44).round('rock', 20, 205, 28);
     p.lamp(130, 58, 250, [0.85, 0.92, 1.05], 170);
     p.spot(210, 170, 0).spot(-110, 130, 0);
