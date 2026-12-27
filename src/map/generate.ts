@@ -288,6 +288,14 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   // The road runs on past the end of the walkable ground, so the way out can be seen.
   land.road.forEach((p) => each(p.x, p.y, 78, 78, (i, x, y) => { worn[i] = Math.max(worn[i], clamp((62 + (noise(x / 46 + 9, y / 46) - 0.5) * 30 - Math.hypot(x - p.x, y - p.y)) / 30, 0, 1)); }));
   const tracks = ruts(land.road, wet, each);
+  // Whatever looks like road can be walked on, as far as the road is open. Past that it only looks like one.
+  const cell = (p: Pt) => clamp(Math.floor(p.y / FIELD), 0, rows - 1) * cols + clamp(Math.floor(p.x / FIELD), 0, cols - 1);
+  const shutAt = land.road.findIndex((p, i) => i > 20 && !walk[cell(p)]), drive = shutAt < 0 ? land.road : land.road.slice(0, Math.max(1, shutAt - 8)), bare = new Uint8Array(n);
+  drive.forEach((p) => each(p.x, p.y, 78, 78, (i, x, y) => { if (worn[i] > 0.3 && hard[i] && !swift[i] && Math.hypot(x - p.x, y - p.y) < 78) walk[i] = 1; }));
+  if (shutAt >= 0) land.road.slice(shutAt).forEach((p) => each(p.x, p.y, 90, 90, (i) => { bare[i] = 1; }));
+  // Where the road gives out, a tree has come down across it.
+  const head = land.road[0], on = land.road[3], back = Math.atan2(head.y - on.y, head.x - on.x), stop = { x: head.x + Math.cos(back) * 62, y: head.y + Math.sin(back) * 62 };
+  if (!blocks.some((b) => blockDistance(b, stop.x, stop.y) < 100)) blocks.push({ kind: 'fallen', ...stop, r: 15, hw: 84, hh: 0, a: back + Math.PI / 2 + 0.16, low: true });
 
   // Quick water shows it: white streaks along the current, and broken rock down both banks and across the pond's mouth.
   const isSwift = (x: number, y: number) => swift[clamp(Math.floor(y / FIELD), 0, rows - 1) * cols + clamp(Math.floor(x / FIELD), 0, cols - 1)] === 1;
@@ -305,6 +313,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     const x = i % cols, y = Math.floor(i / cols);
     if (!hard[i] || x < 4 || y < 4 || x > cols - 5 || y > rows - 5) walk[i] = 0;
   }
+  fill(walk, hard, cols);
   const terrain: Terrain = { cols, rows, walk: scaled(signedDistance(walk, cols, rows)), hard: scaled(signedDistance(hard, cols, rows)), wet, pixels: new Uint8Array(n * 4), tracks };
 
   // A fence that runs off into the woods has to reach them, not stop in the middle of a clearing.
@@ -337,10 +346,25 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   const home = sites.find((s) => s.id === pack.start)!, first = nearest(land.road, home);
   map.start = { ...land.road[Math.min(first.i + 4, land.road.length - 1)] };
 
-  grow(map, rng, noise);
-  drawGround(terrain, wet, swift, worn, rock);
+  grow(map, rng, noise, bare);
+  drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links);
   return { map, arena: new Arena(map) };
+}
+/** Opens the scraps of ground nobody could enter that are too small to look like a thicket, such as the middle of a broad pen. */
+function fill(walk: Uint8Array, hard: Uint8Array, cols: number, small = 160) {
+  const seen = new Uint8Array(walk.length);
+  for (let s = 0; s < walk.length; s++) if (!walk[s] && !seen[s]) {
+    const cells = [s];
+    let soft = true;
+    seen[s] = 1;
+    for (let k = 0; k < cells.length; k++) {
+      const c = cells[k];
+      if (!hard[c]) soft = false;
+      for (const o of [c - 1, c + 1, c - cols, c + cols]) if (o >= 0 && o < walk.length && !walk[o] && !seen[o]) { seen[o] = 1; cells.push(o); }
+    }
+    if (soft && cells.length <= small) for (const c of cells) walk[c] = 1;
+  }
 }
 const scaled = (f: Float32Array) => { for (let i = 0; i < f.length; i++) f[i] *= FIELD; return f; };
 
@@ -388,7 +412,7 @@ function stock(pack: MapPack, places: { id: string; spots: (Pt & { a: number; on
 }
 
 /** Fills everything between with trees, undergrowth and rocks. */
-function grow(map: WorldMap, rng: Rng, noise: Noise) {
+function grow(map: WorldMap, rng: Rng, noise: Noise, bare: Uint8Array) {
   const t = map.terrain!, size = 90, cols = Math.ceil(map.w / size), grid: Pt[][] = Array.from({ length: cols * Math.ceil(map.h / size) }, () => []);
   const spaced = (x: number, y: number, d: number) => {
     const cx = Math.floor(x / size), cy = Math.floor(y / size);
@@ -396,7 +420,7 @@ function grow(map: WorldMap, rng: Rng, noise: Noise) {
     return true;
   };
   /** Nothing takes root in the road, even past where anyone can walk. */
-  const road = (x: number, y: number) => map.road !== undefined && nearest(map.road, { x, y }).d < 84;
+  const road = (x: number, y: number) => bare[Math.floor(y / FIELD) * t.cols + Math.floor(x / FIELD)] === 1;
   for (let i = 0; i < map.w * map.h / 2050; i++) {
     const x = rng.range(10, map.w - 10), y = rng.range(10, map.h - 10), d = sample(t, t.walk, x, y);
     if (d > -28 || sample(t, t.hard, x, y) < 24 || !spaced(x, y, 78 + 95 * Math.max(0, noise(x / 230, y / 230) - 0.35)) || road(x, y)) continue;
@@ -410,13 +434,13 @@ function grow(map: WorldMap, rng: Rng, noise: Noise) {
     if (d < -4 && d > -170 && rng.chance(d > -34 ? 1 : 0.22) && !road(x, y)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
   }
 }
-function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Float32Array, rock: Float32Array) {
+function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Float32Array, rock: Float32Array, bare: Uint8Array) {
   for (let i = 0; i < wet.length; i++) {
     t.pixels[i * 4] = worn[i] * 255;
     // Water to wade fills the lower half of the range, and water to stay out of the upper half.
     t.pixels[i * 4 + 1] = (swift[i] ? 1 : clamp(wet[i], 0, 1) * 0.45) * 255;
-    // Growth covers wherever nobody walks, except the road, which is kept down by the truck.
-    t.pixels[i * 4 + 2] = clamp(0.5 - t.walk[i] / 70, 0, 1) * (1 - worn[i]) * 255;
+    // Growth covers wherever nobody walks, so an edge can always be seen. Only the road past the gate is kept bare.
+    t.pixels[i * 4 + 2] = clamp(0.5 - t.walk[i] / 70, 0, 1) * (bare[i] ? 1 - worn[i] : 1) * 255;
     t.pixels[i * 4 + 3] = rock[i] * 255;
   }
 }
