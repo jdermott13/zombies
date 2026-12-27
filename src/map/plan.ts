@@ -91,7 +91,7 @@ export class Plan {
         if (roll < 0.4 ? flat() || hung() : roll < 0.78 && (hung() || flat())) continue;
         const l = Math.min(24, leaf * 0.32), lean = rng.range(0.9, 1.3), dx = ax * end * Math.cos(lean) + ix * way * Math.sin(lean), dy = ay * end * Math.cos(lean) + iy * way * Math.sin(lean);
         this.box('doorStub', hx + dx * l / 2, hy + dy * l / 2, l / 2 + 2, 6, Math.atan2(dy, dx));
-        for (let i = 0; i < 3; i++) this.dress('broken', d.x + ix * way * rng.range(14, 66) + ax * rng.range(-26, 26), d.y + iy * way * rng.range(14, 66) + ay * rng.range(-26, 26), rng.range(20, 32), rng.range(0, 3.1));
+        this.dress('shards', d.x + ix * way * 44 + ax * rng.range(-14, 14), d.y + iy * way * 44 + ay * rng.range(-14, 14), 34, rng.range(0, 6.2));
       }
     }
     return this;
