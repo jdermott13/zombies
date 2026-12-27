@@ -12,7 +12,7 @@ export function moveProgress(save: Save, home: HTMLElement, running: () => boole
   const sheet = make('section', { className: 'sheet', hidden: true }), page = make('div');
   const box = make('textarea', { rows: 2, spellcheck: false, autocapitalize: 'off', placeholder: 'If the paste button does nothing, hold here and choose Paste.' });
   // 16 pixels or more, or the iPhone zooms in on it.
-  box.style.cssText = 'width:100%;font:16px/1.3 ui-monospace,monospace;padding:8px;resize:none;color:var(--ink);background:#a08f68;border:2px solid #241a11;border-radius:0;user-select:text;-webkit-user-select:text;touch-action:auto';
+  box.style.cssText = 'width:100%;font:16px/1.3 ui-monospace,monospace;padding:8px;resize:none;color:var(--ink);background:#1d1812;border:2px solid #5a4c36;border-radius:0;user-select:text;-webkit-user-select:text;touch-action:auto';
   const note = make('p', { ariaLive: 'polite' }), row = make('p');
   const button = (text: string, fn: () => void, big = false) => { const b = make('button', { textContent: text, className: big ? 'big' : '' }); b.addEventListener('click', fn); return b; };
   const say = (text: string) => { note.textContent = text; };
