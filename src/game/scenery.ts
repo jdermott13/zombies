@@ -72,6 +72,8 @@ const SOLID: Record<string, Draw> = {
   post: round(['post'], 9, 50),
   leg: (put, b) => put('post', 0, 0, 62, { sx: b.hw / 8 }),
   concrete: (put, b) => put('concrete', 0, 0, 14, { sx: b.hh / 41, sy: b.hw / 9.6, rot: HALF }),
+  gateleaf: (put, b) => put('gateLeaf', 0, 0, 4, { sx: b.hw / 42, sy: 1, tall: 1.6 }),
+  gatepost: (put, b) => put('gatePost', 0, 0, 0, { sx: b.hw / 11, tall: 1.6 }),
   stump: round(['stump'], 20),
   well: round(['well'], 23.5, 4),
   sawtable: boxed('sawbench', 60, 25, 4),
