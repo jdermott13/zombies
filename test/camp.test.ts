@@ -43,19 +43,23 @@ describe('camp maps', () => {
       if (stood[o] || t.walk[o] < 12 || solid.some((b) => near(b, at(o), 210) && blockDistance(b, at(o).x, at(o).y) < 12)) continue;
       stood[o] = 1; queue.push(o);
     }
-    const clues = map.decor.filter((d) => ['bramble', 'bank', 'crag'].includes(d.kind)), missing: string[] = [];
-    // Bramble is a long bank. The rest is round.
-    const covers = (d: { kind: string; x: number; y: number; r: number; a: number }, p: { x: number; y: number }) => { const c = Math.cos(d.a), s = Math.sin(d.a), x = p.x - d.x, y = p.y - d.y; return Math.abs(x * c + y * s) < d.r + 10 && Math.abs(y * c - x * s) < (d.kind === 'bramble' ? d.r * 0.6 : d.r) + 10; };
+    const clues = map.decor.filter((d) => ['bush', 'bank', 'crag'].includes(d.kind)), missing: string[] = [];
     for (let i = 0; i < t.walk.length; i++) if (t.walk[i] < -4 && t.walk[i] > -14) {
       let reached = false;
       for (let j = -3; j <= 3; j++) for (let k = -3; k <= 3; k++) reached ||= stood[i + j * cols + k] === 1;
       if (!reached) continue;
-      const water = t.pixels[i * 4 + 1] / 255, rock = t.pixels[i * 4 + 3] / 255, p = at(i);
-      if (water < 0.6 && rock < 0.6 && !clues.some((d) => near(d, p, 44) && covers(d, p)) && !map.blocks.some((b) => near(b, p, 210) && blockDistance(b, p.x, p.y) < 16)) missing.push(`${p.x},${p.y}`);
+      const [, water, growth, rock] = [0, 1, 2, 3].map((k) => t.pixels[i * 4 + k] / 255), p = at(i);
+      if (growth < 0.53 && water < 0.6 && rock < 0.6 && !clues.some((d) => near(d, p, 26)) && !map.blocks.some((b) => near(b, p, 210) && blockDistance(b, p.x, p.y) < 16)) missing.push(`${p.x},${p.y}`);
     }
     expect(missing).toEqual([]);
-    // And nothing that looks like it would stop you grows where you can walk.
-    for (const d of map.decor) if (d.kind === 'bramble' || d.kind === 'bush') expect(arena.field('walk', d.x, d.y), `${d.kind} at ${d.x | 0},${d.y | 0}`).toBeLessThan(2);
+    // Growth that stops you always has a tree standing in it close by, so it never passes for open ground.
+    const bald: string[] = [], trees = map.blocks.filter((b) => b.kind === 'tree');
+    for (let i = 0; i < t.walk.length; i++) if (t.walk[i] < -28 && t.walk[i] > -40 && t.hard[i] >= 24) {
+      const p = at(i), r = t.pixels[i * 4 + 2] / 255;
+      if (r < 0.5 || map.road!.some((o) => near(o, p, 110)) || p.x < 60 || p.y < 60 || p.x > map.w - 60 || p.y > map.h - 60) continue;
+      if (!trees.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < 105)) bald.push(`${p.x},${p.y}`);
+    }
+    expect(bald).toEqual([]);
     // No scraps of closed ground too small to read as a thicket.
     const seen = new Uint8Array(t.walk.length);
     for (let s = 0; s < seen.length; s++) if (t.walk[s] < 0 && !seen[s]) {
