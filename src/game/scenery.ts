@@ -129,10 +129,14 @@ const CELL = 36;
 export class Scenery {
   private decor = new Map<number, Decor[]>();
   private boards: Paint[];
+  /** Ground under a floor, where nothing grows or blows in. */
+  private indoors = new Set<number>();
   constructor(private map: WorldMap) {
     this.boards = map.paint.filter((p) => p.boards);
+    for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) this.indoors.add(this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v));
     for (const d of map.decor) { const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
   }
+  private patch(x: number, y: number) { return Math.floor(y / 8) * 10000 + Math.floor(x / 8); }
   private key(x: number, y: number) { return Math.floor(y / 256) * 1000 + Math.floor(x / 256); }
   private near(cam: { x: number; y: number }, w: number, h: number, fn: (d: Decor) => void) {
     for (let y = cam.y - 40; y < cam.y + h + 296; y += 256) for (let x = cam.x - 40; x < cam.x + w + 296; x += 256) this.decor.get(this.key(x, y))?.forEach(fn);
@@ -160,7 +164,7 @@ export class Scenery {
     if (!land) return;
     for (let j = Math.floor(cam.y / CELL) - 1; j <= (cam.y + gfx.height) / CELL + 1; j++) for (let i = Math.floor(cam.x / CELL) - 1; i <= (cam.x + gfx.width) / CELL + 1; i++) {
       const k = pick(i, j), x = (i + pick(j, i)) * CELL, y = (j + pick(i + 0.5, j)) * CELL, at = (Math.floor(y / FIELD) * land.cols + Math.floor(x / FIELD)) * 4;
-      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) continue;
+      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.indoors.has(this.patch(x, y))) continue;
       const worn = land.pixels[at] / 255, wet = land.pixels[at + 1] / 255, wild = land.pixels[at + 2] / 255, rock = land.pixels[at + 3] / 255;
       if (wet > 0.02) continue;
       const of = rock > 0.4 ? 'stony' : wild > 0.5 ? 'woods' : worn > 0.45 ? 'trail' : 'open';
