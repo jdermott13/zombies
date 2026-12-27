@@ -35,6 +35,17 @@ export interface Landmark {
 }
 /** What a link between two places passes through, for choosing a fitting blockage. */
 export interface Crossing { a: string; b: string; road: boolean; bridge: boolean; ridge: boolean }
+/** Old workings below a map. */
+export interface Under {
+  id: string;
+  name: string;
+  /** Places a hatch may stand. Up to three are used, kept well apart. */
+  hatches: readonly string[];
+  /** The place its largest room lies beneath. */
+  room: string;
+  /** What each hatch costs to open. */
+  price: number;
+}
 /** One map's own content. Everything in src/map is shared by all of them. */
 export interface MapPack {
   id: string;
@@ -52,4 +63,6 @@ export interface MapPack {
   /** Names a kind from BARRIERS. */
   barrier(c: Crossing, rng: Rng): string;
   finds: ((p: Plan) => void)[];
+  /** What lies beneath, if anything does this run. Asked once the map above is finished, and never changes it. */
+  under?(): Under | undefined;
 }

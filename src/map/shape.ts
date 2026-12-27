@@ -96,6 +96,22 @@ export function signedDistance(mask: Uint8Array, cols: number, rows: number) {
   return out;
 }
 
+/** Opens the scraps of ground nobody could enter that are too small to look like a thicket, such as the middle of a broad pen. */
+export function fill(walk: Uint8Array, hard: Uint8Array, cols: number, small = 420) {
+  const seen = new Uint8Array(walk.length);
+  for (let s = 0; s < walk.length; s++) if (!walk[s] && !seen[s]) {
+    const cells = [s];
+    let soft = true;
+    seen[s] = 1;
+    for (let k = 0; k < cells.length; k++) {
+      const c = cells[k];
+      if (!hard[c]) soft = false;
+      for (const o of [c - 1, c + 1, c - cols, c + cols]) if (o >= 0 && o < walk.length && !walk[o] && !seen[o]) { seen[o] = 1; cells.push(o); }
+    }
+    if (soft && cells.length <= small) for (const c of cells) walk[c] = 1;
+  }
+}
+
 /** Cheapest way across a grid of costs; a cost of 0 can't be crossed. */
 export function route(cost: Float32Array, cols: number, from: number, to: number): number[] | undefined {
   const rows = cost.length / cols, best = new Float32Array(cost.length).fill(Infinity), came = new Int32Array(cost.length).fill(-1);

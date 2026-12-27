@@ -2,9 +2,10 @@ import { Rng, clamp } from '../core/math';
 import { Arena } from './arena';
 import { BARRIERS } from './barriers';
 import { audit } from './audit';
+import { dig } from './dig';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
-import { gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
+import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
 import { FIELD, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type WorldMap } from './world';
 
 export interface Link { a: string; b: string; pts: Pt[]; /** From middle to middle, before trimming. */ whole?: Pt[]; r: number; road: boolean; open: boolean; gate?: Gate }
@@ -26,7 +27,12 @@ export function generate(pack: MapPack, rng: Rng, onReject?: (why: string) => vo
     try {
       const draft = attempt(pack, new Rng((rng.next() * 2 ** 31) | 0));
       const faults = audit(draft);
-      if (!faults.length) return draft;
+      if (!faults.length) {
+        const under = pack.under?.();
+        if (!under) return draft;
+        const map = dig(draft.map, under, rng);
+        return { ...draft, map, arena: new Arena(map) };
+      }
       onReject?.(faults[0]);
     } catch (e) {
       if (!(e instanceof Reject)) throw e;
@@ -381,21 +387,6 @@ function trim(walk: Uint8Array, hard: Uint8Array, cols: number, rows: number, na
       for (const c of run) for (const o of around) if (held.delete(c + o)) run.push(c + o);
     }
     if (!framed && ends < 2) for (const c of cells) walk[c] = 1;
-  }
-}
-/** Opens the scraps of ground nobody could enter that are too small to look like a thicket, such as the middle of a broad pen. */
-function fill(walk: Uint8Array, hard: Uint8Array, cols: number, small = 420) {
-  const seen = new Uint8Array(walk.length);
-  for (let s = 0; s < walk.length; s++) if (!walk[s] && !seen[s]) {
-    const cells = [s];
-    let soft = true;
-    seen[s] = 1;
-    for (let k = 0; k < cells.length; k++) {
-      const c = cells[k];
-      if (!hard[c]) soft = false;
-      for (const o of [c - 1, c + 1, c - cols, c + cols]) if (o >= 0 && o < walk.length && !walk[o] && !seen[o]) { seen[o] = 1; cells.push(o); }
-    }
-    if (soft && cells.length <= small) for (const c of cells) walk[c] = 1;
   }
 }
 const scaled = (f: Float32Array) => { for (let i = 0; i < f.length; i++) f[i] *= FIELD; return f; };

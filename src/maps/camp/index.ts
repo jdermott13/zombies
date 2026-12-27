@@ -1,6 +1,7 @@
 import type { Rng } from '../../core/math';
 import { gap, smooth, wobble } from '../../map/shape';
 import type { Land, MapPack } from '../../map/pack';
+import { has } from '../../game/unlocks';
 import * as L from './landmarks';
 import { loading } from './loading';
 import { stockyard } from './stockyard';
@@ -72,4 +73,5 @@ export const camp: MapPack = {
     return rng.chance(0.6) ? 'tree' : 'growth';
   },
   finds: L.finds,
+  under: () => has('tunnels') ? { id: 'tunnels', name: 'The Tunnels', hatches: ['kennels', 'lookout', 'stumpfield', 'logyard', 'sawmill'], room: 'oldgrowth', price: 750 } : undefined,
 };

@@ -100,6 +100,16 @@ const SOLID: Record<string, Draw> = {
   trough: boxed('trough', 34, 9.6),
   // Tree tops reach well past the trunks that block the way.
   tree: (put, b) => { const k = pick(b.x, b.y), dead = k < 0.07; put(dead ? 'snag' : oneOf(['pine0', 'pine1', 'pine2'], pick(b.y, b.x)), 0, 0, dead ? 74 : 84, { sx: b.r * 3.3 / 33 * (dead ? 1.05 : 1), rot: k * 90, tint: [0.75 + k * 0.35, 0.78 + k * 0.3, 0.75 + k * 0.3] }); },
+  hatch: (put) => put('hatch', 0, 0, 0, { sx: 1, tall: 0.8 }),
+  hatchOpen: (put) => put('hatchOpen', 0, 0, 0, { sx: 1, tall: 0.8 }),
+  shaft: (put) => put('shaft', 0, 0, 0, { sx: 1, tall: 0.7 }),
+  shaftOpen: (put) => put('shaft', 0, 0, 0, { sx: 1, tall: 0.7, tint: [1.2, 1.22, 1.25] }),
+  pitpost: round(['pitpost'], 8.4),
+  tub: boxed('tub', 28.5, 18, 2),
+  // It swells and settles, very slightly and very slowly.
+  taproot: (put, b, t) => { const s = b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9)); put('taproot', 0, 0, 0, { sx: s, sy: b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9 + 1.4)) }); },
+  // The rock underground is drawn with the ground.
+  face: () => {},
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
@@ -107,7 +117,7 @@ const SOLID: Record<string, Draw> = {
  * What stands taller than a man, and so is drawn over anyone beside it. People are drawn on top of everything else,
  * whether or not it stops a bullet. That goes for a giant too: the trunk keeps people off, so all they ever stand on is its roots. An infected climbing over something is then seen on it, too.
  */
-export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut']);
+export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut', 'pitpost']);
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
@@ -121,16 +131,22 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   // Foam sliding downstream, brightest in the middle of its run.
   rapid: { draw(put, d, t) { const run = (t * 1.7 + d.x * 0.013) % 1, k = Math.sin(run * Math.PI); for (const [x, y, s] of [[0, 0, 1], [-9, 6, 0.7]] as const) put('foam', (run - 0.5) * 42 + x, y, 0, { sx: d.r * (0.6 + 0.6 * k) * s / 24, sy: 0.25 + 0.55 * k * s, tint: [0.35 + 0.65 * k, 0.35 + 0.65 * k, 0.35 + 0.65 * k] }); } },
   straw: { draw: (put, d) => put('straw', 0, 0, 0, { sx: d.r * 1.25 / 21 }) },
+  track: { draw: (put, d) => put('track', 0, 0, 0, { sx: d.r / 16 }) },
+  root: { draw: (put, d) => { const k = pick(d.x, d.y); put(k < 0.6 ? 'creeper0' : 'creeper1', d.r * 0.55, 0, 1, { sx: d.r / 48, flip: k * 10 % 1 < 0.5 }); } },
+  // Drawn over people but kept low, or it would throw a shadow like a wall.
+  lintel: { over: true, draw: (put, d) => { const n = Math.max(1, Math.round(d.r / 32)); for (let i = 0; i < n; i++) put('lintel', (i * 2 + 1 - n) * d.r / n, 0, 3, { sx: d.r / n / 33, tall: 0.25, rot: pick(d.x + i, d.y) < 0.5 ? 0 : Math.PI }); } },
+  pitlamp: { over: true, draw: (put) => put('pitlamp', 0, 0, 12, { tall: 0.6 }) },
   saw: { atop: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   boom: { over: true, draw: (put, d) => put('boom', d.r * 0.5, 0, 80, { sx: d.r * 0.55 / 66, sy: 1 }) },
 };
 
 /** What lies about on the ground, by what the ground is. Each spot always gets the same thing. */
-const LITTER: Record<'woods' | 'open' | 'trail' | 'stony', readonly (readonly [Art, number])[]> = {
+const LITTER: Record<'woods' | 'open' | 'trail' | 'stony' | 'pit', readonly (readonly [Art, number])[]> = {
   woods: [['leaves0', 5], ['leaves1', 5], ['twigs0', 3], ['twigs1', 2], ['fern0', 2], ['fern2', 2], ['shrooms', 1.4], ['grass1', 2]],
   open: [['grass0', 5], ['grass1', 5], ['leaves0', 3], ['leaves1', 2], ['twigs0', 2], ['pebbles', 1.5]],
   trail: [['pebbles', 4], ['leaves1', 2], ['twigs0', 1], ['grass0', 1]],
+  pit: [['pebbles', 1]],
   stony: [['pebbles', 6], ['grass0', 1.5], ['twigs0', 1]],
 };
 const CELL = 36;
@@ -177,8 +193,10 @@ export class Scenery {
       if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.indoors.has(this.patch(x, y))) continue;
       const worn = land.pixels[at] / 255, wet = land.pixels[at + 1] / 255, wild = land.pixels[at + 2] / 255, rock = land.pixels[at + 3] / 255;
       if (wet > 0.02) continue;
-      const of = rock > 0.4 ? 'stony' : wild > 0.5 ? 'woods' : worn > 0.45 ? 'trail' : 'open';
-      if (k > (of === 'trail' ? 0.3 : 0.62)) continue;
+      const pit = this.map.below !== undefined && y > this.map.below.y;
+      if (pit && wild > 0.4) continue;
+      const of = pit ? 'pit' : rock > 0.4 ? 'stony' : wild > 0.5 ? 'woods' : worn > 0.45 ? 'trail' : 'open';
+      if (k > (of === 'trail' || pit ? 0.3 : 0.62)) continue;
       const list = LITTER[of];
       let n = pick(i * 1.7, j * 2.3) * list.reduce((sum, q) => sum + q[1], 0), art = list[0][0];
       for (const [a, w] of list) { art = a; if ((n -= w) < 0) break; }

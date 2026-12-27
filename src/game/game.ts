@@ -2,6 +2,7 @@ import type { Load } from './holds';
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from '../map/arena';
 import { blockDistance, type Gate, type Station, type WorldMap } from '../map/world';
+import { SEAM } from '../map/dig';
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
 import { Shop } from './shop';
@@ -39,6 +40,8 @@ export type Event =
   | { t: 'elite'; what: 'howl' | 'shriek'; x: number; y: number; kind: Kind }
   /** Something stuffed or wooden was struck. */
   | { t: 'thud'; x: number; y: number; a: number; heavy: boolean }
+  /** The player has just come out on another floor of the map. */
+  | { t: 'floor' }
   | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };
 
 export interface Foe {
@@ -58,6 +61,8 @@ export interface Foe {
   haste?: number;
   /** Not alive at all: something to practise on. It takes every hit an infected would, and does nothing else. */
   prop?: Prop;
+  /** Following through a hatch: seconds until it is out the other side. */
+  climb?: number;
 }
 export interface Prop { update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
@@ -534,10 +539,16 @@ export class Game {
       this.toSpawn--;
     }
   }
+  /** Whether the player is under the map rather than on it. */
+  get below() { const { below } = this.arena.map; return !!below && this.player.y > below.y; }
+  /** The part of the world the player's floor takes up, from top to bottom. */
+  get floor() { const { arena } = this, y = arena.map.below?.y; return y === undefined ? { y: 0, h: arena.h } : this.below ? { y: y + SEAM, h: arena.h - y - SEAM } : { y: 0, h: y }; }
+  /** Sends everyone left on another floor to find a way to this one, at once. */
+  resettle() { this.arena.flood(this.player.x, this.player.y); for (const f of this.foes) this.regroup(f); }
   /** Whether a spot is on screen or just off its edge, allowing for the camera stopping at the edge of the world. */
   seen(q: { x: number; y: number }) {
-    const { arena, player: p, view } = this;
-    return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, view.hh, arena.h - view.hh)) < view.hh + 60;
+    const { arena, player: p, view, floor: { y, h } } = this;
+    return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh, y + h - view.hh)) < view.hh + 60;
   }
   /** A spot out of view, no more than so many steps' walk away. */
   hidden(radius: number, steps = 110) {
@@ -554,7 +565,7 @@ export class Game {
   get ending() { return this.toSpawn === 0 && this.foes.length <= 4; }
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
-    if (f.prop || this.seen(f)) return;
+    if (f.prop || f.climb !== undefined || this.seen(f)) return;
     const far = this.arena.steps(f.x, f.y);
     if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);

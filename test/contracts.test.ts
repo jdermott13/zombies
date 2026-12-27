@@ -88,6 +88,18 @@ describe('terms', () => {
     expect(g.unblock()).toBe(true);
     expect(g.scrip).toBe(0);
   });
+  it('company roads doubles the hatches as well', () => {
+    grant('tunnels');
+    const g = new Game(5, 1, (rng) => generate(camp, rng).map), h = g.arena.map.below!.hatches[0];
+    g.sign(['companyRoads']);
+    Object.assign(g.player, h.top.stand);
+    g.resettle();
+    g.scrip = h.price * 2 - 1;
+    expect(g.offer?.blocked).toBe(true);
+    g.scrip++;
+    g.offer!.act();
+    expect([g.scrip, h.open]).toEqual([0, true]);
+  });
   it('no doctor empties first aid but leaves bandages alone', () => {
     const g = run(['noDoctor']);
     g.player.hp = 2; g.scrip = 9999;
