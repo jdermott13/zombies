@@ -202,6 +202,8 @@ const showMap = (on: boolean) => {
   if (on) drawMap($<HTMLCanvasElement>('map-view'), game.arena.map, game.player);
 };
 const tap = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
+/** For buttons used mid-fight. Phones send no click while another finger is down, so with a thumb on a stick a click would be lost. */
+const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdown', fn);
 const play = (room: boolean) => {
   sound.start();
   if (game.over || sampling !== room) { sampling = room; newRun(); }
@@ -218,7 +220,7 @@ tap('btn-map-done', () => showMap(false));
 tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
 const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
-tap('btn-pause', pause);
+press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
 /** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */
@@ -229,7 +231,7 @@ desk.look = (id) => {
   foundUi.look(id);
 };
 tap('btn-found', () => foundUi.read(journal, false));
-tap('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
+press('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);
