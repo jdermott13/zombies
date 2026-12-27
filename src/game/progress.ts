@@ -1,5 +1,6 @@
 import { freshStory, type Story } from './clues';
-import { credit, freshFeats, joinFeats, readFeats, type Feats } from './unlocks';
+import { UNLOCK_IDS, credit, freshFeats, joinFeats, readFeats, type Feats } from './unlocks';
+import { UPGRADES } from './upgrades';
 
 /** What is kept between runs. */
 export interface Save { version: 2; bestRound: number; bestKills: number; story: Story; feats: Feats }
@@ -10,6 +11,16 @@ export function migrate(old: { version: number }): Save {
   const save: Save = { ...freshSave(), ...old as Partial<Save>, feats: readFeats((old as Partial<Save>).feats) };
   credit(save.feats, save.bestRound);
   return save;
+}
+
+/** A copy of a save with every feat done, for testing. What is found by exploring stays unfound, so it gives none of the story away. */
+export function unlockAll(save: Save): Save {
+  const out = structuredClone(save), { feats } = out, add = (to: string[], ids: string[]) => [...new Set([...to, ...ids])];
+  feats.done = add(feats.done, UNLOCK_IDS);
+  feats.seen = add(feats.seen, UNLOCK_IDS);
+  feats.bought = add(feats.bought, Object.keys(UPGRADES));
+  feats.escapes.camp ??= 1;
+  return out;
 }
 
 const MARK = 'ZOMBIES';
