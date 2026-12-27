@@ -14,17 +14,22 @@ const PLAIN: Partial<Record<string, Art>> = { armsLocker: 'armsLocker', bareTabl
 const KEPT: Partial<Record<Find, Art>> = { survey0: 'paper0', survey1: 'paper1', survey2: 'paper2', thimbleBig: 'thimble' };
 /** How far beyond the fence the fog begins, and how much further on it is thickest. */
 const FOG = { off: 14, deep: 215 } as const;
+/** Driving out, how far ahead of the cab the fog hangs back, and how deep it is by then: enough that its far side is never in view. */
+const ROAD = { clear: 150, deep: 500 } as const;
 const OFF: Look = { tint: [0.16, 0.16, 0.17] };
 
 /** Draws the building, its furniture, and everything that hangs, stands or collects there. */
 export class Yard implements Part {
   private readonly walls: Block[];
   private readonly parked: Block[];
+  /** The truck that leaves. */
+  private readonly out: Block;
   private readonly wires: (readonly [Pt, Pt])[];
   constructor(private h: Home) {
     const { map } = h.g.arena;
     this.walls = map.blocks.filter((b) => b.kind === 'siding');
     this.parked = map.blocks.filter((b) => b.kind === 'cab');
+    this.out = this.parked.find((b) => b.y === STATION.truck.y)!;
     const [gate, range, middle, trucks, west] = STATION.lamps.filter((q) => q.pole).map(mount), { office: o } = STATION, wall = (x: number) => ({ x, y: o.y + o.h / 2 });
     this.wires = [[wall(1118), middle], [middle, range], [middle, gate], [wall(1062), trucks], [wall(452), west]];
   }
@@ -70,7 +75,9 @@ export class Yard implements Part {
       this.put(c, 'yardLamp', q.x - Math.cos(q.a) * 5, q.y - Math.sin(q.a) * 5, q.a, 0, { ...(on.yard ? {} : OFF), tall: 0.3 });
     }
     // Fog stands in the trees all round. It starts outside the fence, so the fence itself always shows.
-    const { gfx, cam } = c, { yard: { x1, y1, x2, y2 } } = STATION, hw = (x2 - x1) / 2 + FOG.off + FOG.deep, hh = (y2 - y1) / 2 + FOG.off + FOG.deep;
-    gfx.air.add('bank', { x: (x1 + x2) / 2 - cam.x, y: (y1 + y2) / 2 - cam.y, hw, hh, z: 120, c: [0.42, 0.5, 0.53], alpha: 0.92, own: 0.34, shift: FOG.deep });
+    const { gfx, cam } = c, { yard: { x1, y1, x2, y2 } } = STATION, x = (x1 + x2) / 2;
+    // It gives way before the truck, and its middle stays put, so its folds don't slide along with it.
+    const cab = this.h.g.aboard ? this.out.x : 0, deep = FOG.deep + (ROAD.deep - FOG.deep) * Math.max(0, Math.min(1, (cab - 1000) / 400)), hw = Math.max(x2 + FOG.off, cab + ROAD.clear) - x + deep, hh = (y2 - y1) / 2 + FOG.off + deep;
+    gfx.air.add('bank', { x: x - cam.x, y: (y1 + y2) / 2 - cam.y, hw, hh, z: 120, c: [0.42, 0.5, 0.53], alpha: 0.92, own: 0.34, shift: deep });
   }
 }

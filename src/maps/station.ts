@@ -70,7 +70,8 @@ export function station(rng = new Rng(7), extra = 0): WorldMap {
 
   // The land: worn bare in the yard, rutted along the road, and grown over beyond the fence.
   const cols = Math.ceil(w / FIELD), rows = Math.ceil(h / FIELD), n = cols * rows, mask = new Uint8Array(n), noise = makeNoise(rng), pixels = new Uint8Array(n * 4), tracks = new Uint8Array(n * 2);
-  const middle = (x: number) => road + 5 * Math.sin(x * 0.006 + 1);
+  // Past the edge the ground repeats the last strip of the map, so the road runs dead straight by the time it gets there.
+  const middle = (x: number) => road + 5 * Math.sin(x * 0.006 + 1) * Math.max(0, Math.min(1, (w - 60 - x) / 300));
   for (let i = 0; i < n; i++) { const x = (i % cols + 0.5) * FIELD, y = (Math.floor(i / cols) + 0.5) * FIELD; mask[i] = Number(x > x1 && x < x2 && y > y1 && y < y2); }
   const walk = signedDistance(mask, cols, rows).map((d) => d * FIELD);
   for (let i = 0; i < n; i++) {
