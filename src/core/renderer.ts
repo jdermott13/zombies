@@ -32,10 +32,12 @@ float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fr
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }`;
 
+/** How many people can stir the water at once. */
+export const MAX_WADES = 6;
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uLand,uTracks;
+uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uLand,uTracks; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
 ${NOISE}
 // The road as wheels leave it: how deep the rut is here, how far from the middle, and how much of this is road.
 vec3 rut(vec2 w){
@@ -75,15 +77,30 @@ void main(){
     float pool=smoothstep(.5,.62,deep*(.35+noise(w*.014+33.)))*road.z;
     c=mix(c,vec3(.085,.07,.052),pool*.85); n=mix(n,vec2(0.),pool*.85); wetness=pool*.7;
   }
-  float water=smoothstep(.05,.15,g.g);
+  // Mud darkens where the pond has soaked into it.
+  c*=1.-.45*smoothstep(.0,.07,g.g);
+  float water=smoothstep(.05,.1,g.g);
   if(water>0.){
-    // Shallow: silty and still, with the bottom showing. Swift: black, broken and shining.
     float swift=smoothstep(.55,.75,g.g), depth=clamp(g.g/.45,0.,1.);
-    vec2 f=w*mix(.045,.085,swift)+vec2(uTime*.18,uTime*.07)*(1.+swift*7.); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
-    vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*mix(1.1,3.,swift);
-    float pebble=smoothstep(.62,.74,noise(w*.16+9.)); vec3 bed=mix(vec3(.24,.255,.195),vec3(.165,.215,.185),depth)*(.75+.4*a)+pebble*vec3(.07,.07,.055);
-    bed+=smoothstep(.86,1.05,r)*vec3(.035,.05,.05);
-    c=mix(c,mix(bed,vec3(.012,.018,.022),swift),water*.92); n=mix(n,rn,water); z*=1.-water; wetness=mix(wetness,mix(.35,.95,swift),water);
+    // Swift: black, broken and shining.
+    vec2 f=w*.085+vec2(uTime*1.44,uTime*.56); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
+    vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*3.;
+    // Shallow: brown pond water, clear enough at the rim to see sunk stones and leaves, then thick with silt that hangs in slow clouds.
+    float cloud=noise(w*.013+vec2(uTime*.02,-uTime*.012))*.6+noise(w*.034-uTime*.016)*.4, thick=clamp(depth*1.15-.1+(cloud-.5)*.75,0.,1.);
+    float stone=smoothstep(.66,.7,noise(w*.15+9.)), leaf=smoothstep(.76,.8,noise(vec2(w.x*.16+w.y*.1,w.y*.24-w.x*.09)+31.));
+    vec3 bed=c*.62*vec3(.86,.95,.8); bed=mix(bed,vec3(.15,.145,.115)*(.7+.6*a),stone*.8); bed=mix(bed,vec3(.13,.075,.03),leaf*.8);
+    vec3 silt=mix(vec3(.068,.076,.052),vec3(.118,.116,.074),smoothstep(.3,.72,cloud)); vec3 still=mix(bed,silt,.12+.82*thick);
+    // The surface barely moves. Thin wrinkles catch the light, in drifting patches, and rings spread from whoever wades.
+    vec2 q=vec2(w.x*.05+w.y*.012,w.y*.27-w.x*.05)+vec2(uTime*.12,(noise(w*.02+uTime*.07)-.5)*5.); float wr=noise(q), fine=smoothstep(.7,.86,wr)*smoothstep(.4,.7,noise(w*.016-uTime*.05));
+    float ring=0.; vec2 tilt=vec2(0.);
+    for(int i=0;i<uWades;i++){ vec2 e=w-uWade[i].xy; float l=length(e)+.01; if(l>95.) continue;
+      float s=sin(l*.36-uTime*7.+(noise(e*.05+float(i))-.5)*2.5), k=uWade[i].z*smoothstep(10.,20.,l)*exp(-l*.026); ring+=pow(max(0.,s),5.)*k; tilt+=e/l*s*k; }
+    // Scum, needles and pollen gather in rafts and stay on top.
+    float raft=smoothstep(.6,.74,noise(w*.021+vec2(uTime*.008,3.))), speck=step(.9,hash(floor(w*.5)+17.))*raft+step(.9965,hash(floor(w*.5)+3.));
+    still+=vec3(.12,.135,.125)*min(1.,fine*.55+ring*1.5); still=mix(still,vec3(.17,.15,.075),min(1.,speck)*.6);
+    // A thin bright lip where the water meets the mud.
+    still+=vec3(.075,.078,.066)*smoothstep(.07,.1,g.g)*smoothstep(.15,.11,g.g);
+    c=mix(c,mix(still,vec3(.012,.018,.022),swift),water*mix(.97,.92,swift)); n=mix(n,mix(vec2(wr-.5,cloud-.5)*.1+tilt*.3,rn,swift),water); z*=1.-water; wetness=mix(wetness,mix(.6,.95,swift),water);
   }
   surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,0.);
 }`;
@@ -248,6 +265,8 @@ export class Renderer {
   private land!: WebGLTexture;
   private tracks!: WebGLTexture;
   private gl: WebGL2RenderingContext;
+  /** Whoever stands in water on this frame: where, and how much they stir it. */
+  wades: [number, number, number][] = [];
   private prog!: Record<'ground' | 'shape' | 'decal' | 'marks' | 'light' | 'copy', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
   private data = new Float32Array(MAX_SHAPES * FLOATS);
   private count = 0;
@@ -477,6 +496,9 @@ export class Renderer {
     gl.uniform1f(g.u('uTime'), time % 3600);
     this.bind(1, this.land, g.u('uLand'));
     this.bind(2, this.tracks, g.u('uTracks'));
+    const stir = this.wades.slice(0, MAX_WADES);
+    gl.uniform1i(g.u('uWades'), stir.length);
+    if (stir.length) gl.uniform3fv(g.u('uWade'), stir.flat());
     gl.bindVertexArray(this.vaoEmpty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * FLOATS);

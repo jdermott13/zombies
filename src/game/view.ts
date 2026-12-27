@@ -267,11 +267,9 @@ export class View {
     for (const q of g.parts) q.below?.(canvas);
     this.effects.ground(gfx, cam);
     for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
-    // Rings spread from anyone wading, so shallow water reads as something to walk through.
-    for (const q of [p, ...g.foes]) if (g.arena.field('wet', q.x, q.y) > 0.15) for (let i = 0; i < 2; i++) {
-      const run = (g.time * 0.9 + i * 0.5 + q.x * 0.001) % 1, r = 13 + run * 17, k = 1 - run;
-      for (let j = 0; j < 22; j++) { const a = j * TAU / 22, d = r * (1 + 0.07 * Math.sin(a * 3 + q.x * 0.05 + g.time * 2)); gfx.shape(0, q.x - cam.x + Math.cos(a) * d, q.y - cam.y + Math.sin(a) * d, d * 0.17, 0.7 * k + 0.2, a + Math.PI / 2, 0, 0.15 + 0.1 * k, 0.19 + 0.11 * k, 0.17 + 0.11 * k); }
-    }
+    // Rings spread from anyone wading, stronger the faster they go, so shallow water reads as something to walk through.
+    gfx.wades = [p, ...g.foes].filter((q) => Math.abs(q.x - cam.x - gfx.width / 2) < gfx.width / 2 + 60 && Math.abs(q.y - cam.y - gfx.height / 2) < gfx.height / 2 + 60 && g.arena.field('wet', q.x, q.y) > 0.15)
+      .map((q) => [q.x, q.y, 0.35 + 0.65 * Math.min(1, Math.hypot(q.vx, q.vy) / 60)]);
     // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
     for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
     for (const k of g.corpses) this.bleed(cam, k, this.fell.get(k) ?? 0);
