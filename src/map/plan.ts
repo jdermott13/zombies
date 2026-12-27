@@ -33,14 +33,14 @@ export class Plan {
   }
   /** Four walls around a centre, with doorways: a side, how far along it from its middle, and how wide. */
   room(x: number, y: number, w: number, h: number, doors: [Side, number, number][], kind = 'wall', floor: Rgb | null = BOARDS) {
-    const hw = w / 2, hh = h / 2;
+    const hw = w / 2, hh = h / 2, more = kind === 'fence' ? { low: true } : {};
     for (const side of ['n', 's', 'e', 'w'] as const) {
       const flat = side === 'n' || side === 's', half = flat ? hw : hh, o = side === 'n' ? -hh : side === 's' ? hh : side === 'e' ? hw : -hw;
       let from = -half;
-      const run = (a: number, b: number) => { if (b - a > 8) flat ? this.wall(x + a, y + o, x + b, y + o, kind) : this.wall(x + o, y + a, x + o, y + b, kind); };
+      const run = (a: number, b: number) => { if (b - a > 8) flat ? this.wall(x + a, y + o, x + b, y + o, kind, 6, more) : this.wall(x + o, y + a, x + o, y + b, kind, 6, more); };
       for (const [, at, wide] of doors.filter((d) => d[0] === side).sort((a, b) => a[1] - b[1])) {
         run(from, at - wide / 2); from = at + wide / 2;
-        this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
+        if (kind === 'wall') this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
       }
       run(from, half);
     }

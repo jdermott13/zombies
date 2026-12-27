@@ -1,5 +1,6 @@
 import type { Sound } from '../core/audio';
 import type { Light, Renderer } from '../core/renderer';
+import { Clues } from './clues';
 import type { Event, Game } from './game';
 
 /** Something the player can do where they stand, offered on the same button as stations and blockages. */
@@ -26,4 +27,6 @@ export interface Part {
   above?(c: Canvas): void;
 }
 /** Every part, made fresh for each run. Add one line here to plug one in. */
-export const PARTS: ((g: Game) => Part)[] = [];
+export const PARTS: ((g: Game) => Part)[] = [
+  (g) => new Clues(g),
+];

@@ -157,6 +157,8 @@ export class Sound {
     for (let i = 0; i < 6; i++) this.burst('bandpass', iron ? 2600 - i * 200 : 1100 - i * 90, 0.07, 0.7, Math.random() - 0.5, iron ? 1800 : 400, 0.06 + i * 0.07);
   }
   rustle(pan: number, distance: number) { this.burst('highpass', 1900, 0.16, 0.24 * Math.max(0, 1 - distance / 560), pan, 1300); }
+  /** Small bright metal, a long way off. */
+  collar(pan: number, distance: number) { const near = Math.max(0, 1 - distance / 900); for (let i = 0; i < 2; i++) this.burst('bandpass', 5200 + Math.random() * 1400, 0.05, 0.16 * near, pan, 4600, i * 0.055); this.tone('sine', 3150 + Math.random() * 240, 3100, 0.16, 0.02 * near, pan); }
   wade() { this.burst('bandpass', 520, 0.2, 0.22, 0, 1100); }
   /** The mill's saws, heard long before they are seen. */
   blade(pan: number, distance: number) { const near = Math.max(0, 1 - distance / 850); if (near > 0.02) this.tone('sawtooth', 143, 141, 0.55, 0.075 * near * near + 0.004, pan, 500 + 1500 * near); }
