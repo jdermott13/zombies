@@ -86,7 +86,7 @@ function plank({ w, h, seed, light = hex('5d4730'), dark = hex('33261a'), paint,
 
 /** The game's name, in peeled logs spiked to two old boards, with the growth getting into it. */
 function title() {
-  const W = 344, H = 98, q = new Clay(W, H), d = new Dice(31);
+  const W = 374, H = 98, q = new Clay(W, H), d = new Dice(31);
   for (const [y, hh, s] of [[-21, 20, 3], [21, 20, 8]] as const) {
     const wood = timber(hex('3a2c1e'), hex('1e1711'), s);
     q.all((i, x, y0) => {
@@ -96,7 +96,7 @@ function title() {
       q.rgb.set(wood(x, y0, { along: 0, across: 0, dome: 1 }), i * 3);
     });
   }
-  for (const x of [-160, 158]) for (const y of [-30, -12, 12, 30]) nail(q, x, y);
+  for (const x of [-175, 174]) for (const y of [-30, -12, 12, 30]) nail(q, x, y);
   const pale: Fill = (x, y, t) => {
     const bark = smooth(0.55, 0.62, fbm(x * 0.13 + 3, y * 0.13 + 40) + Math.abs(t.across) * 0.09), a = noise(t.across * 7 + 50 + x * 0.02, t.along * 2.5 + Math.floor(y / 40));
     return dim(mix(mix(hex('a08258'), hex('644a2e'), a), hex('2a2018'), bark * 0.92), 0.62 + t.dome * 0.45);
@@ -111,7 +111,7 @@ function title() {
     E: [29, [[0, 0, 1, 0], [0, 0.49, 0.8, 0.49], [0, 1, 1, 1], [0, 0, 0, 1]]],
     S: [33, [[1, 0.1, 0.72, 0], [0.72, 0, 0.2, 0.02], [0.2, 0.02, 0, 0.24], [0, 0.24, 0.24, 0.46], [0.24, 0.46, 0.8, 0.54], [0.8, 0.54, 1, 0.76], [1, 0.76, 0.76, 1], [0.76, 1, 0.24, 1], [0.24, 1, 0, 0.88]]],
   };
-  let x = -145;
+  let x = -160;
   const tall = 58, top = -30;
   for (const ch of 'ZOMBIES') {
     const [wide, strokes] = T[ch], drop = d.in(-1.6, 1.6);
@@ -127,15 +127,15 @@ function title() {
   }
   // The growth: threads through the boards, thick where it broke out of the second letter.
   const meat: Fill = (px, py, t) => dim(mix(hex('4b1a17'), hex('74402c'), noise(px * 0.5, py * 0.5)), 0.7 + t.dome * 0.45);
-  const cx = -80, cy = 1;
+  const cx = -95, cy = 1;
   for (let i = 0; i < 17; i++) {
     let a = i * Math.PI * 2 / 17 + d.in(-0.2, 0.2), px = cx + Math.cos(a) * 7, py = cy + Math.sin(a) * 7, r = d.in(2.2, 3.2), z = 8;
     for (let s = 0, n = 3 + Math.floor(d.next() * 4); s < n; s++) { a += d.in(-0.55, 0.55); const nx = px + Math.cos(a) * d.in(6, 11), ny = py + Math.sin(a) * d.in(4, 7); q.limb(px, py, r, z, nx, ny, r * 0.7, z * 0.86, meat, { gloss: 0.6, rough: 1.1 }); px = nx; py = ny; r *= 0.7; z *= 0.86; }
   }
   const b = bloom();
   b.all((i, px, py) => { if (b.z[i] < 0) return; const at = Math.floor((py + cy + H / 2) * FINE) * q.cols + Math.floor((px + cx + W / 2) * FINE); if (b.z[i] + 9 < q.z[at]) return; q.z[at] = b.z[i] + 9; q.rgb.set(b.rgb.subarray(i * 3, i * 3 + 3), at * 3); q.gloss[at] = b.gloss[i]; q.glow[at] = b.glow[i]; q.id[at] = 9; });
-  for (const [bx, by] of [[-96, 20], [-60, -22], [-50, 27], [-108, -18], [72, 30], [78, 24], [66, 34]]) for (let k = 0; k < 4; k++) { const r = d.in(1, 2.3); q.blob(bx + d.in(-4, 4), by + d.in(-3, 3), r, r, 6, 3, mix(hex('8fae8c'), hex('d6f0cf'), d.next()), { gloss: 0.5, glow: 0.08 }); }
-  soak(q, 122, 18, 24, 0.8, 5); soak(q, 146, -14, 13, 0.7, 9);
+  for (const [bx, by] of [[-111, 20], [-75, -22], [-65, 27], [-123, -18], [57, 30], [63, 24], [51, 34]]) for (let k = 0; k < 4; k++) { const r = d.in(1, 2.3); q.blob(bx + d.in(-4, 4), by + d.in(-3, 3), r, r, 6, 3, mix(hex('8fae8c'), hex('d6f0cf'), d.next()), { gloss: 0.5, glow: 0.08 }); }
+  soak(q, 107, 18, 24, 0.8, 5); soak(q, 131, -14, 13, 0.7, 9);
   return q;
 }
 
