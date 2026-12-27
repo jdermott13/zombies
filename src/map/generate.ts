@@ -375,7 +375,9 @@ function stock(pack: MapPack, places: { id: string; spots: (Pt & { a: number; on
   const upgrades = rng.chance(0.5) ? ['bench', 'grindstone'] as const : ['grindstone', 'bench'] as const;
   const close = spots((id) => depth.get(id) === 1), far = spots((id) => (depth.get(id) ?? 0) >= 2 && id !== pack.exit.id);
   need(close.length && far.length, 'no spot for a station');
-  const a = pick(close), b = pick(far), aid = pick(spots(() => true, 'aid'));
+  // Places first, then a spot there, so a place with many spots isn't chosen more often.
+  const spread = (v: typeof close) => { const place = pick([...new Set(v.map((q) => q.place))]); return pick(v.filter((q) => q.place === place)); };
+  const a = spread(close), b = spread(far), aid = pick(spots(() => true, 'aid'));
   out.push({ id: upgrades[0], x: a.x, y: a.y, a: a.a }, { id: upgrades[1], x: b.x, y: b.y, a: b.a }, { id: 'aid', x: aid.x, y: aid.y, a: aid.a });
   return out;
 }
