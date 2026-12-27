@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HoundRig, PersonRig, PlayerRig, type PlayerState } from '../src/game/figures';
 import { HaulRig } from '../src/game/bossview';
 import { idle, type Foe } from '../src/game/game';
+import { BLADE_HOLDS } from '../src/game/holds';
 import { Walker, joint } from '../src/game/motion';
 import { STEP, duel } from './bossbot';
 
@@ -55,6 +56,46 @@ describe('the player', () => {
   it('stays in one piece however fast the swings come', () => {
     const r = new PlayerRig(), p = { ...still, rifle: false };
     for (let i = 0; i < 300; i++) { if (i % 7 === 0) r.strike(0.12); r.update(DT, p, 1); expect(Math.abs(r.twist.x)).toBeLessThan(1); expect(Math.hypot(r.hand.x, r.hand.y)).toBeLessThan(36); }
+  });
+});
+
+describe('heavy weapons in hand', () => {
+  const kit = { gun: 'nailGun', blade: 'fellingAxe' } as const, axe: PlayerState = { ...still, rifle: false, kit }, held = BLADE_HOLDS.fellingAxe;
+  const ready = (p: PlayerState) => { const r = new PlayerRig(); for (let i = 0; i < 90; i++) r.update(DT, p, 1); return r; };
+  /** Both hands stay on the haft, and near enough for the arms to hold them. */
+  const gripped = (r: PlayerRig) => {
+    expect(Math.hypot(r.off.x - r.hand.x + Math.cos(r.axe.x) * held.butt, r.off.y - r.hand.y + Math.sin(r.axe.x) * held.butt)).toBeLessThan(0.01);
+    for (const [h, side] of [[r.hand, 1], [r.off, -1]] as const) { const t = r.twist.x, s = { x: 3.5 * Math.cos(t) - side * 13.5 * Math.sin(t), y: 3.5 * Math.sin(t) + side * 13.5 * Math.cos(t) }; expect(Math.hypot(h.x - s.x, h.y - s.y)).toBeLessThan(37); }
+  };
+  it('keeps both hands on the nail gun', () => {
+    const r = ready({ ...still, kit });
+    for (const hand of [r.hand, r.off]) expect(Math.abs(hand.y - r.gun.y)).toBeLessThan(2.5);
+    expect(r.off.x).toBeGreaterThan(r.hand.x + 10);
+  });
+  it('raises the axe, cuts faster than it rose, follows through and comes back to rest', () => {
+    const r = ready(axe), rest = { x: r.hand.x, y: r.hand.y, axe: r.axe.x };
+    for (const side of [1, -1]) {
+      let was = r.axe.x, up = 0, down = 0;
+      r.raise();
+      for (let i = 0; i < 17; i++) { r.update(DT, axe, 1); gripped(r); up = Math.max(up, Math.abs(r.axe.x - was)); was = r.axe.x; }
+      expect(r.axe.x * side).toBeGreaterThan(1.7);
+      expect(r.trail.length).toBe(0);
+      r.strike(0.77);
+      for (let i = 0; i < 12; i++) { r.update(DT, axe, 1); gripped(r); down = Math.max(down, Math.abs(r.axe.x - was)); was = r.axe.x; }
+      expect(down).toBeGreaterThan(up);
+      expect(r.axe.x * side).toBeLessThan(-1.2);
+    }
+    for (let i = 0; i < 90; i++) { r.update(DT, axe, 1); gripped(r); }
+    expect(Math.hypot(r.hand.x - rest.x, r.hand.y - rest.y)).toBeLessThan(1);
+    expect(Math.abs(r.axe.x - rest.axe)).toBeLessThan(0.08);
+  });
+  it('sinks back without a jump when the swing is thrown away', () => {
+    const r = ready(axe), rest = r.axe.x;
+    r.raise();
+    for (let i = 0; i < 9; i++) r.update(DT, axe, 1);
+    r.fumble();
+    for (let i = 0; i < 90; i++) { const x = r.hand.x, y = r.hand.y, a = r.axe.x; r.update(DT, axe, 1); gripped(r); expect(Math.hypot(r.hand.x - x, r.hand.y - y)).toBeLessThan(5); expect(Math.abs(r.axe.x - a)).toBeLessThan(0.4); }
+    expect(Math.abs(r.axe.x - rest)).toBeLessThan(0.08);
   });
 });
 

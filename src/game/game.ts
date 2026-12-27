@@ -432,6 +432,7 @@ export class Game {
     if (p.safe > 0) return;
     p.hp = Math.max(0, p.hp - n);
     p.safe = 0.9;
+    this.arsenal.fumble();
     p.vx += Math.cos(a) * 260;
     p.vy += Math.sin(a) * 260;
     this.emit({ t: 'hurt', a });

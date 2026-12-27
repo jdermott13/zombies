@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Air, MAX_AIR, MAX_COVER, type Piece } from '../src/core/air';
 import type { Light, Renderer } from '../src/core/renderer';
-import { HATCHET } from '../src/game/arsenal';
 import { Effects, GLOWS, stuck } from '../src/game/effects';
 import { Game, idle } from '../src/game/game';
 import { ALL, upgradesFor, type UpgradeId } from '../src/game/upgrades';
@@ -66,7 +65,7 @@ describe('weapon effects', () => {
   it('show an echoed cut at the reach it has', () => {
     let seen = 0;
     play('hatchet', ['secondEdge', 'longHaft'], 120, (_f, g, pieces) => {
-      for (const { kind, p } of pieces) if (kind === 'smear' && p.seed === 0.7) { seen++; expect(Math.abs(Math.hypot(p.x - 437, p.y - 201) + p.hh - HATCHET.reach - g.arsenal.blade.reach)).toBeLessThan(2); }
+      for (const { kind, p } of pieces) if (kind === 'smear' && p.seed === 0.7) { seen++; expect(Math.abs(Math.hypot(p.x - 437, p.y - 201) + p.hh - g.arsenal.reach)).toBeLessThan(2); }
     });
     expect(seen).toBeGreaterThan(5);
   });

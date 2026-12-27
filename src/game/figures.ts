@@ -4,6 +4,8 @@ import { bend, place, type Art, type Look, type Tint } from './art';
 import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
 import type { Foe } from './game';
 import type { Kind } from './infected';
+import { FIRST, type Kit } from './gear';
+import { BLADE_HOLDS, GUN_HOLDS } from './holds';
 
 /** Bodies are drawn a little smaller than they were sculpted. */
 export const SIZE = 0.88;
@@ -46,10 +48,14 @@ export const footing = (vx: number, vy: number, a: number) => {
 };
 
 // --- the player ---
-export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; sawing: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number }
+export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; sawing: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number; /** Which weapons these are. The rifle and the hatchet unless it says otherwise. */ kit?: Kit }
 const READY = { hand: { x: 21, y: 11 }, axe: 0.12, off: { x: 17, y: -15 } };
 /** How a swing is timed: the cut itself, then a hold at full stretch, then back to rest. */
 const CUT = 0.1, HOLD = 0.19, CHAIN = 0.62;
+/** The same for a blade that takes two hands. It is slower through the cut and hangs longer at the end of it. */
+const HEAVY = { cut: 0.13, hold: 0.27, chain: 1.3 };
+/** At rest it is carried across the body, head out to the right. Raised, it goes back over whichever shoulder the swing starts from. */
+const CARRY = { x: 19, y: 9, axe: 0.72 }, RAISED = { x: 1, y: 23, axe: 2.15 };
 /** Everything about the player's body that has to move smoothly from one moment to the next. */
 export class PlayerRig {
   readonly walk = new Walker([{ x: 1, y: -9.5, group: 0 }, { x: 1, y: 9.5, group: 1 }]);
@@ -69,6 +75,9 @@ export class PlayerRig {
   private side = -1;
   private pace = 1;
   private from = { x: 0, y: 0, axe: 0 };
+  /** Whether a heavy blade is up and waiting to fall. */
+  private up = false;
+  private heavy = false;
   whirl = 0;
   time = 0;
   /** Where the hatchet's edge has just been, newest last, from the player's middle. */
@@ -78,12 +87,23 @@ export class PlayerRig {
   shot(force: number) { this.kick.v = 90 + force * 14; }
   /** Starts a swing. Chained swings come back the other way; a fresh one always starts from the strong side. */
   strike(every: number) {
-    this.side = this.since < CHAIN * Math.max(0.6, this.pace) ? -this.side : -1;
+    if (!this.up) this.turnOver();
+    this.up = false;
     this.pace = clamp(every / 0.42, 0.35, 1);
     this.since = 0;
     this.from = { x: this.hand.x, y: this.hand.y, axe: this.axe.x };
   }
+  /** A heavy blade going up. It rises on the side the last swing left it, if that was only just now. */
+  raise() { this.turnOver(); this.up = true; }
+  /** The swing never came, so it sinks back to rest. */
+  fumble() { this.up = false; this.since = 9; }
+  private turnOver() { this.side = this.since < (this.heavy ? HEAVY.chain : CHAIN * Math.max(0.6, this.pace)) ? -this.side : -1; }
   private arc(q: number): Pt & { axe: number } {
+    if (this.heavy) {
+      // Both hands go across in front of the chest, and the head trails them and then runs past.
+      const at = this.side * mix(-1.5, 1.2, q), r = 19 + 6 * Math.sin(Math.PI * q);
+      return { x: 5 + Math.cos(at) * r, y: this.side * -1 + Math.sin(at) * r, axe: at + this.side * mix(-0.62, 0.42, q) };
+    }
     const at = this.side * mix(-1.15, 1.05, q), r = 20 + 7 * Math.sin(Math.PI * q);
     // The wrist trails at first and whips past at the end.
     return { x: 5 + Math.cos(at) * r, y: 5 + Math.sin(at) * r, axe: at * 1.2 + this.side * mix(-0.4, 0.25, q) };
@@ -93,7 +113,9 @@ export class PlayerRig {
     this.since += dt;
     this.walk.update(dt, p.x, p.y, p.a, p.vx, p.vy, SIZE);
     this.heading.to(footing(p.vx, p.vy, p.a), dt, 14);
-    if (p.rifle !== this.rifle) { this.rifle = p.rifle; this.drawn = 0; this.trail.length = 0; }
+    const kit = p.kit ?? FIRST, held = BLADE_HOLDS[kit.blade];
+    this.heavy = held.butt > 0;
+    if (p.rifle !== this.rifle) { this.rifle = p.rifle; this.drawn = 0; this.trail.length = 0; this.up = false; }
     this.drawn = Math.min(1, this.drawn + dt / 0.18);
     // Weight goes over whichever foot is down, and the shoulders turn against the hips.
     const l = this.walk.local(0, p.x, p.y, p.a, SIZE), r = this.walk.local(1, p.x, p.y, p.a, SIZE), counter = clamp((l.x - r.x) * 0.005, -0.12, 0.12);
@@ -101,26 +123,40 @@ export class PlayerRig {
     const push = this.kick.to(0, dt, 24, 0.8), out = 1 - ease(this.drawn);
     this.whirl = p.turning > 0 ? (1 - p.turning) * TAU * this.side : 0;
     if (p.rifle) {
-      const work = Math.sin(clamp(lever, 0, 1) * Math.PI), bob = this.sway;
+      const gun = GUN_HOLDS[kit.gun], work = gun.lever ? Math.sin(clamp(lever, 0, 1) * Math.PI) : 0, bob = this.sway;
       this.twist.to(0.34 + counter - push * 0.02, dt, 20);
-      this.gun = { x: 34 - push - out * 14 + bob.x * 0.4, y: 5 + bob.y * 0.4 + out * 4, turn: -0.045 + work * 0.05 + out * 0.5 };
+      this.gun = { x: gun.x - push - out * 14 + bob.x * 0.4, y: 5 + bob.y * 0.4 + out * 4, turn: -0.045 + work * 0.05 + out * 0.5 };
       const on = (d: number, o: number) => { const q = spin({ x: d, y: o }, this.gun.turn); return { x: this.gun.x + q.x, y: this.gun.y + q.y }; };
-      this.hand.to(on(-12 + work * 4.5, 0.6 + work * 2.2), dt, 48);
-      this.off.to(on(5, 0), dt, 48);
+      this.hand.to(on(gun.right + work * 4.5, 0.6 + work * 2.2), dt, 48);
+      this.off.to(on(gun.left, 0), dt, 48);
       this.axe.set(READY.axe); this.edge.set(-1); this.since = 9;
       return;
     }
-    const t = this.since / this.pace, cutting = t < HOLD && !p.sawing;
+    const { cut, hold } = this.heavy ? HEAVY : { cut: CUT, hold: HOLD }, t = this.since / this.pace, cutting = t < hold && !p.sawing && !this.up;
     if (cutting || p.turning > 0) {
-      const q = p.turning > 0 ? 0.8 : ease(Math.min(1, t / CUT)), to = this.arc(q), k = p.turning > 0 ? 1 : ease(this.since / 0.03);
+      const q = p.turning > 0 ? 0.8 : ease(Math.min(1, t / cut)), to = this.arc(q), k = p.turning > 0 ? 1 : ease(this.since / 0.03);
       this.hand.set({ x: mix(this.from.x, to.x, k), y: mix(this.from.y, to.y, k) });
       this.axe.set(mix(this.from.axe, to.axe, k));
       this.edge.to(this.side, dt, 90);
       this.twist.to(this.side * mix(-0.42, 0.45, q), dt, 55);
       this.off.to({ x: 11 - this.side * mix(-7, 7, q), y: -20 }, dt, 24);
+    } else if (p.sawing && this.heavy) {
+      const shake = Math.sin(this.time * 90) * 0.8;
+      this.hand.to({ x: 21 + shake, y: 6 }, dt, 40); this.axe.to(-0.05, dt, 40); this.edge.to(-1, dt, 40); this.twist.to(0.2, dt, 20);
     } else if (p.sawing) {
       const shake = Math.sin(this.time * 110) * 0.7;
       this.hand.to({ x: 25 + shake, y: 7 }, dt, 40); this.off.to({ x: 27 + shake, y: 1 }, dt, 40); this.axe.to(-0.06, dt, 40); this.twist.to(0.1, dt, 20);
+    } else if (this.heavy && (this.up || p.rushing)) {
+      // Drawn back over the shoulder with the whole body wound up behind it, and held there for as long as it takes.
+      const s = this.side, strain = Math.sin(this.time * 31) * 0.35;
+      this.hand.to({ x: RAISED.x + (s > 0 ? 7 : 0), y: -s * (RAISED.y - (s > 0 ? 7 : 0)) + strain }, dt, 21, 0.9);
+      this.axe.to(-s * RAISED.axe, dt, 19, 0.85); this.edge.to(s, dt, 22); this.twist.to(-s * 0.5, dt, 18);
+    } else if (this.heavy) {
+      const step = (r.x - l.x) * 0.07;
+      this.hand.to({ x: CARRY.x - step - out * 8, y: CARRY.y + this.sway.y * 0.6 + out * 5 }, dt, 13, 0.76);
+      this.axe.to(CARRY.axe + Math.sin(this.time * 1.9) * 0.02 + out * 1.1, dt, 11, 0.7);
+      this.edge.to(-1, dt, 14);
+      this.twist.to(0.06 + counter * 1.4, dt, 13, 0.8);
     } else if (p.rushing) {
       // Carried back over the strong shoulder until the charge ends.
       this.side = 1; this.since = 0.3;
@@ -133,10 +169,15 @@ export class PlayerRig {
       this.off.to({ x: READY.off.x + step * 1.6, y: READY.off.y }, dt, 14, 0.85);
       this.twist.to(-0.06 + counter * 1.6, dt, 15, 0.8);
     }
+    if (this.heavy) {
+      // The left hand never leaves the haft, once it has found it.
+      const grip = { x: this.hand.x - Math.cos(this.axe.x) * held.butt, y: this.hand.y - Math.sin(this.axe.x) * held.butt };
+      if (this.drawn < 1) this.off.to(grip, dt, 48); else this.off.set(grip);
+    }
     for (const q of this.trail) q.age += dt;
     this.trail = this.trail.filter((q) => q.age < 0.075);
-    if (p.turning > 0 || (t < CUT * 1.15 && !p.sawing)) {
-      const dir = p.a + this.whirl + this.axe.x, h = spin(this.hand, p.a + this.whirl), far = (25 + p.long) * SIZE;
+    if (p.turning > 0 || (t < cut * 1.15 && !p.sawing && !this.up)) {
+      const dir = p.a + this.whirl + this.axe.x, h = spin(this.hand, p.a + this.whirl), far = (held.head + p.long) * SIZE;
       this.trail.push({ x: h.x * SIZE + Math.cos(dir) * far, y: h.y * SIZE + Math.sin(dir) * far, age: 0 });
     }
   }
@@ -147,14 +188,16 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
   const breath = Math.sin(rig.time * 2.1) * 0.3, f = root.turned(rig.whirl, rig.sway.x + dip * 4, rig.sway.y, 1 - dip * 0.08), t = rig.twist.x;
   const right = spin({ x: 3.5, y: 13.5 }, t), left = spin({ x: 3.5, y: -13.5 }, t), hand = { x: rig.hand.x, y: rig.hand.y }, off = { x: rig.off.x, y: rig.off.y };
   // Both arms go under whatever is held, and the coat covers where they join.
-  const slack = p.rifle || p.sawing ? 1 : 0.8;
+  const slack = p.rifle || p.sawing || BLADE_HOLDS[(p.kit ?? FIRST).blade].butt ? 1 : 0.8;
   f.limb('arm', left, joint(left, off, ARM[0] * slack, ARM[1] * slack, -1), off, [-21, 14], 8, true);
   f.limb('arm', right, joint(right, hand, ...ARM, 1), hand, [-21, 14], 9, false);
-  if (p.rifle) f.put('rifle', rig.gun.x, rig.gun.y, 18, { rot: rig.gun.turn, gloss: 0.4 });
+  const kit = p.kit ?? FIRST, blade = BLADE_HOLDS[kit.blade];
+  if (p.rifle) f.put(GUN_HOLDS[kit.gun].art, rig.gun.x, rig.gun.y, 18, { rot: rig.gun.turn, gloss: 0.4 });
   else {
-    const a = rig.axe.x, e = rig.edge.x, grip = 13 + p.long / 2;
-    f.put('hatchet', hand.x + Math.cos(a) * grip, hand.y + Math.sin(a) * grip, 16, { rot: a, sx: 1 + p.long / 40, sy: Math.max(0.3, Math.abs(e)), flip: e < 0 });
+    const a = rig.axe.x, e = rig.edge.x, grip = blade.grip + p.long / 2;
+    f.put(blade.art, hand.x + Math.cos(a) * grip, hand.y + Math.sin(a) * grip, 16, { rot: a, sx: 1 + p.long / (blade.butt ? 58 : 40), sy: Math.max(0.3, Math.abs(e)), flip: e < 0 });
     f.put('fist', hand.x + Math.cos(a) * 0.5, hand.y + Math.sin(a) * 0.5, 17, { rot: a, sx: 0.95 });
+    if (blade.butt) f.put('fist', off.x, off.y, 17, { rot: a, sx: 0.95 });
   }
   f.put('coat', breath * 0.3 - 1, 0, 12, { rot: t });
   f.put('cap', 4 + breath * 0.3, p.rifle ? 1.4 : 0, 21);

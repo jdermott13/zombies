@@ -99,3 +99,11 @@ button.new { border-color: #d9b25c; }
 #unlocked { position: absolute; top: 66px; width: 100%; text-align: center; color: #f0c868; text-shadow: 0 1px 4px #000; opacity: 0; }
 #unlocked.on { animation: unlocked 4s 1.6s ease-in-out; }
 @keyframes unlocked { 12%, 78% { opacity: 1; } }
+#arms { background: #0a0d0c; }
+#arms > div { max-width: 760px; }
+#arms-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#arms-rows .card { --tint: #2b3431; min-height: 0; padding: 9px 12px 10px; gap: 4px; background: #141a18; position: relative; }
+#arms-rows .on { --tint: #d9b25c; border-color: #d9b25c; background: #1b211c; }
+#arms-rows b { line-height: 32px; }
+#arms-rows canvas { position: absolute; top: 9px; right: 12px; height: 32px; max-width: 170px; object-fit: contain; image-rendering: pixelated; }
+#arms-rows .card em:last-child { color: #b9b7aa; }

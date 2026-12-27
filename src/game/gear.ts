@@ -30,7 +30,7 @@ export interface Blade extends Gear {
   /** How hard it hits next to the hatchet. */
   heft: number;
   every: number;
-  /** Time between raising it and the cut. Being hit or dodging in between throws the swing away. */
+  /** Time between raising it and the cut. A dodge in between puts it off, and being hit throws it away. */
   wind: number;
   reach: number;
   arc: number;
@@ -52,11 +52,11 @@ export interface Blade extends Gear {
 
 export const GUNS: Record<GunId, Gun> = {
   rifle: {
-    name: 'Rifle', text: 'Eight quick shots that reach a long way. Aim for the head. Everything hears it.', round: 'round',
+    name: 'Rifle', text: 'Eight quick shots with a long reach. Aim for the head. Everything hears it.', round: 'round',
     capacity: 8, refill: 1, heft: 1, head: 2, every: 0.62, range: 640, loud: 620, pin: 0, tooth: 1, beam: 1, burn: 0.55, breath: 0.5, breathe: 1,
   },
   nailGun: {
-    name: 'Nail gun', text: 'Five heavy nails, slow to fire and short of reach. Each one pins a body where it stands, and it makes little noise.', round: 'nail',
+    name: 'Nail gun', text: 'Five heavy nails, slow to fire, with a short reach. Each pins a body where it stands, and few hear it.', round: 'nail',
     capacity: 5, refill: 1, heft: 2, head: 1.25, every: 1.1, range: 360, loud: 230, pin: 1.2, tooth: 1.75, beam: 1, burn: 0.8, breath: 0.88, breathe: 1.75,
   },
 };
@@ -66,7 +66,7 @@ export const BLADES: Record<BladeId, Blade> = {
     heft: 1, every: 0.42, wind: 0, reach: 46, arc: 1.05, drag: 0.32, shove: 110, reel: 0, carry: 1, gap: 62, daze: 0.4, echo: 0.1, bite: 4, grind: 0.35, caught: 0.5, rush: 0.85,
   },
   fellingAxe: {
-    name: 'Felling axe', text: 'One wide, two-handed swing that drops most bodies outright. You have to raise it first, and a hit or a dodge throws the swing away.',
+    name: 'Felling axe', text: 'Wide, heavy swings you have to raise first. A kill brings the next one sooner. Getting hit throws the swing away.',
     heft: 1.6, every: 1.05, wind: 0.28, reach: 54, arc: 1.2, drag: 0.5, shove: 170, reel: 0.6, carry: 0.45, gap: 80, daze: 0.8, echo: 0.14, bite: 9, grind: 0.14, caught: 0.6, rush: 1.4,
   },
 };

@@ -5,7 +5,6 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 /** The journal: everything found, one picture at a time. Drag across a picture to move the light. */
 export class FoundUi {
-  private sheets?: Promise<ImageData[]>;
   private art?: Art;
   private running = false;
   private light = { x: 0.3, y: 0.15 };
@@ -30,7 +29,7 @@ export class FoundUi {
       b.append(c);
       b.classList.toggle('on', id === art);
       b.addEventListener('click', () => { this.art = id; for (const o of small) o.classList.toggle('on', o === b); void this.draw(); });
-      void this.load().then((s) => light(s, id, c, 0.3, 0.15));
+      void loadSheets().then((s) => light(s, id, c, 0.3, 0.15));
       return b;
     });
     $('found-strip').replaceChildren(...small);
@@ -41,24 +40,25 @@ export class FoundUi {
     small[small.length - 1]?.scrollIntoView();
     void this.draw();
   }
-  /** The baked art, read back once so it can be lit here the way the game lights it. */
-  private load() {
-    return this.sheets ??= Promise.all(artFiles.map(async (src) => {
-      const img = new Image();
-      img.src = src;
-      await img.decode();
-      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), q = c.getContext('2d', { willReadFrequently: true })!;
-      q.drawImage(img, 0, 0);
-      return q.getImageData(0, 0, c.width, c.height);
-    })).catch((e) => { this.sheets = undefined; throw e; });
-  }
   private async draw() {
-    const ask = ++this.asked, { art } = this, sheets = await this.load();
+    const ask = ++this.asked, { art } = this, sheets = await loadSheets();
     if (art && ask === this.asked) light(sheets, art, $<HTMLCanvasElement>('found-view'), this.light.x, this.light.y);
   }
 }
+let sheets: Promise<ImageData[]> | undefined;
+/** The baked art, read back once so any screen can light it the way the game does. */
+export function loadSheets() {
+  return sheets ??= Promise.all(artFiles.map(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), q = c.getContext('2d', { willReadFrequently: true })!;
+    q.drawImage(img, 0, 0);
+    return q.getImageData(0, 0, c.width, c.height);
+  })).catch((e) => { sheets = undefined; throw e; });
+}
 /** Draws one piece as if a lamp stood over it, at a point given as fractions of its size. */
-function light([color, form, extra]: ImageData[], art: Art, canvas: HTMLCanvasElement, u: number, v: number) {
+export function light([color, form, extra]: ImageData[], art: Art, canvas: HTMLCanvasElement, u: number, v: number) {
   const [ox, oy, w, h] = ATLAS[art], g = canvas.getContext('2d')!;
   canvas.width = w;
   canvas.height = h;
