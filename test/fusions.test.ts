@@ -77,8 +77,8 @@ const fire = (g: Game, seconds = 8) => { const put = g.foes.map((f) => [f.x, f.y
 const chop = (g: Game) => { g.weapon = 'hatchet'; fire(g); };
 /** What the few seconds after a kill are worth. Six swings is as many as any stack here feeds. */
 const fed = (g: Game) => { g.weapon = 'hatchet'; g.arsenal.killed({ ...g.foes[0], hp: 0 } as never, true); fire(g, 8.5 * g.arsenal.bladeGear.every); };
-/** One swing that was waited for, and the two seconds of sawing after it. */
-const waited = (g: Game) => { g.weapon = 'hatchet'; settle(g, PAW.wait + 0.2); fire(g, 0.05); settle(g, 2.2); };
+/** One swing that was waited for, or as much of a chain as it takes to bite, and the two seconds of sawing after it. */
+const waited = (g: Game, held = 0.6) => { g.weapon = 'hatchet'; settle(g, PAW.wait + 0.2); fire(g, held); settle(g, 2.2); };
 const fused = (w: WeaponId, key: string) => (g: Game, n: number) => { (g.arsenal[w === 'rifle' ? 'gun' : 'blade'].fused as Record<string, number>)[key] = n; };
 const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   carryThrough: gun(fused('rifle', 'carry'), (g) => die(g, {})),
@@ -93,7 +93,7 @@ const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   undertow: gun(fused('hatchet', 'undertow'), chop),
   whiteHeat: gun(fused('hatchet', 'heat'), chop),
   fullChest: gun(fused('rifle', 'chest'), fire),
-  coldFury: gun(fused('hatchet', 'fury'), (g) => waited(g)),
+  coldFury: gun(fused('hatchet', 'fury'), (g) => waited(g, 0.05)),
   grudge: gun((g, n) => { g.arsenal.blade.fed = 1 + n; }, fed),
 };
 describe('every fusion', () => {

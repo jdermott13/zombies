@@ -149,7 +149,7 @@ const FUSED = {
   redRuin: { weapon: 'hatchet', of: ['redSpray', 'butcher'], name: 'Red Ruin', layer: 'hit', text: 'A limb or head coming off bursts over the two bodies nearest to it.', tint: [0.85, 0.08, 0.1], level: (n) => `The burst hits ${10 + 15 * n}% as hard as the cut`, apply(b, n) { b.fused.limbs = n; } },
   undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
   whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'chainsaw'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
-  coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${60 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
+  coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${100 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
 } satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
 

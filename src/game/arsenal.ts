@@ -544,7 +544,7 @@ export class Arsenal {
     if ((prey.tick -= dt) > 0) return;
     prey.tick += SAWYER.tick;
     this.tally.saws++;
-    g.damage(f, { n: (CUT + blade.add) * this.bladeGear.heft * blade.power * SAWYER.hit(blade.sawyer) * (prey.fury ? 1 + 0.6 * blade.fused.fury : 1) * SAWYER.tick, a, zone: 'body', side: 0, blade: true, dot: true, spare: true });
+    g.damage(f, { n: (CUT + blade.add) * this.bladeGear.heft * blade.power * SAWYER.hit(blade.sawyer) * (prey.fury ? 1 + blade.fused.fury : 1) * SAWYER.tick, a, zone: 'body', side: 0, blade: true, dot: true, spare: true });
     g.emit({ t: 'trophy', what: 'saw', x: f.x, y: f.y, a });
   }
   private pull(f: Foe, k: number) {
@@ -570,7 +570,7 @@ export class Arsenal {
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
     const n = (CUT + blade.add) * this.bladeGear.heft * blade.power * power * edge * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
     g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light });
-    if (!light && blade.sawyer && f.hp > 0) this.prey = { f, t: SAWYER.time, tick: this.prey?.f === f ? this.prey.tick : SAWYER.tick, fury: this.waited };
+    if (!light && blade.sawyer && f.hp > 0) { const was = this.prey?.f === f ? this.prey : undefined; this.prey = { f, t: SAWYER.time, tick: was?.tick ?? SAWYER.tick, fury: this.waited || !!was?.fury }; }
     if (!light && f.stagger > 0 && !f.haul) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
     this.fusions.cut(f, x, y, n, power, stood && (f.haul ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));
     if (blade.hook && !spray) this.pull(f, 0.8);
