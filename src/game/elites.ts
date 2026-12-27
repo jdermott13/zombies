@@ -89,7 +89,7 @@ export class Elite {
       // They were already on their way, so a call never makes a round longer.
       for (let i = 0; i < 2; i++) if (g.toSpawn > 0 && g.foes.length < 24) g.spawn('hound');
       for (const o of g.foes) if (o.kind === 'hound' && o !== f) { o.mode = 1; o.clock = 0.9; }
-    } else for (const o of g.foes) if (o !== f && !o.haul && Math.hypot(o.x - f.x, o.y - f.y) < 380) o.haste = HASTE;
+    } else for (const o of g.foes) if (o !== f && !o.boss && Math.hypot(o.x - f.x, o.y - f.y) < 380) o.haste = HASTE;
     this.act = 'none';
     return true;
   }

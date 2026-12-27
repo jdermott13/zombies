@@ -185,7 +185,7 @@ export class View {
     // A dog just rolls onto its side where it was heading.
     if (k.foe.kind === 'hound') return { a: k.a + (k.foe.trait - 0.5) * 0.5, up: false, pose: Math.floor(k.foe.trait * 997) };
     // The boss drops where it stands.
-    if (k.foe.haul) return { a: k.a, up: false, pose: 0 };
+    if (k.foe.boss) return { a: k.a, up: false, pose: 0 };
     const front = Math.cos(a - k.a) < 0.2, slump = front && blade && k.foe.trait < 0.35;
     return { a: (slump ? k.a : a) + (k.foe.trait - 0.5) * 0.7, up: front && !slump, pose: Math.floor(k.foe.trait * 997) };
   }
@@ -267,7 +267,7 @@ export class View {
     }
   }
   private settle(k: Corpse) {
-    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.haul ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95 });
+    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95 });
     this.pressed.push(k);
   }
 
@@ -339,10 +339,10 @@ export class View {
     place(this.gfx, kind === 'bench' ? 'workbench' : kind === 'grindstone' ? 'grindstone' : 'aidbox', x, y, a, 0, { sx: kind === 'aid' ? 1.15 : 1.26 });
   }
   /** 0 to 1 as an attack gets closer. The body tells it: it coils back, shudders, and the growth splits open. */
-  private coil(f: Foe) { return f.haul ? f.haul.coil : f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / (f.elite?.act === 'crouch' ? f.elite.long : INFECTED[f.kind].windup) : 0; }
+  private coil(f: Foe) { return f.boss ? f.boss.coil : f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / (f.elite?.act === 'crouch' ? f.elite.long : INFECTED[f.kind].windup) : 0; }
   /** Darkens under a body until the ground around it is soaked. */
   private bleed(cam: { x: number; y: number }, k: Corpse, age: number) {
-    const size = (k.foe.haul ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95) * (1 - Math.exp(-age * 0.9)) + 0.12;
+    const size = (k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95) * (1 - Math.exp(-age * 0.9)) + 0.12;
     place(this.gfx, k.foe.trait > 0.5 ? 'pool0' : 'pool1', k.x - cam.x + Math.cos(this.lay(k).a) * 8, k.y - cam.y + Math.sin(this.lay(k).a) * 8, k.foe.trait * 6, 0, { sx: size });
   }
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
