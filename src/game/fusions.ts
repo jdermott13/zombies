@@ -13,8 +13,8 @@ const CLASH_REST = 0.8;
 const EMBERS = 2, CATCH = 0.2;
 
 /** Someone in the middle of an attack, whom nothing extra from the blade may finish off. */
-const striking = (f: Foe) => !f.haul && (f.windup > 0 || f.lunge > 0);
-const within = (q: Patch, f: Foe) => Math.hypot(q.x - f.x, q.y - f.y) < SPREAD + (f.haul ? 30 : 0);
+const striking = (f: Foe) => !f.boss && (f.windup > 0 || f.lunge > 0);
+const within = (q: Patch, f: Foe) => Math.hypot(q.x - f.x, q.y - f.y) < SPREAD + (f.boss ? 30 : 0);
 
 /** Something to do once the bodies in hand are dealt with, so one death can set off the next without tangling. */
 type Next = { t: 'carry'; x: number; y: number; n: number } | { t: 'bloom'; x: number; y: number } | { t: 'flash'; x: number; y: number } | { t: 'burr'; x: number; y: number; barbs: number } | { t: 'ember'; x: number; y: number };
@@ -44,7 +44,7 @@ export class Fusions {
 
   private sign(s: Sign) { if (this.signs.length < 24) this.signs.push(s); }
   private around(x: number, y: number, range: number, not?: Foe) {
-    return this.g.foes.filter((f) => f !== not && Math.hypot(f.x - x, f.y - y) < range + (f.haul ? 30 : 0) && this.g.arena.clear(x, y, f.x, f.y)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    return this.g.foes.filter((f) => f !== not && Math.hypot(f.x - x, f.y - y) < range + (f.boss ? 30 : 0) && this.g.arena.clear(x, y, f.x, f.y)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
   }
   /** A wound no one flinches from. The blade's can't finish off someone already attacking, or a crowd would die before it ever landed a blow. */
   private wound(f: Foe, n: number, x: number, y: number, blade: boolean) {

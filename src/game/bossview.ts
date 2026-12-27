@@ -2,7 +2,7 @@ import type { Sound } from '../core/audio';
 import type { Renderer } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
 import { place, print, type Tint } from './art';
-import { ARC, MOVES, watch, type HaulEvent, type Man, type Move } from './boss';
+import { ARC, MOVES, bear, watch, type HaulEvent, type Man, type Move } from './boss';
 import { Frame, spin } from './figures';
 import type { Event, Foe, Game } from './game';
 import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
@@ -59,7 +59,7 @@ export class HaulRig {
   look = 0;
   private facing: number | undefined;
   update(dt: number, f: Foe) {
-    const h = f.haul!, on = (m: Move, phase: string) => h.move === m && h.phase === phase, pace = Math.hypot(f.vx, f.vy), turned = clamp(angleTo(this.facing ?? f.a, f.a) / dt, -5, 5);
+    const h = bear(f), on = (m: Move, phase: string) => h.move === m && h.phase === phase, pace = Math.hypot(f.vx, f.vy), turned = clamp(angleTo(this.facing ?? f.a, f.a) / dt, -5, 5);
     this.time += dt;
     this.facing = f.a;
     this.walk.update(dt, f.x, f.y, f.a, f.vx, f.vy, STEP);
@@ -81,7 +81,7 @@ export class HaulRig {
   /** A planted paw, in the bear's own frame. */
   foot(i: number, f: Foe) { const p = this.walk.local(i, f.x, f.y, f.a, STEP); return { x: p.x * STEP / BIG, y: p.y * STEP / BIG, lift: p.lift }; }
   private pose(dt: number, f: Foe, man: Man, rig: ManRig, pace: number) {
-    const h = f.haul!, { job } = man, mine = h.move === job, k = mine ? h.coil : 0, i = NUMBER[job], drift = Math.sin(this.time * (1.1 + i * 0.23) + i * 2), jolt = man.hurt * Math.sin(this.time * 31) * 0.12;
+    const h = bear(f), { job } = man, mine = h.move === job, k = mine ? h.coil : 0, i = NUMBER[job], drift = Math.sin(this.time * (1.1 + i * 0.23) + i * 2), jolt = man.hurt * Math.sin(this.time * 31) * 0.12;
     let tool: number = LEAN[job] + (job === 'saw' ? CARRY : 0) + drift * 0.14, out = job === 'saw' ? -37 + drift * 3 : 10 + drift * 1.5, across = job === 'saw' ? 1 : 0, turn = LEAN[job] + drift * 0.12 + jolt, quick = 7, lean = { x: 2 + Math.sin(this.time * 2 + i) * (1 + pace * 0.012), y: this.roll.x * 0.4 };
     const swing = mine && h.phase === 'strike', after = mine && h.phase === 'rest' && h.t < 0.26;
     if (job === 'pike') {
@@ -137,12 +137,12 @@ function drawMan(root: Frame, s: Spine, man: Man, rig: ManRig, dead: number) {
 }
 /** Growth that has closed over it between one visit and the next. */
 function overgrown(root: Frame, s: Spine, f: Foe) {
-  const n = Math.min(3, f.haul!.visit);
+  const n = Math.min(3, bear(f).visit);
   for (let i = 0; i < n; i++) root.put('haulPlates', (s.chest.x + s.rump.x) / 2 + 2 - i * 5, (s.chest.y + s.rump.y) / 2, s.high + 1 + i, { flip: i % 2 === 1, rot: i * 0.12, sx: 1 + i * 0.04 });
 }
 
 export function drawHaul(gfx: Renderer, x: number, y: number, f: Foe, rig: HaulRig, tint: Tint) {
-  const h = f.haul!, root = new Frame(gfx, x, y, f.a, tint, BIG), s = spine(rig), { chest, rump, high, up, down, low, run } = s;
+  const h = bear(f), root = new Frame(gfx, x, y, f.a, tint, BIG), s = spine(rig), { chest, rump, high, up, down, low, run } = s;
   PAWS.forEach((home, i) => {
     const fore = i < 2, side = i % 2 ? 1 : -1, hip = fore ? { x: chest.x - 2, y: chest.y + side * 13 } : { x: rump.x + 5, y: rump.y + side * 12 }, p = rig.foot(i, f);
     const t = (rig.stride - FALLS[i] + 1) % 1, flat = t < 0.34, gx = flat ? mix(26, -26, t / 0.34) : mix(-26, 26, ease((t - 0.34) / 0.66)), lift = flat ? 0 : Math.sin((t - 0.34) / 0.66 * Math.PI);
@@ -168,7 +168,7 @@ export function drawHaul(gfx: Renderer, x: number, y: number, f: Foe, rig: HaulR
 }
 /** It goes down on its belly with its legs thrown out, and whoever is left on its back hangs off it. */
 export function drawDeadHaul(gfx: Renderer, x: number, y: number, f: Foe, rig: HaulRig | undefined, a: number, flat: number, tint: Tint) {
-  const h = f.haul!, k = ease(flat), root = new Frame(gfx, x, y, a, tint, BIG), high = mix(11, 3, k), tilt = f.trait > 0.5 ? 1 : -1;
+  const h = bear(f), k = ease(flat), root = new Frame(gfx, x, y, a, tint, BIG), high = mix(11, 3, k), tilt = f.trait > 0.5 ? 1 : -1;
   const s = { chest: { x: 26 + 5 * k, y: 2 * tilt * k }, rump: { x: -34, y: -3 * tilt * k }, high };
   const rest: Pt[] = [{ x: 57, y: -33 }, { x: 47, y: 42 }, { x: -58, y: -34 }, { x: -49, y: 38 }];
   rest.forEach((p, i) => {
@@ -234,12 +234,12 @@ export function haulPart(g: Game): Part {
         else if (e.t === 'elite') { const v = 0.3 + 0.7 * near(away(e), 600); if (e.what === 'howl') { s.tone('sawtooth', 240, 430, 1.1, 0.26 * v, pan(e.x), 1300); s.tone('triangle', 246, 440, 1.1, 0.2 * v, pan(e.x)); } else { s.tone('sawtooth', 880, 1240, 0.75, 0.16 * v, pan(e.x), 3200); s.burst('bandpass', 2300, 0.75, 0.5 * v, pan(e.x), 3400); } }
       }
       for (const q of lost) if (q.t < FLY) { q.t += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.a += q.spin * dt; q.vx *= 1 - 2 * dt; q.vy *= 1 - 2 * dt; }
-      const f = g.foes.find((o) => o.haul);
+      const f = g.foes.find((o) => o.kind === 'haul');
       if (!f) return;
       // Its weight is heard well before it is seen.
       const v = near(away(f), 950);
-      if ((paced += Math.hypot(f.vx, f.vy) * dt) > (f.haul!.move === 'charge' && f.haul!.phase === 'strike' ? 60 : 30)) { paced = 0; s.tone('sine', 58, 27, 0.2, 0.55 * v, pan(f.x)); s.burst('lowpass', 260, 0.12, 0.45 * v, pan(f.x), 90); }
-      if ((called -= dt) <= 0) { called = 3 + Math.random() * 4; s.tone('sawtooth', 58 + Math.random() * 12, 41, 1.1, 0.1 + 0.2 * v, pan(f.x), 300 + 500 * v); if (f.haul!.lost < 3) s.tone('sawtooth', 128, 104, 0.8, 0.08 * v, pan(f.x), 900); }
+      if ((paced += Math.hypot(f.vx, f.vy) * dt) > (bear(f).move === 'charge' && bear(f).phase === 'strike' ? 60 : 30)) { paced = 0; s.tone('sine', 58, 27, 0.2, 0.55 * v, pan(f.x)); s.burst('lowpass', 260, 0.12, 0.45 * v, pan(f.x), 90); }
+      if ((called -= dt) <= 0) { called = 3 + Math.random() * 4; s.tone('sawtooth', 58 + Math.random() * 12, 41, 1.1, 0.1 + 0.2 * v, pan(f.x), 300 + 500 * v); if (bear(f).lost < 3) s.tone('sawtooth', 128, 104, 0.8, 0.08 * v, pan(f.x), 900); }
     },
     below({ gfx, cam }) {
       for (const q of lost) if (q.t >= FLY) {
