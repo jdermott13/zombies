@@ -45,6 +45,8 @@ export class Elite {
     if (fresh) return this.call(f, g, 'shriek', 0.75);
     return false;
   }
+  /** How its body follows a howl or a shriek: below 0 as it draws breath, then 1 while it lets it out. */
+  get calling() { const k = this.t / this.long; return this.act !== 'howl' && this.act !== 'shriek' ? 0 : k < 0.24 ? -Math.sin(k / 0.24 * Math.PI / 2) : 1; }
   private open(f: Foe, g: Game) { const p = g.player; return g.arena.clear(f.x, f.y, p.x, p.y) && g.arena.path(f.x, f.y, p.x, p.y); }
   private begin(act: Act, long: number) { this.act = act; this.t = 0; this.long = long; }
   private crouch(f: Foe, g: Game, long: number) {

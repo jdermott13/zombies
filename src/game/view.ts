@@ -375,7 +375,7 @@ export class View {
     if (!rig) this.rigs.set(f, rig = f.kind === 'haul' ? new HaulRig() : f.kind === 'hound' ? new HoundRig() : new PersonRig(f.kind));
     return rig;
   }
-  private doing(f: Foe): Doing { return { coil: f.lunge > 0 ? 0 : this.coil(f), leap: f.lunge > 0 || f.swipe > 0, reel: this.waking(f) ? 0 : Math.min(1, f.stagger / 0.16) }; }
+  private doing(f: Foe): Doing { return { coil: f.lunge > 0 ? 0 : this.coil(f), leap: f.lunge > 0 || f.swipe > 0, reel: this.waking(f) ? 0 : Math.min(1, f.stagger / 0.16), call: f.elite?.calling ?? 0 }; }
   /** 1 to 0 as someone gets up off the ground. */
   private waking(f: Foe) { return f.risen && f.stagger > 0 && this.risen.has(f.trait) ? f.stagger / 0.7 : 0; }
   private stance(): PlayerState {
