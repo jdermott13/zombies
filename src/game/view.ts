@@ -366,7 +366,7 @@ export class View {
   private waking(f: Foe) { return f.risen && f.stagger > 0 && this.risen.has(f.trait) ? f.stagger / 0.7 : 0; }
   private stance(): PlayerState {
     const { player: p, arsenal: w, weapon } = this.g;
-    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0 || stuck(this.g), rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
+    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0 || stuck(this.g), rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, load: this.g.load, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
   }
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.
@@ -402,6 +402,7 @@ export class View {
   }
   /** What the upgrades have grown on the weapon. */
   private growths(cam: { x: number; y: number }, long: number) {
+    if (this.me.slung > 0) return;
     const { g, me } = this, p = g.player, w = g.arsenal, tints = w.tints(g.weapon), hold = GUN_HOLDS[w.kit.gun], axe = BLADE_HOLDS[w.kit.blade], rifle = g.weapon === 'rifle';
     // Everything here is measured along the weapon: from the middle of the rifle, or from the hand on the hatchet.
     const at = rifle ? me.gun : me.hand, a = p.a + me.whirl, x = p.x + (Math.cos(a) * at.x - Math.sin(a) * at.y) * SIZE, y = p.y + (Math.sin(a) * at.x + Math.cos(a) * at.y) * SIZE;

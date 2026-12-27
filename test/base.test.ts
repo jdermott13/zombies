@@ -11,7 +11,7 @@ import { Air, MAX_COVER } from '../src/core/air';
 import { Watcher, choose, follow, freshFeats, grant } from '../src/game/unlocks';
 import { UPGRADES, type UpgradeId } from '../src/game/upgrades';
 import { blockDistance } from '../src/map/world';
-import { STATION, station } from '../src/maps/station';
+import { STATION, mount, station } from '../src/maps/station';
 
 const { look, known } = desk;
 beforeEach(() => { desk.story = freshStory(); });
@@ -23,7 +23,7 @@ function open() {
   const step = (seconds: number, set: Partial<Commands> = {}) => { for (let i = 0; i < seconds * 60; i++) { g.events.length = 0; g.update(1 / 60, { ...idle(), ...set }); } };
   const stand = (q: { x: number; y: number }) => { Object.assign(g.player, { x: q.x, y: q.y, vx: 0, vy: 0 }); step(0.05); };
   /** Uses what is offered here, and says what it was. */
-  const use = (q?: { x: number; y: number }) => { if (q) stand(q); const o = g.offer; if (o && !o.blocked) o.act(); step(0.02); return o?.label; };
+  const use = (q?: { x: number; y: number }) => { if (q) stand(q); const o = g.offer; if (o && !o.blocked) o.act(); step(0.02); for (let i = 0; i < 90 && g.load && g.load.doing !== 'hold'; i++) step(1 / 60); return o?.label; };
   return { base, g, pages, seen, part, step, stand, use };
 }
 const AT = { rack: { x: 735, y: 308 }, survey: { x: 906, y: 312 }, ledger: { x: 860, y: 432 }, truck: { x: 664, y: 606 }, stove: { x: 500, y: 372 }, lever: { x: 684, y: 468 }, desk: { x: 941, y: 406 }, wall: { x: 818, y: 306 }, table: { x: 503, y: 455 }, dish: { x: 522, y: 330 }, tin: { x: 566, y: 290 }, step: { x: 238, y: 412 }, sill: { x: 976, y: 456 }, far: { x: 1105, y: 838 } };
@@ -59,6 +59,10 @@ describe('the yard', () => {
     expect(air.cover).toBe(874 * 402);
     expect(air.add('puff', { ...fog, hw: 60, hh: 60 })).toBe(true);
     expect(air.cover).toBeLessThan(MAX_COVER);
+  });
+  it('hangs every lamp from a wall or a pole', () => {
+    const { blocks } = station();
+    for (const q of STATION.lamps) { const at = mount(q); expect(blocks.some((b) => b.kind === (q.pole ? 'lampPole' : 'siding') && blockDistance(b, at.x, at.y) < 6), `${q.x},${q.y}`).toBe(true); }
   });
   it('leaves every way through open, whatever is parked there', () => {
     for (const ends of [0, 4, 40]) {
@@ -179,6 +183,22 @@ describe('small things', () => {
     h.use(AT.step); h.use(AT.tin); h.use(AT.step);
     expect(desk.story.yard).toEqual(['a']);
     expect(h.seen.kept).toBe(1);
+  });
+  it('take both hands off the weapon until they are put back', () => {
+    const h = open(), { g } = h;
+    h.use(AT.dish); h.stand(AT.dish); g.offer!.act();
+    // Halfway down there is nothing else to press.
+    h.step(0.2); expect(g.offer).toBeUndefined();
+    h.step(1); expect(g.load).toMatchObject({ doing: 'hold', hands: 2 });
+    const { ammo } = g.arsenal, { weapon } = g;
+    h.step(0.5, { fire: true, aim: 1, ax: 1 }); h.step(1 / 60, { swap: true });
+    expect([g.arsenal.ammo, g.weapon]).toEqual([ammo, weapon]);
+    expect(Math.cos(g.player.a)).toBeGreaterThan(0.9);
+    h.use(AT.step); expect(g.load).toBeUndefined();
+    h.step(1 / 60, { swap: true }); expect(g.weapon).not.toBe(weapon);
+    // Climbing into the truck leaves whatever it was behind.
+    h.use(AT.sill); expect(g.load?.hands).toBe(1);
+    g.aboard = true; h.step(0.05); expect(g.load).toBeUndefined();
   });
   it('keep the second', () => {
     returned(desk.story);

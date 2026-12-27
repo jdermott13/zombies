@@ -1,8 +1,8 @@
 import { place, type Art, type Look } from '../game/art';
 import { desk, type Find } from '../game/clues';
 import type { Canvas, Part } from '../game/parts';
-import type { Block } from '../map/world';
-import { STATION } from '../maps/station';
+import type { Block, Pt } from '../map/world';
+import { STATION, mount } from '../maps/station';
 import type { Home } from './home';
 
 const pick = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
@@ -19,10 +19,13 @@ const OFF: Look = { tint: [0.16, 0.16, 0.17] };
 export class Yard implements Part {
   private readonly walls: Block[];
   private readonly parked: Block[];
+  private readonly wires: (readonly [Pt, Pt])[];
   constructor(private h: Home) {
     const { map } = h.g.arena;
     this.walls = map.blocks.filter((b) => b.kind === 'siding');
     this.parked = map.blocks.filter((b) => b.kind === 'cab');
+    const [gate, range, middle, trucks, west] = STATION.lamps.filter((q) => q.pole).map(mount), { office: o } = STATION, wall = (x: number) => ({ x, y: o.y + o.h / 2 });
+    this.wires = [[wall(1118), middle], [middle, range], [middle, gate], [wall(1062), trucks], [wall(452), west]];
   }
   private put({ gfx, cam }: Canvas, art: Art, x: number, y: number, a: number, z: number, look: Look = {}) {
     const u = x - cam.x, v = y - cam.y;
@@ -34,8 +37,9 @@ export class Yard implements Part {
     for (const b of this.h.g.arena.map.blocks) { const art = PLAIN[b.kind]; if (art) this.put(c, art, b.x, b.y, b.a ?? 0, 0); }
     desk.known().forEach((id, i) => { const art = KEPT[id]; if (art) this.put(c, art, shelf.x + 8 + (i % 5) * 7, shelf.y - 5 + (i % 2) * 9, i * 1.3, 19, { sx: 0.42 }); });
     this.put(c, 'radio', radio.x, radio.y - 1, 0, 16, { sx: 0.9 }); this.put(c, 'lantern', hook.x, hook.y, 0, 22, lit(on.table));
-    this.put(c, 'lantern', table.x + 40, table.y + 24, 0.5, 20, lit(on.desk, { sx: 0.85 }));
+    this.put(c, 'lantern', table.x + 43, table.y + 10, 0.5, 20, lit(on.desk, { sx: 0.85 }));
     this.put(c, 'stationSign', 915, office.y + office.h / 2 + 31, 0, 12); this.put(c, 'roadSign', STATION.sign.x, STATION.sign.y, 0, 12);
+    this.put(c, 'hanger', wallLamp.x, wallLamp.y - 5, HALF, 0); this.put(c, 'hanger', hook.x, hook.y + 5, -HALF, 0);
     this.put(c, 'lantern', wallLamp.x, wallLamp.y + 8, 0, 22, lit(on.wall));
     if (!on.stove) this.put(c, 'stove', STATION.stove.x, STATION.stove.y, pick(STATION.stove.x, STATION.stove.y) * 6, 2, { tint: [0.3, 0.27, 0.27], sx: 15 / 14.6 });
   }
@@ -48,7 +52,16 @@ export class Yard implements Part {
     }
     for (const b of this.parked) { const a = b.a ?? 0, fx = 44, fy = 30; this.put(c, 'knock', b.x + Math.cos(a) * fx - Math.sin(a) * fy, b.y + Math.sin(a) * fx + Math.cos(a) * fy, a, 24); }
     this.put(c, 'weighWindow', w.x, w.y, 0, 60);
-    for (const q of lamps) this.put(c, 'yardLamp', q.x, q.y - 5, HALF, 30, on.yard ? {} : OFF);
+    // Wires from the building to each pole, then every pole and arm. They are marked as low, or each would throw a shadow like a wall's.
+    for (const [from, to] of this.wires) {
+      const l = Math.hypot(to.x - from.x, to.y - from.y), a = Math.atan2(to.y - from.y, to.x - from.x), n = Math.ceil(l / 76);
+      for (let i = 0; i < n; i++) this.put(c, 'wire', from.x + (to.x - from.x) * (i + 0.5) / n, from.y + (to.y - from.y) * (i + 0.5) / n, a, 2, { sx: l / n / 80, sy: 1, tall: 0.2 });
+    }
+    for (const q of lamps) {
+      const at = mount(q);
+      if (q.pole) this.put(c, 'lampPole', at.x, at.y, q.a, 0, { tall: 0.3 });
+      this.put(c, 'yardLamp', q.x - Math.cos(q.a) * 5, q.y - Math.sin(q.a) * 5, q.a, 0, { ...(on.yard ? {} : OFF), tall: 0.3 });
+    }
     // Fog stands in the trees all round. It starts outside the fence, so the fence itself always shows.
     const { gfx, cam } = c, { yard: { x1, y1, x2, y2 } } = STATION, hw = (x2 - x1) / 2 + FOG.off + FOG.deep, hh = (y2 - y1) / 2 + FOG.off + FOG.deep;
     gfx.air.add('bank', { x: (x1 + x2) / 2 - cam.x, y: (y1 + y2) / 2 - cam.y, hw, hh, z: 120, c: [0.42, 0.5, 0.53], alpha: 0.92, own: 0.34, shift: FOG.deep });

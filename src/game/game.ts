@@ -1,3 +1,4 @@
+import type { Load } from './holds';
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from '../map/arena';
 import { blockDistance, type Gate, type Station, type WorldMap } from '../map/world';
@@ -106,6 +107,8 @@ export class Game {
   lit = true;
   /** Riding in something, so there is nobody on foot to draw. */
   aboard = false;
+  /** Set while something is carried. He can still walk, aim and dodge, but the weapon stays on his back. */
+  load?: Load;
   /** From 0 to 1, how far the picture has faded to black. */
   dim = 0;
   readonly parts: Part[];
@@ -213,7 +216,7 @@ export class Game {
     p.rush = Math.max(0, p.rush - dt);
     p.tow = Math.max(0, p.tow - dt);
     p.dodgeCool = Math.max(0, p.dodgeCool - dt);
-    if (c.swap) {
+    if (c.swap && !this.load) {
       this.weapon = this.weapon === 'rifle' ? 'hatchet' : 'rifle';
       const w = this.arsenal;
       w.cool = Math.min(Math.max(w.cool, 0.12), 0.2);
@@ -251,7 +254,7 @@ export class Game {
 
     if (c.aim) p.a = turn(p.a, this.assist(Math.atan2(c.ay, c.ax)), dt * 16);
     else if (c.move) p.a = turn(p.a, Math.atan2(c.my, c.mx), dt * 7);
-    if (c.fire && this.arsenal.cool <= 0 && p.dodge <= 0) this.arsenal.attack();
+    if (c.fire && !this.load && this.arsenal.cool <= 0 && p.dodge <= 0) this.arsenal.attack();
     if (!this.healthy) for (const b of this.bandages) if (Math.hypot(b.x - p.x, b.y - p.y) < 24) { this.bandages.splice(this.bandages.indexOf(b), 1); this.heal(1); break; }
   }
   makeNoise(loud: number) {

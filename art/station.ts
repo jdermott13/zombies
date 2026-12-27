@@ -163,7 +163,7 @@ function desk() {
   }, { id: 4 });
   for (const [x, y] of [[-8.6, -6], [-8.4, 1], [15, -4]] as const) q.paint((px, py, c) => { const r = Math.hypot(px - x, (py - y) * 1.3); return (r < 3.6 && r > 2.6) || Math.abs(py - y) < 0.5 && r < 2.6 ? mix(c, hex('7a1d18'), 0.75) : undefined; }, [x - 4, y - 4, x + 4, y + 4]);
   q.crease(-4, -14, -4, 16, 1, -2, 4, hex('4a3f30'));
-  q.limb(12, 12, 0.7, 23, 26, 5, 0.5, 23, hex('1b1714'), { gloss: 0.6 }); q.blob(38, 10, 4, 4, 18, 5, (x, y, t) => dim(hex('2a3a44'), 0.7 + t.dome * 0.5), { gloss: 1 }); q.blob(38, 10, 2, 2, 23, 0.3, hex('07090c'), { gloss: 1 });
+  q.limb(12, 12, 0.7, 23, 26, 5, 0.5, 23, hex('1b1714'), { gloss: 0.6 });
   q.slab(39, -12, 7, 4.6, 18, 2, 0.6, steel, { gloss: 0.6 }); q.slab(39, -12, 5.4, 3.2, 20, 0.4, 0.4, hex('4a1512'), { gloss: 0.4 }); q.limb(-44, 6, 2.6, 20, -44, 13, 2.6, 20, grain(hex('6a4524'), 5), { gloss: 0.4 }); q.slab(-44, 3, 4, 2, 18, 5, 0.6, steel, { gloss: 0.7 });
   for (let i = 0; i < 5; i++) q.slab(-43 + d.in(-1, 1), -11 + d.in(-1, 1), 7, 5, 18 + i * 0.8, 0.8, 0.3, paper(hex('8c8467')), { id: 6 }, d.in(-0.2, 0.2));
   return q;
@@ -213,13 +213,27 @@ function window() {
   for (let x = -35; x <= 35; x += 7) q.blob(x, 0, 1.2, 1.2, 8, 9, steel, { gloss: 0.9 }); q.slab(0, 0, 40, 1.2, 17, 2, 0.5, steel, { gloss: 0.8 });
   return q;
 }
-/** A lamp on an arm, from above: a tin hood with the glow spilling round its rim. */
+/** A lamp hung from the end of an iron arm. The hood is the middle of the drawing, and what holds the arm is at -44. */
 function yardLamp() {
-  const q = new Clay(40, 26);
-  q.blob(-7, 0, 3.4, 3.4, 0, 40, grain(hex('4a3a28'), 7), { id: 1 }); q.limb(-7, 0, 1.4, 44, 4, 0, 1.2, 46, steel, { gloss: 0.7 });
-  q.blob(5, 0, 8.4, 8.4, 40, 1, [1, 0.62, 0.26], { glow: 0.5 }); q.blob(5, 0, 7.4, 7.4, 41, 7, (x, y, t) => dim(mix(hex('4b534c'), rust, smooth(0.45, 0.6, fbm(x * 0.3, y * 0.3))), 0.7 + t.dome * 0.4), { id: 2, gloss: 0.6 }); q.blob(5, 0, 2, 2, 48, 2, steel, { gloss: 0.8 });
+  const q = new Clay(112, 30);
+  // The arm, with a brace under it, a collar at the wall end, and the wire clipped along its side.
+  q.limb(-45, 0, 1.9, 46, 4, 0, 1.5, 50, steel, { gloss: 0.7 }); q.limb(-44, 7, 1.2, 38, -16, 0.6, 1.2, 46, steel, { gloss: 0.6 }); q.limb(-44, -7, 1.2, 38, -16, -0.6, 1.2, 46, steel, { gloss: 0.6 });
+  q.slab(-45, 0, 2, 9, 32, 16, 0.6, iron(hex('3f4442')), { gloss: 0.6 }); q.path([[-44, -2.6, 0.6, 50], [-24, -3, 0.6, 50.4], [-4, -2.2, 0.6, 51]], hex('15130f'), { gloss: 0.4 });
+  for (const x of [-34, -14]) q.slab(x, -1, 0.9, 3, 49, 2, 0.4, brass, { gloss: 0.8 });
+  q.blob(5, 0, 8.4, 8.4, 40, 1, [1, 0.62, 0.26], { glow: 0.5 }); q.blob(5, 0, 7.4, 7.4, 41, 7, (x, y, t) => dim(mix(hex('4b534c'), rust, smooth(0.45, 0.6, fbm(x * 0.3, y * 0.3))), 0.7 + t.dome * 0.4), { id: 2, gloss: 0.6 }); q.blob(5, 0, 2.2, 2.2, 48, 4, steel, { gloss: 0.8 });
   return q;
 }
+/** A tarred pole from straight above, with a crosspiece near the top for the wires. */
+function lampPole() {
+  const q = new Clay(30, 64), wood = grain(hex('46331f'), 151);
+  q.blob(0, 0, 9.4, 9.4, 0, 5, (x, y) => dim(hex('2b2219'), 0.6 + fbm(x * 0.4, y * 0.4) * 0.6), { rough: 2 }); q.blob(0, 0, 6.8, 6.8, 2, 54, wood, { id: 1 });
+  q.slab(0, 0, 3, 28, 50, 5, 0.8, wood, { id: 2, rough: 0.4 }); for (const y of [-23, 23]) { q.blob(0, y, 2.6, 2.6, 55, 4.4, hex('5f7a72'), { gloss: 1 }); q.blob(0, y, 1.2, 1.2, 59, 1, steel, { gloss: 0.9 }); }
+  q.blob(0, 0, 5.8, 5.8, 55, 3, (x, y) => { const r = Math.hypot(x, y); return dim(hex('6b5334'), 0.6 + 0.4 * Math.abs(Math.sin(r * 2.6))); }, { id: 3 }); q.crease(-4, 1, 4, -2, 0.5, -1.4, 3, hex('1b140d'));
+  return q;
+}
+/** A short bracket for a lantern, its plate against the wall at the left. */
+function hanger() { const q = new Clay(40, 18); q.slab(-16, 0, 1.8, 7, 14, 12, 0.6, iron(hex('3f4442')), { gloss: 0.6 }); for (const y of [-4.4, 4.4]) q.blob(-15, y, 0.9, 0.9, 25, 1, steel, { gloss: 0.9 }); q.limb(-16, 0, 1.4, 24, 14, 0, 1.2, 25, steel, { gloss: 0.8 }); q.limb(-15, 4, 0.9, 17, -2, 0.4, 0.9, 24, steel, { gloss: 0.6 }); return q; }
+function wire() { const q = new Clay(84, 8); q.limb(-40, 0, 0.85, 4, 40, 0, 0.85, 4, hex('17140f'), { gloss: 0.5 }); return q; }
 /** Something to shoot at: a stuffed coat on a crosspiece with a bucket for a head, painted with a ring and well holed. */
 function dummy() {
   const q = new Clay(52, 76), d = new Dice(981), sack: Fill = (x, y, t) => dim(hex('6f6146'), 0.5 + fbm(x * 0.35, y * 0.35) * 0.45 + ((Math.floor(x * 3) + Math.floor(y * 3)) & 1) * 0.06 + t.dome * 0.25);
@@ -245,5 +259,5 @@ function cot() {
   return q;
 }
 export const pieces: Record<string, Clay> = {
-  siding0: siding(0), siding1: siding(1), siding2: siding(2), sidingEnd: corner(), stationSign: sign(), scaleDeck: deck(), barrier: barrier(), armsLocker: locker(), bareTable: bareTable(), hitch: hitch(), surveyWall: survey(), payDesk: desk(), noticeBoard: notices(), findShelf: shelf(), radio: radio(), weighBeam: beam(), weighWindow: window(), yardLamp: yardLamp(), dummy: dummy(), bottle0: bottle('2f4a34'), bottle1: bottle('4d3116'), can: can(), cot: cot(), roadSign: roadSign(), ...small,
+  siding0: siding(0), siding1: siding(1), siding2: siding(2), sidingEnd: corner(), stationSign: sign(), scaleDeck: deck(), barrier: barrier(), armsLocker: locker(), bareTable: bareTable(), hitch: hitch(), surveyWall: survey(), payDesk: desk(), noticeBoard: notices(), findShelf: shelf(), radio: radio(), weighBeam: beam(), weighWindow: window(), yardLamp: yardLamp(), lampPole: lampPole(), hanger: hanger(), wire: wire(), dummy: dummy(), bottle0: bottle('2f4a34'), bottle1: bottle('4d3116'), can: can(), cot: cot(), roadSign: roadSign(), ...small,
 };

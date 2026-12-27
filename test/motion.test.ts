@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HoundRig, PersonRig, PlayerRig, type PlayerState } from '../src/game/figures';
 import { HaulRig } from '../src/game/bossview';
 import { idle, type Foe } from '../src/game/game';
-import { BLADE_HOLDS } from '../src/game/holds';
+import { BLADE_HOLDS, LOADING, inHand, type Load } from '../src/game/holds';
 import { Walker, joint } from '../src/game/motion';
 import { STEP, duel } from './bossbot';
 
@@ -56,6 +56,44 @@ describe('the player', () => {
   it('stays in one piece however fast the swings come', () => {
     const r = new PlayerRig(), p = { ...still, rifle: false };
     for (let i = 0; i < 300; i++) { if (i % 7 === 0) r.strike(0.12); r.update(DT, p, 1); expect(Math.abs(r.twist.x)).toBeLessThan(1); expect(Math.hypot(r.hand.x, r.hand.y)).toBeLessThan(36); }
+  });
+});
+
+describe('carrying something', () => {
+  const kits = [['rifle', { gun: 'rifle', blade: 'hatchet' }, true], ['nail gun', { gun: 'nailGun', blade: 'hatchet' }, true], ['hatchet', { gun: 'rifle', blade: 'hatchet' }, false], ['axe', { gun: 'rifle', blade: 'fellingAxe' }, false]] as const;
+  /** Plays one thing after another, and gives back every frame. */
+  const play = (p: PlayerState, hands: 1 | 2, plan: [Load['doing'] | undefined, number][]) => {
+    const r = new PlayerRig(), frames: { hand: { x: number; y: number }; off: { x: number; y: number }; stowed: { x: number; y: number }; slung: number; item: { x: number; y: number }; held: boolean }[] = [];
+    for (let i = 0; i < 90; i++) r.update(DT, p, 1);
+    for (const [doing, seconds] of plan) for (let i = 0; i < seconds * 60; i++) {
+      const load: Load | undefined = doing && { art: 'dish1', hands, doing, since: i * DT, at: { x: 30, y: 12 } };
+      r.update(DT, { ...p, load }, 1);
+      frames.push({ hand: { x: r.hand.x, y: r.hand.y }, off: { x: r.off.x, y: r.off.y }, stowed: { ...r.stowed }, slung: r.slung, item: { ...r.item }, held: !!load && inHand(load) });
+    }
+    return { r, frames };
+  };
+  const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  for (const [name, kit, rifle] of kits) for (const hands of [1, 2] as const) it(`starts and ends with the ${name}, with ${hands === 1 ? 'one hand' : 'both hands'} on it`, () => {
+    const p: PlayerState = { ...still, kit, rifle }, { r, frames } = play(p, hands, [['take', LOADING.held], ['hold', 1], ['fill', LOADING.filled], ['hold', 0.4], ['put', LOADING.free], [undefined, 1.2]]);
+    for (let i = 1; i < frames.length; i++) {
+      const a = frames[i - 1], b = frames[i];
+      expect(gap(a.hand, b.hand), `right hand at ${i}`).toBeLessThan(7);
+      expect(gap(a.off, b.off), `left hand at ${i}`).toBeLessThan(7);
+      if (a.slung > 0 && b.slung > 0) expect(gap(a.stowed, b.stowed), `weapon at ${i}`).toBeLessThan(9);
+      // It never leaves the hands once they have it.
+      if (b.held) expect(Math.min(gap(b.hand, b.item), gap(b.off, b.item)), `hold at ${i}`).toBeLessThan(12.5);
+    }
+    // The weapon goes first, and the hands only then.
+    expect(frames[Math.round(LOADING.slung * 60)].slung).toBeGreaterThan(0.95);
+    const rest = new PlayerRig(); for (let i = 0; i < 200; i++) rest.update(DT, p, 1);
+    expect(r.slung).toBe(0); expect(gap(r.hand, rest.hand)).toBeLessThan(1.2); expect(gap(r.off, rest.off)).toBeLessThan(1.2);
+  });
+  it('can be broken off at any moment', () => {
+    for (const [, kit, rifle] of kits) for (const cut of [0.1, 0.3, 0.5, 0.7]) {
+      const { r, frames } = play({ ...still, kit, rifle }, 2, [['take', cut], [undefined, 1]]);
+      for (let i = 1; i < frames.length; i++) for (const k of ['hand', 'off'] as const) expect(gap(frames[i - 1][k], frames[i][k])).toBeLessThan(8);
+      expect(r.slung).toBe(0);
+    }
   });
 });
 

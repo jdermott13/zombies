@@ -11,15 +11,22 @@ export const STATION = {
   office: { x: 695, y: 365, w: 870, h: 290, divide: 640 },
   truck: { x: 420, y: 690 }, deck: { x: 1030, y: 690 }, barrier: { x: 1750, y: 690 },
   rack: { x: 735, y: 262 }, survey: { x: 906, y: 264 }, notices: { x: 1044, y: 258 }, desk: { x: 865, y: 388 }, beam: { x: 1010, y: 480 }, window: { x: 1010, y: 510 },
-  cot: { x: 324, y: 262 }, shelf: { x: 505, y: 246 }, stove: { x: 470, y: 345 }, radio: { x: 575, y: 474 }, hook: { x: 503, y: 491 },
+  cot: { x: 324, y: 262 }, shelf: { x: 505, y: 246 }, stove: { x: 470, y: 345 }, radio: { x: 575, y: 474 }, hook: { x: 503, y: 480 },
   range: { line: 1230, rail: { x: 1450, y: 368 }, far: 1625 },
   wallLamp: { x: 818, y: 252 },
-  lamps: [{ x: 772, y: 552, r: 250 }, { x: 1072, y: 562, r: 280 }, { x: 400, y: 566, r: 250 }, { x: 1660, y: 578, r: 270 }, { x: 1530, y: 214, r: 300 }, { x: 1252, y: 480, r: 250 }, { x: 1030, y: 824, r: 250 }, { x: 420, y: 880, r: 240 }],
+  /** Lamps on iron arms. `a` is the way the arm points, from the wall or pole that holds it. */
+  lamps: [
+    { x: 690, y: 556, r: 250, a: Math.PI / 2 }, { x: 1072, y: 560, r: 280, a: Math.PI / 2 }, { x: 400, y: 560, r: 250, a: Math.PI / 2 },
+    { x: 1660, y: 578, r: 270, a: Math.PI, pole: true }, { x: 1530, y: 232, r: 300, a: Math.PI / 2, pole: true }, { x: 1252, y: 480, r: 250, a: Math.PI, pole: true }, { x: 1030, y: 824, r: 250, a: 0, pole: true }, { x: 420, y: 880, r: 240, a: Math.PI, pole: true },
+  ] as readonly { x: number; y: number; r: number; a: number; pole?: boolean }[],
   parked: [{ x: 880, y: 930, a: -1.6 }, { x: 1030, y: 922, a: -1.54 }, { x: 1180, y: 934, a: -1.59 }],
   spare: [{ x: 1330, y: 928, a: -1.55 }, { x: 730, y: 932, a: -1.57 }, { x: 1480, y: 936, a: -1.62 }, { x: 580, y: 926, a: -1.53 }, ...[1105, 955, 1255, 805, 1405, 655, 1555, 505].map((x, i) => ({ x, y: 1250 + (i % 3) * 5, a: -1.57 + (i % 4 - 1.5) * 0.03 }))],
   /** Things to use, and where to stand for them. */
   lever: { x: 684, y: 498 }, spike: { x: 1047, y: 478 }, sill: { x: 976, y: 503 }, bench: { x: 1222, y: 262 }, hatch: { x: 1030, y: 790 }, step: { x: 236, y: 412 }, tin: { x: 566, y: 246 }, dish: { x: 512, y: 318 }, sign: { x: 1664, y: 548 },
 } as const;
+
+/** Where a lamp's arm is fixed. */
+export const mount = ({ x, y, a }: { x: number; y: number; a: number }) => ({ x: x - Math.cos(a) * 44, y: y - Math.sin(a) * 44 });
 
 /** The base: one yard, one building, one road through. Laid out by hand, the same every time. */
 export function station(rng = new Rng(7), extra = 0): WorldMap {
@@ -38,6 +45,7 @@ export function station(rng = new Rng(7), extra = 0): WorldMap {
   // The truck to leave in, and the parked ones.
   p.box('trailer', truck.x, truck.y, 150, 50).box('cab', truck.x + 224, truck.y, 66, 52);
   for (const q of [...STATION.parked, ...STATION.spare.slice(0, extra)]) p.box('cab', q.x, q.y, 66, 52, q.a).box('hitch', q.x - Math.cos(q.a) * 118, q.y - Math.sin(q.a) * 118, 57, 47, q.a, LOW);
+  for (const q of STATION.lamps) if (q.pole) { const at = mount(q); p.round('lampPole', at.x, at.y, 8); }
   // The range: a rail to stand things on, dummies, and a bank of logs that stops whatever misses.
   p.log('seat', range.rail.x, range.rail.y, 92, 10, Math.PI / 2, LOW);
   for (const y of [272, 370, 464]) p.box('dummy', range.far - 25, y, 8, 22, 0, LOW);

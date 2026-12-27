@@ -7,6 +7,7 @@ import type { Foe } from '../game/game';
 import type { Canvas, Part } from '../game/parts';
 import type { Pt } from '../map/world';
 import { STATION } from '../maps/station';
+import { LOADING, inHand, type Load } from '../game/holds';
 import { drawCoat } from './coat';
 import { heard, type Home } from './home';
 import type { Scale } from './scale';
@@ -40,10 +41,10 @@ export class Small implements Part {
   private wink = 0;
   private way: Pt[] = [];
   private glad = 0;
-  private ring = 9;
   private cues: ('jingle' | 'bell' | 'tin' | 'fill' | 'loose' | 'soft')[] = [];
 
   constructor(private h: Home, private scale: Scale) {
+    const ready = () => !h.g.load || h.g.load.doing === 'hold';
     const { spots } = h, { step, tin, dish, sill, hatch, spike } = STATION, near = (q: Pt, dx: number, dy: number) => ({ x: q.x + dx, y: q.y + dy });
     if (this.has('a')) this.dish = 'step';
     this.open = this.has('c');
@@ -53,21 +54,39 @@ export class Small implements Part {
     this.rig.update(1 / 60, this.it, { coil: this.open ? 0.8 : 0, leap: false, reel: 0, call: 0 });
     if (this.has('b') && !this.open) this.walkOff();
     spots.add(
-      { at: [dish], r: 40, label: () => this.carried ? undefined : this.dish === 'over' ? 'Turn it over' : this.dish === 'up' ? 'Pick it up' : undefined, act: () => { if (this.dish === 'over') this.dish = 'up'; else { this.dish = 'carried'; this.carried = 'dish'; } this.cues.push('tin'); } },
-      { at: [near(tin, 0, 44)], r: 34, label: () => this.carried === 'dish' ? 'Fill it from the tin' : undefined, act: () => { this.carried = 'full'; this.cues.push('fill'); } },
-      { at: [step, near(step, 70, 0)], r: 44, label: () => this.carried === 'dish' || this.carried === 'full' ? 'Set it down' : this.dish === 'step' && !this.has('a') ? 'Pick it up' : undefined, act: () => {
-        this.cues.push('tin');
-        if (!this.carried) { this.dish = 'carried'; this.carried = 'dish'; return; }
+      { at: [dish], r: 40, label: () => this.carried || !ready() ? undefined : this.dish === 'over' ? 'Turn it over' : this.dish === 'up' ? 'Pick it up' : undefined, act: () => { if (this.dish === 'over') { this.dish = 'up'; this.cues.push('tin'); } else this.take('dish', dish); } },
+      { at: [near(tin, 0, 44)], r: 34, label: () => this.carried === 'dish' && ready() ? 'Fill it from the tin' : undefined, act: () => { this.carried = 'full'; this.doing('fill', tin); this.cues.push('fill'); } },
+      { at: [step, near(step, 70, 0)], r: 44, label: () => !ready() ? undefined : this.carried === 'dish' || this.carried === 'full' ? 'Set it down' : !this.carried && this.dish === 'step' && !this.has('a') ? 'Pick it up' : undefined, act: () => {
+        if (!this.carried) { this.take('dish', step); return; }
         this.dish = 'step';
         if (this.carried === 'full') this.mark('a');
         this.carried = undefined;
+        this.doing('put', step);
       } },
-      { at: [near(sill, 0, -46), near(sill, 0, 50)], r: 34, label: () => this.carried === 'bell' ? 'Put the bell back' : this.carried ? undefined : 'Take the bell', act: () => { this.carried = this.carried ? undefined : 'bell'; this.cues.push('soft'); } },
+      { at: [near(sill, 0, -46), near(sill, 0, 50)], r: 34, label: () => !ready() ? undefined : this.carried === 'bell' ? 'Put the bell back' : this.carried ? undefined : 'Take the bell', act: () => { if (this.carried) { this.carried = undefined; this.doing('put', sill); } else this.take('bell', sill); } },
       { at: [near(spike, 14, -34)], r: 32, label: () => 'Look closer', act: () => desk.look('slips') },
       { at: [near(hatch, 0, 34), near(hatch, 0, -10)], r: 40, label: () => this.open ? 'Look closer' : undefined, act: () => { desk.look('below'); if (this.stage === 'resting') this.go('going', HOME); } },
       { at: [this.it], r: 46, label: () => this.stage === 'resting' ? 'Look closer' : this.stage === 'home' ? 'Pet' : undefined, act: () => { if (this.stage === 'resting') desk.look('tag'); else { this.glad = 2.4; this.cues.push('jingle'); } } },
     );
-    spots.spare = { at: [], label: () => this.carried === 'bell' ? 'Ring the bell' : undefined, act: () => this.answer() };
+    spots.spare = { at: [], label: () => this.carried === 'bell' && ready() ? 'Ring the bell' : undefined, act: () => this.answer() };
+  }
+  private take(what: 'dish' | 'bell', at: Pt) {
+    this.carried = what;
+    if (what === 'dish') this.dish = 'carried';
+    this.h.g.load = { art: what === 'bell' ? 'handBell' : 'dish1', hands: what === 'bell' ? 1 : 2, doing: 'take', since: 0, at };
+  }
+  private doing(doing: Load['doing'], at: Pt) { const { load } = this.h.g; if (load) Object.assign(load, { doing, at, since: 0 }); }
+  /** Moves the hands along, and hears when they close on something or let it go. */
+  private handle(dt: number) {
+    const { g } = this.h, { load } = g;
+    if (!load) return;
+    if (g.aboard) { g.load = undefined; if (this.dish === 'carried') this.dish = 'up'; this.carried = undefined; return; }
+    const was = inHand(load), before = load.since;
+    load.since += dt;
+    if (load.shaken !== undefined) load.shaken += dt;
+    if (was !== inHand(load)) this.cues.push(load.hands === 1 ? 'soft' : 'tin');
+    if (load.doing === 'fill' && before < LOADING.full && load.since >= LOADING.full) load.art = 'dish2';
+    if (load.doing === 'put' ? load.since >= LOADING.free : load.since >= (load.doing === 'fill' ? LOADING.filled : LOADING.held)) { if (load.doing === 'put') g.load = undefined; else load.doing = 'hold'; }
   }
   private has(k: string) { return !!this.h.story.yard?.includes(k); }
   private mark(k: string) { const { story, hooks } = this.h; if (this.has(k)) return; (story.yard ??= []).push(k); hooks.keep(); }
@@ -86,7 +105,7 @@ export class Small implements Part {
     Object.assign(this, { stage: 'calling', want: n, given: 0, told: 0, clock: 1.1 });
   }
   private answer() {
-    this.ring = 0;
+    if (this.h.g.load) this.h.g.load.shaken = 0;
     this.cues.push('bell');
     if (this.stage === 'listening') { this.given++; this.clock = PAUSE; if (this.given > this.want) this.shy(); }
     else if (this.stage === 'calling' && this.told) this.shy();
@@ -95,7 +114,8 @@ export class Small implements Part {
 
   update(dt: number) {
     const { g } = this.h, p = g.player, { it } = this;
-    this.clock -= dt; this.wink -= dt; this.ring += dt; this.glad = Math.max(0, this.glad - dt);
+    this.handle(dt);
+    this.clock -= dt; this.wink -= dt; this.glad = Math.max(0, this.glad - dt);
     const here = this.has('b') && !this.open && this.dark && Math.abs(p.x - AWAY.x) < 400 && Math.abs(p.y - AWAY.y) < 185;
     if (this.stage === 'calling' || this.stage === 'listening' || this.stage === 'shy') { if (!here) { this.stage = 'none'; this.right = this.want = 0; } } else if (this.stage === 'none' && here) this.call();
     if (this.stage === 'calling' && this.clock <= 0) {
@@ -148,14 +168,16 @@ export class Small implements Part {
     const { gfx, cam } = c, { step, dish, tin, sill, hatch, spike } = STATION, put = (art: Art, q: Pt, a: number, z: number, sx = 1) => place(gfx, art, q.x - cam.x, q.y - cam.y, a, z, { sx });
     for (const q of this.tracks) put('paw', q, q.a, 0.3, 1.1);
     put('tinBox', tin, 0, 19); put('spike', spike, 0.3, 20, 0.9);
-    if (this.dish !== 'carried') put(this.dish === 'over' ? 'dish0' : this.has('a') && !this.has('b') ? 'dish2' : 'dish1', this.dish === 'step' ? step : dish, 0.4, 0.5);
-    if (this.carried !== 'bell') put('handBell', sill, -0.7, 18);
+    // Whatever is on its way up or down lies where it was until the hands have it.
+    const { load } = this.h.g, loose = load && !inHand(load) ? load : undefined, held = load && inHand(load) ? load.hands : 0;
+    if (loose) put(loose.art, loose.at, loose.hands === 1 ? -0.7 : 0.4, loose.hands === 1 ? 18 : 0.5);
+    if (this.dish !== 'carried' && held !== 2 && loose?.hands !== 2) put(this.dish === 'over' ? 'dish0' : this.has('a') && !this.has('b') ? 'dish2' : 'dish1', this.dish === 'step' ? step : dish, 0.4, 0.5);
+    if (this.carried !== 'bell' && held !== 1 && loose?.hands !== 1) put('handBell', sill, -0.7, 18);
     put(this.open ? 'hatch1' : 'hatch0', hatch, 0, 0.5, 0.8);
     if (this.stage === 'coming' || this.stage === 'resting' || this.stage === 'going' || this.stage === 'home') drawCoat(gfx, this.it.x - cam.x, this.it.y - cam.y, this.it, this.rig, this.rig.coil.x / 0.8);
   }
   above({ gfx, cam }: Canvas) {
-    const p = this.h.g.player, a = p.a + 0.9;
-    if (this.carried) place(gfx, this.carried === 'bell' ? 'handBell' : this.carried === 'full' ? 'dish2' : 'dish1', p.x + Math.cos(a) * 21 - cam.x, p.y + Math.sin(a) * 21 - cam.y, p.a + (this.ring < 0.4 ? Math.sin(this.ring * 40) * 0.6 : 0), 30, { sx: 0.8 });
+    const p = this.h.g.player;
     if ((this.stage !== 'calling' && this.stage !== 'listening' && this.stage !== 'shy') || this.wink > 0) return;
     const off = this.stage === 'shy' ? Math.min(1, (BACK - this.clock) * 1.4) : 0, look = Math.atan2(p.y - AWAY.y, p.x - AWAY.x), x = AWAY.x - Math.cos(look) * off * 14 - cam.x, y = AWAY.y + off * 10 - cam.y, k = this.stage === 'shy' ? Math.max(0, 1 - off) : 1;
     if (k > 0.05) for (const s of [-1, 1]) gfx.shape(0, x - Math.sin(look) * s * 3.4, y + Math.cos(look) * s * 3.4, 1.15, 1.15, 0, 22, 1 * (1 + 0.6 * k), 0.8 * (1 + 0.6 * k), 0.34 * (1 + 0.6 * k));
