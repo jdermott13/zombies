@@ -4,6 +4,7 @@ import { blockDistance } from './world';
 import type { Block, Decor, Lamp, Paint, Pt } from './world';
 
 export type Side = 'n' | 's' | 'e' | 'w';
+type Doorway = [side: Side, at: number, wide: number, shut?: 'shut'];
 type Rgb = readonly [number, number, number];
 const BOARDS: Rgb = [0.2, 0.15, 0.1];
 
@@ -31,16 +32,17 @@ export class Plan {
   wall(x1: number, y1: number, x2: number, y2: number, kind = 'wall', thick = 6, more: Partial<Block> = {}) {
     return this.box(kind, (x1 + x2) / 2, (y1 + y2) / 2, Math.hypot(x2 - x1, y2 - y1) / 2 + thick * 0.5, thick, Math.atan2(y2 - y1, x2 - x1), more);
   }
-  /** Four walls around a centre, with doorways: a side, how far along it from its middle, and how wide. */
-  room(x: number, y: number, w: number, h: number, doors: [Side, number, number][], kind = 'wall', floor: Rgb | null = BOARDS) {
+  /** Four walls around a centre, with doorways: a side, how far along it from its middle, and how wide. One marked shut has a whole door in it, and blocks the way. */
+  room(x: number, y: number, w: number, h: number, doors: Doorway[], kind = 'wall', floor: Rgb | null = BOARDS) {
     const hw = w / 2, hh = h / 2, more = kind === 'fence' ? { low: true } : {};
     for (const side of ['n', 's', 'e', 'w'] as const) {
       const flat = side === 'n' || side === 's', half = flat ? hw : hh, o = side === 'n' ? -hh : side === 's' ? hh : side === 'e' ? hw : -hw;
       let from = -half;
       const run = (a: number, b: number) => { if (b - a > 8) flat ? this.wall(x + a, y + o, x + b, y + o, kind, 6, more) : this.wall(x + o, y + a, x + o, y + b, kind, 6, more); };
-      for (const [, at, wide] of doors.filter((d) => d[0] === side).sort((a, b) => a[1] - b[1])) {
+      for (const [, at, wide, shut] of doors.filter((d) => d[0] === side).sort((a, b) => a[1] - b[1])) {
         run(from, at - wide / 2); from = at + wide / 2;
-        if (kind === 'wall') this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
+        if (shut) this.box('doorShut', x + (flat ? at : o), y + (flat ? o : at), wide / 2, 7, flat ? 0 : Math.PI / 2);
+        else if (kind === 'wall') this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
       }
       run(from, half);
     }
@@ -97,12 +99,17 @@ export class Plan {
     return this;
   }
   /** Boards laid along the longer side, each a slightly different shade. */
-  floor(x: number, y: number, w: number, h: number, c: Rgb = BOARDS, a = 0) {
+  floor(x: number, y: number, w: number, h: number, c: Rgb = BOARDS, a = 0, closed?: boolean) {
     const n = Math.max(1, Math.round(h / 13)), cos = Math.cos(a), sin = Math.sin(a);
     for (let i = 0; i < n; i++) {
       const o = (i + 0.5) / n * h - h / 2, k = this.rng.range(0.8, 1.15), trim = this.rng.range(0, 5);
-      this.paint.push({ x: x - sin * o, y: y + cos * o, hw: w / 2 - trim, hh: h / n / 2 - 0.8, a, c: [c[0] * k, c[1] * k, c[2] * k], boards: true });
+      this.paint.push({ x: x - sin * o, y: y + cos * o, hw: w / 2 - trim, hh: h / n / 2 - 0.8, a, c: [c[0] * k, c[1] * k, c[2] * k], boards: true, closed });
     }
+    return this;
+  }
+  /** Moves everything so far, to put a lopsided place back in the middle of its ground. */
+  shift(dx: number, dy: number) {
+    for (const list of [this.blocks, this.paint, this.lamps, this.decor, this.clearings, this.spots, this.doors]) for (const o of list) { o.x += dx; o.y += dy; }
     return this;
   }
   lamp(x: number, y: number, radius = 210, c: Rgb = [0.95, 0.62, 0.3], sweep?: number) { this.lamps.push({ x, y, radius, r: c[0], g: c[1], b: c[2], sweep }); return this; }

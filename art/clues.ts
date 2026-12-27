@@ -36,6 +36,14 @@ function stroke(seed: number) {
   q.limb(-lean, -4.8, 0.62, 0.9, lean, 4.7, 0.4, 0.9, hex('15100b'), { round: 0.3 });
   return q;
 }
+/** A door still whole, seen from above: heavy boards edge on, iron across them. */
+function doorFast() {
+  const q = new Clay(90, 24), d = new Dice(833);
+  for (let i = 0; i < 7; i++) { const x = -36 + i * 12, tone = d.in(0.8, 1.15); q.slab(x, 0, 5.7, 6.6, 36, 6, 1.2, (u, v) => dim(mix(hex('6b5233'), hex('3a2918'), noise(u * 0.5 + i * 7, v * 2.4)), tone)); }
+  for (const x of [-27, 27]) { q.slab(x, 0, 3, 7.8, 41, 3, 0.8, iron(), { gloss: 0.5 }); for (const y of [-5, 5]) q.blob(x, y, 1.3, 1.3, 44, 1.4, hex('70685a'), { gloss: 0.8 }); }
+  q.slab(0, 8, 9, 1.8, 30, 5, 0.6, iron(), { gloss: 0.6 });
+  return q;
+}
 /** Someone face down in a long coat. They have been here a good while. */
 function sleeper() {
   const q = new Clay(132, 92), d = new Dice(811), coat = cloth(hex('352f22'), hex('6e5b39')), glove = leather(hex('4a3420'));
@@ -275,7 +283,7 @@ function palm() {
 }
 
 export const pieces: Record<string, Clay> = {
-  stroke0: stroke(0), stroke1: stroke(1), stroke2: stroke(2), sleeper: sleeper(), paid: paid(), paper0: sheetSmall(0), paper1: sheetSmall(1), paper2: sheetSmall(2), thimble: thimble(0.7), clearcut: table(),
+  stroke0: stroke(0), stroke1: stroke(1), stroke2: stroke(2), sleeper: sleeper(), doorFast: doorFast(), paid: paid(), paper0: sheetSmall(0), paper1: sheetSmall(1), paper2: sheetSmall(2), thimble: thimble(0.7), clearcut: table(),
   whistle: whistle(), lever: lever(), pull: pull(), shackle: shackle(), collar: collar(),
   survey0: survey(0), survey1: survey(1), survey2: survey(2), palm: palm(), thimbleBig: thimble(6),
 };

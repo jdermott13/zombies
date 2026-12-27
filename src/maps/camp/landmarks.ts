@@ -18,36 +18,48 @@ const crates = (p: Plan, x: number, y: number) => p.box('crate', x, y, 22, 22, 0
 const fire = (p: Plan, x: number, y: number) => p.round('firepit', x, y, 24, LOW).lamp(x, y, 230, [1.3, 0.62, 0.22]);
 const seat = (p: Plan, x: number, y: number, a: number) => p.log('seat', x, y, 32, 10, a, LOW);
 
+/** The far room of the bunkhouse, behind the one door that still shuts. Walls are given for the sides it does not share. */
+const wing = (p: Plan, x: number, y: number, w: number, h: number, walls: [number, number, number, number][], bunks: [number, number, number?][]) => {
+  for (const q of walls) p.wall(...q);
+  p.floor(x, y, w, h, undefined, 0, true);
+  for (const [bx, by, a] of bunks) bunk(p, bx, by, a);
+};
 export const bunkhouse: Version[] = [
-  // One long cabin with bunks end to end down both sides.
+  // One long cabin with bunks end to end down both sides, and a second behind it.
   (p) => {
-    p.room(0, 0, 690, 270, [['s', -170, 84], ['s', 200, 84], ['n', 30, 84], ['e', 10, 80]]);
-    for (const x of [-288, -188, -88, 128, 228]) bunk(p, x, -109);
+    p.room(0, 0, 690, 270, [['s', -170, 84], ['s', 200, 84], ['n', 240, 84], ['n', -60, 84, 'shut'], ['e', 10, 80]]);
+    for (const x of [-288, -188, 40, 140]) bunk(p, x, -109);
     for (const x of [-288, -76, 24]) bunk(p, x, 109);
     p.round('stove', -50, 0, 21).box('chest', 118, 114, 22, 14, 0, LOW).lamp(-50, 6, 230).lamp(230, 10, 190);
     dining(p, 110, 4, 50, 0.05);
-    p.box('woodpile', -110, -190, 70, 18); barrel(p, 395, 110); barrel(p, 428, 88); p.box('crate', -395, 40, 22, 22, 0.4);
+    p.box('woodpile', -430, -80, 18, 70); barrel(p, 395, 110); barrel(p, 428, 88); p.box('crate', -395, 40, 22, 22, 0.4);
     p.spot(-235, 0, 0).spot(60, 195, 0);
+    wing(p, -117, -235, 456, 200, [[-345, -135, -345, -335], [-345, -335, 111, -335], [111, -335, 111, -135]], [[-292, -309], [-185, -309], [-78, -309], [29, -309], [-292, -161], [-185, -161], [85, -238, UP]]);
+    p.shift(0, 100);
   },
-  // Two wings meeting at a corner, with a sheltered yard between them.
+  // Two wings meeting at a corner, with a sheltered yard between them and a third at the back.
   (p) => {
-    p.room(-110, -125, 500, 240, [['s', -140, 84], ['n', 100, 84], ['w', 10, 80], ['s', 170, 100]]);
+    p.room(-110, -125, 500, 240, [['s', -140, 84], ['n', 100, 84], ['w', 10, 80], ['s', 170, 100], ['e', 20, 84, 'shut']]);
     p.room(150, 100, 230, 210, [['w', 20, 84], ['s', 0, 84], ['n', -90, 100]]);
     for (const x of [-306, -206, -106, 86]) bunk(p, x, -219);
     bunk(p, -152, -31); bunk(p, -50, -31); bunk(p, 239, 50, UP); bunk(p, 239, 152, UP);
     p.round('stove', -110, -125, 21).lamp(-110, -115, 230).lamp(150, 110, 180);
     fire(p, -130, 115); seat(p, -205, 105, 1.4); seat(p, -118, 190, 0.1);
     p.spot(-215, -125, 0).spot(-50, 26, 0);
+    wing(p, 300, -125, 320, 240, [[140, -245, 460, -245], [460, -245, 460, -5], [265, -5, 460, -5]], [[216, -219], [312, -219], [408, -219], [216, -31], [312, -31], [408, -31], [434, -125, UP]]);
+    p.shift(-50, 15);
   },
-  // Three small huts around a fire, each turned toward it.
+  // Three small huts around a fire, each turned toward it. One goes further back than the rest.
   (p) => {
     p.room(-245, -80, 240, 190, [['e', 20, 80], ['s', -20, 80]]);
-    p.room(75, -160, 270, 180, [['s', -40, 84], ['w', 10, 78]]);
+    p.room(75, -160, 270, 180, [['s', -40, 84], ['w', 10, 78], ['e', 20, 84, 'shut']]);
     p.room(260, 130, 220, 210, [['w', -20, 84], ['n', 20, 80]]);
-    bunk(p, -310, -149); bunk(p, -205, -149); bunk(p, -5, -224); bunk(p, 95, -224); bunk(p, 184, -185, UP); bunk(p, 344, 82, UP); bunk(p, 344, 182, UP);
+    bunk(p, -310, -149); bunk(p, -205, -149); bunk(p, -5, -224); bunk(p, 95, -224); bunk(p, 344, 82, UP); bunk(p, 344, 182, UP);
     fire(p, 0, 80); seat(p, -80, 95, 1.3); seat(p, 25, 158, -0.3); p.lamp(-250, -70, 170).lamp(90, -140, 170).lamp(250, 130, 150);
-    p.box('woodpile', -170, 150, 62, 18, 0.2); barrel(p, 330, -40);
+    p.box('woodpile', -170, 150, 62, 18, 0.2); barrel(p, 420, 60);
     p.spot(-315, -30, 0).spot(125, -92, 0);
+    wing(p, 375, -177, 330, 215, [[210, -285, 210, -250], [210, -285, 540, -285], [540, -285, 540, -70], [210, -70, 540, -70]], [[286, -259], [382, -259], [478, -259], [296, -96], [392, -96], [488, -96], [514, -177, UP]]);
+    p.shift(-88, 25);
   },
 ];
 
