@@ -94,6 +94,8 @@ export class Game {
   escaped = false;
   /** Riding in something, so there is nobody on foot to draw. */
   aboard = false;
+  /** From 0 to 1, how far the picture has faded to black. */
+  dim = 0;
   readonly parts: Part[];
   /** Sends a single infected at a time instead of rounds. */
   solo = false;

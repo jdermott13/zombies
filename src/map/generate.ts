@@ -421,6 +421,20 @@ function grow(map: WorldMap, rng: Rng, noise: Noise, bare: Uint8Array) {
   };
   /** Nothing takes root in the road, even past where anyone can walk. */
   const road = (x: number, y: number) => bare[Math.floor(y / FIELD) * t.cols + Math.floor(x / FIELD)] === 1;
+  // Bramble closes every edge the player can't cross, in one unbroken line, and grows nowhere else.
+  const line = new Map<number, Pt[]>(), solid = map.blocks.filter((b) => !b.gate), patch = (x: number, y: number) => Math.floor(y / 30) * 9999 + Math.floor(x / 30);
+  const closed = (x: number, y: number, apart: number) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (line.get(patch(x + i * 30, y + j * 30))?.some((p) => Math.hypot(p.x - x, p.y - y) < apart)) return true; return false; };
+  // First a step back from the edge, then in the corners and thin tongues too narrow to have any depth.
+  for (const [deep, near, firm, apart] of [[-22, -11, 8, 24], [-14, -3, 1, 21]]) for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) {
+    const c = j * t.cols + i, d = t.walk[c], x = (i + 0.5) * FIELD + rng.range(-3, 3), y = (j + 0.5) * FIELD + rng.range(-3, 3);
+    if (d > near || d < deep || t.hard[c] < firm || road(x, y) || closed(x, y, apart)) continue;
+    if (solid.some((b) => Math.abs(b.x - x) < 240 && Math.abs(b.y - y) < 240 && blockDistance(b, x, y) < 6)) continue;
+    const k = patch(x, y), here = line.get(k);
+    if (here) here.push({ x, y }); else line.set(k, [{ x, y }]);
+    // Laid along the edge, so one bank runs into the next.
+    const e = (a: number, b: number) => sample(t, t.walk, x + a, y + b), along = Math.atan2(e(20, 0) - e(-20, 0), -(e(0, 20) - e(0, -20)));
+    map.decor.push({ kind: 'bramble', x, y, r: rng.range(25, 31) * (near < -5 ? 1 : 0.8), a: along + rng.range(-0.25, 0.25) });
+  }
   for (let i = 0; i < map.w * map.h / 2050; i++) {
     const x = rng.range(10, map.w - 10), y = rng.range(10, map.h - 10), d = sample(t, t.walk, x, y);
     if (d > -28 || sample(t, t.hard, x, y) < 24 || !spaced(x, y, 78 + 95 * Math.max(0, noise(x / 230, y / 230) - 0.35)) || road(x, y)) continue;
@@ -430,8 +444,8 @@ function grow(map: WorldMap, rng: Rng, noise: Noise, bare: Uint8Array) {
   for (let i = 0; i < map.w * map.h / 900; i++) {
     const x = rng.range(0, map.w), y = rng.range(0, map.h), d = sample(t, t.walk, x, y), h = sample(t, t.hard, x, y);
     if (h < 8) { if (h > -14 && sample(t, t.wet, x, y) < 0.1 && x > 40 && y > 40 && x < map.w - 40 && y < map.h - 40) map.decor.push({ kind: 'crag', x, y, r: rng.range(8, 19), a: rng.range(0, 6) }); continue; }
-    // Thickest right along the edge, where it has to read as a barrier.
-    if (d < -4 && d > -170 && rng.chance(d > -34 ? 1 : 0.22) && !road(x, y)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
+    // Softer growth stays well behind the bramble, so it never looks like something to push through.
+    if (d < -40 && d > -190 && rng.chance(0.3) && !road(x, y)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
   }
 }
 function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Float32Array, rock: Float32Array, bare: Uint8Array) {

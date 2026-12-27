@@ -46,9 +46,10 @@ const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, (rng) => generate(camp, rng).map);
   game.solo = sampling;
   view = new View(game, gfx, sound);
-  place = '';
+  named.clear();
 };
-let place = '';
+/** Places already named this run. Each is named once. */
+const named = new Set<string>();
 newRun();
 
 
@@ -68,6 +69,7 @@ let shown = '';
 function hud() {
   const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
+  $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
   shown = key;
   [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
@@ -116,11 +118,11 @@ function banner(text: string) {
 // --- loop: fixed 60 Hz simulation, drawn once per screen refresh ---
 const STEP = 1 / 60;
 let last = 0, owed = 0;
-/** Names each place quietly as you walk into it. */
+/** Names each place quietly, the first time you walk into it. */
 function arrive() {
   const p = game.player, here = game.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry));
-  if (!here || here.id === place) return;
-  place = here.id;
+  if (!here || game.aboard || named.has(here.id)) return;
+  named.add(here.id);
   $('place').textContent = here.name;
   pulse('place');
 }
@@ -200,6 +202,8 @@ const showMap = (on: boolean) => {
   if (on) drawMap($<HTMLCanvasElement>('map-view'), game.arena.map, game.player);
 };
 const tap = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
+/** For buttons used mid-fight. Phones send no click while another finger is down, so with a thumb on a stick a click would be lost. */
+const press = (id: string, fn: () => void) => $(id).addEventListener('pointerdown', fn);
 const play = (room: boolean) => {
   sound.start();
   if (game.over || sampling !== room) { sampling = room; newRun(); }
@@ -216,7 +220,7 @@ tap('btn-map-done', () => showMap(false));
 tap('btn-map-new', () => { newRun(); showMap(true); });
 tap('btn-quit', ended);
 const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
-tap('btn-pause', pause);
+press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
 /** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */
@@ -227,7 +231,7 @@ desk.look = (id) => {
   foundUi.look(id);
 };
 tap('btn-found', () => foundUi.read(journal, false));
-tap('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
+press('btn-journal', () => { if (playing && !game.over) foundUi.read(journal, true); });
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Camera } from '../src/core/camera';
 import { Rng } from '../src/core/math';
 import { ESCAPE, Escape } from '../src/game/escape';
 import { Game, idle, type Event } from '../src/game/game';
@@ -65,7 +66,7 @@ describe('starting the truck', () => {
     expect(g.round).toBe(ESCAPE.round);
     const mean = (a: number, b: number) => alive.slice(a, b).reduce((n, v) => n + v, 0) / (b - a);
     expect(mean(15, 45)).toBeGreaterThan(8);
-    expect(mean(150, 163)).toBeGreaterThan(mean(20, 43));
+    expect(mean(80, 103)).toBeGreaterThan(mean(20, 43));
     expect(alive[58]).toBeLessThan(alive[43]);
     wait(r, 1.5);
     expect(e.phase).toBe('ready');
@@ -238,4 +239,32 @@ it('the road winds, and its ruts follow it whichever way round the map is', () =
     }
   }
   expect(ways.size, 'both ways round').toBe(2);
+}, 60_000);
+
+it('the drive runs on past the edge of the map in one smooth line, then fades out before the run ends', () => {
+  const ways = new Set<number>();
+  for (let seed = 1; seed <= 8; seed++) {
+    const { g, e } = run(seed), cab = e.cab!, { w } = g.arena, camera = new Camera();
+    e.phase = 'ready'; e.clock = 0;
+    Object.assign(g.player, { x: cab.x - Math.sin(cab.a!) * (cab.hh + 24), y: cab.y + Math.cos(cab.a!) * (cab.hh + 24) });
+    e.use()!.act();
+    camera.roam = 1;
+    let was = cab.a!, seconds = 0;
+    while (!g.over && seconds < 30) {
+      g.update(STEP, idle()); g.events.length = 0; seconds += STEP;
+      // Turning hard would swing the headlights about.
+      expect(Math.abs(cab.a! - was) / STEP, `seed ${seed}: turn`).toBeLessThan(1.2);
+      was = cab.a!;
+      if (cab.x > 0 && cab.x < w) continue;
+      // Past the edge the ground repeats the last strip of the map, so the truck has to stay on the road it shows.
+      const t = g.arena.map.terrain!, i = Math.floor(cab.y / FIELD) * t.cols + (cab.x < 0 ? 0 : t.cols - 1);
+      expect(t.tracks[i * 2 + 1], `seed ${seed}: on the road at ${Math.round(cab.x)}`).toBe(255);
+      expect(Math.abs(t.tracks[i * 2] - 128) / 1.4, `seed ${seed}: near its middle`).toBeLessThan(40);
+      camera.snap(cab.x, cab.y);
+      expect(camera.corner(800, 400, w, g.arena.h).x + 400, 'the view goes with it').toBe(Math.round(cab.x - 400) + 400);
+    }
+    expect([g.escaped, g.dim], `seed ${seed}`).toEqual([true, 1]);
+    ways.add(Math.sign(cab.x));
+  }
+  expect(ways.size, 'out to the left and to the right').toBe(2);
 }, 60_000);

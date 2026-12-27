@@ -5,6 +5,7 @@ import { angleTo, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
 import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
+import { Effects } from './effects';
 import { Scenery } from './scenery';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
@@ -29,9 +30,14 @@ const FOLD = 0.13, LAND = 0.3;
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
 
+/** How far down the road the view looks while driving out. */
+const AHEAD = 110;
+
 /** Turns the game's state and events into pictures and sound. */
 export class View {
   readonly camera = new Camera();
+  /** Where the player last stood before climbing into the truck. */
+  private door = { x: 0, y: 0 };
   /** Brief freeze on heavy hits, in seconds. */
   freeze = 0;
   /** Keeps a grinding saw from stacking dozens of the same sound. */
@@ -55,11 +61,11 @@ export class View {
   private bite = 0;
   /** Seconds since the last shot, for recoil and the lever. */
   private sinceShot = 9;
-  private jets: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
   /** Spores breathed out by an infected about to attack. */
   private puffs: { x: number; y: number; vx: number; vy: number; life: number; size: number }[] = [];
   private muzzle = 0;
   private scenery: Scenery;
+  private effects: Effects;
   /** How thick the fog is around the player, easing from place to place. */
   private fog = 1;
   private hush = 0;
@@ -68,6 +74,7 @@ export class View {
     this.camera.snap(g.player.x, g.player.y);
     this.show();
     this.scenery = new Scenery(g.arena.map);
+    this.effects = new Effects(g, (art, x, y, a, size, dark) => this.drops.push({ x, y, hw: 0, hh: 0, a, c: BLOOD, art, size, dark }));
   }
 
   /** Puts this run's ground on screen. Only one map is loaded at a time. */
@@ -81,6 +88,7 @@ export class View {
     const pan = (x: number) => Math.max(-1, Math.min(1, (x - p.x) / 300));
     const dist = (e: { x: number; y: number }) => Math.hypot(e.x - p.x, e.y - p.y);
     for (const e of events) for (const q of g.parts) q.react?.(e);
+    for (const e of events) this.effects.react(e);
     for (const e of events) switch (e.t) {
       case 'shot':
         this.muzzle = 0.07;
@@ -96,7 +104,6 @@ export class View {
           for (let i = 0; i < 5; i++) this.throw(e.x, e.y, rand(0, TAU), rand(2, 5), rand(1, 1.8), [0.62, 0.57, 0.46]);
         } else if (e.name === 'spray') {
           const a = e.a ?? 0;
-          for (let i = 0; i < 7 && this.jets.length < 70; i++) { const o = a + rand(-0.6, 0.6), v = rand(280, 520); this.jets.push({ x: e.x, y: e.y, vx: Math.cos(o) * v, vy: Math.sin(o) * v, life: 1 }); }
           this.spray(e.x, e.y, a, 3);
           if (this.sprayQuiet <= 0) { this.sprayQuiet = 0.12; sound.play('spray'); }
         } else sound.play(e.name);
@@ -179,7 +186,15 @@ export class View {
 
   update(dt: number, aiming: boolean) {
     const p = this.g.player;
-    this.camera.update(dt, p.x, p.y, p.a, aiming);
+    if (this.g.aboard) {
+      // On the way out it glides from the door to the truck, then stays with it, looking a little ahead down the road.
+      this.camera.roam = Math.min(1, this.camera.roam + dt / 2.2);
+      const k = this.camera.roam ** 2 * (3 - 2 * this.camera.roam), { x, y } = this.door;
+      this.camera.update(dt, x + (p.x + Math.cos(p.a) * AHEAD - x) * k, y + (p.y + Math.sin(p.a) * AHEAD - y) * k, p.a, false);
+    } else {
+      this.door = { x: p.x, y: p.y };
+      this.camera.update(dt, p.x, p.y, p.a, aiming);
+    }
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
     this.sinceShot += dt;
@@ -217,8 +232,7 @@ export class View {
     }
     for (const q of g.parts) q.sounds?.(this.sound, dt);
     this.sprayQuiet = Math.max(0, this.sprayQuiet - dt);
-    for (const q of this.jets) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 7; }
-    this.jets = this.jets.filter((q) => q.life > 0);
+    this.effects.update(dt);
     for (const q of this.puffs) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 1.3; }
     this.puffs = this.puffs.filter((q) => q.life > 0);
     for (const k of this.g.corpses) this.fell.set(k, (this.fell.get(k) ?? 0) + dt);
@@ -251,6 +265,7 @@ export class View {
     this.scenery.draw(gfx, cam, g.time, false);
     const lights: Light[] = [], canvas = { gfx, cam, time: g.time, lights };
     for (const q of g.parts) q.below?.(canvas);
+    this.effects.ground(gfx, cam);
     for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
     // Rings spread from anyone wading, so shallow water reads as something to walk through.
     for (const q of [p, ...g.foes]) if (g.arena.field('wet', q.x, q.y) > 0.15) for (let i = 0; i < 2; i++) {
@@ -266,10 +281,12 @@ export class View {
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.aboard && (!g.over || g.escaped)) this.playerShape(cam);
+    this.effects.solids(gfx, cam);
     this.scenery.draw(gfx, cam, g.time, true);
     for (const q of g.parts) q.above?.(canvas);
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
-    if (this.muzzle > 0) lights.push({ ...at(58), radius: 300, r: 3, g: 2.1, b: 1.1, clear: 34 });
+    // Brightest at the instant of the shot, and gone before the eye settles.
+    if (this.muzzle > 0) { const k = 0.35 + 0.65 * this.muzzle / 0.07; lights.push({ ...at(58), radius: 300, r: 3 * k, g: 2.1 * k, b: 1.1 * k, clear: 34 }); }
     // Foxfire: the opened growth glows faintly, so an attack from outside the flashlight can still be seen coming.
     for (const f of g.foes) {
       const w = this.coil(f);
@@ -293,58 +310,14 @@ export class View {
 
   /** Everything the weapons have put into the world. */
   private arms(cam: { x: number; y: number }, lights: Light[]) {
-    const { g, gfx } = this, w = g.arsenal;
+    const { g, gfx } = this, p = g.player;
     const glow = (x: number, y: number, radius: number, r: number, gr: number, b: number) => { if (lights.length < MAX_LIGHTS) lights.push({ x: x - cam.x, y: y - cam.y, radius, r, g: gr, b }); };
-    for (const p of w.paths) {
-      const [hh, c]: [number, Rgb] = p.kind === 'beam' ? [1.8 + Math.random(), [3, 2.3, 1.2]] : p.kind === 'bullet' ? [0.8, [3, 2.4, 1.4]] : p.kind === 'tooth' ? [1.2, [1.3, 1.2, 0.9]] : [0.9, [1.1, 1, 0.8]];
-      for (let i = 0; i + 3 < p.pts.length; i += 2) {
-        let x = p.pts[i], y = p.pts[i + 1];
-        const x2 = p.pts[i + 2], y2 = p.pts[i + 3], len = Math.hypot(x2 - x, y2 - y), a = Math.atan2(y2 - y, x2 - x);
-        const skip = i === 0 && p.kind !== 'shard' ? Math.min(54, len) : 0;
-        if (len - skip < 0.5) continue;
-        x += Math.cos(a) * skip; y += Math.sin(a) * skip;
-        // Long thin shapes are drawn in pieces so none is culled or stretched off screen.
-        for (let d = 0, n = Math.ceil((len - skip) / 80), step = (len - skip) / n; d < n; d++) gfx.shape(1, x - cam.x + Math.cos(a) * step * (d + 0.5), y - cam.y + Math.sin(a) * step * (d + 0.5), step / 2 + 0.5, hh, a, 0, c[0], c[1], c[2]);
-      }
-      if (p.kind === 'beam') glow(p.pts[p.pts.length - 2], p.pts[p.pts.length - 1], 90, 1.5, 1.05, 0.5);
-    }
-    for (const c of w.clouds) {
-      const fade = Math.min(1, c.life * 1.6);
-      for (let i = 0; i < 26; i++) {
-        const a = i * 2.4 + g.time * (0.5 + (i % 5) * 0.16) * (i % 2 ? 1 : -1), d = c.r * Math.sqrt((i + 0.5) / 26), z = (1.6 + (i % 4) * 0.9) * fade;
-        gfx.shape(0, c.x - cam.x + Math.cos(a) * d, c.y - cam.y + Math.sin(a) * d, z, z, 0, 36, 0.42 + (i % 3) * 0.06, 0.46, 0.24);
-      }
-      glow(c.x, c.y, c.r * 1.5, 0.16 * fade, 0.2 * fade, 0.07 * fade);
-    }
-    for (const q of w.patches) {
-      const fade = Math.min(1, q.life);
-      for (let i = 0; i < 9; i++) {
-        const a = i * 2.4 + q.x, d = q.r * Math.sqrt((i + 0.4) / 9), z = rand(1.5, 4.5) * fade;
-        gfx.shape(0, q.x - cam.x + Math.cos(a) * d, q.y - cam.y + Math.sin(a) * d - rand(0, 3), z * 0.8, z, 0, 0, 2.6, rand(0.7, 1.5), 0.2);
-      }
-      glow(q.x, q.y, q.r * 2.6, 1.1 * fade, 0.5 * fade, 0.12 * fade);
-    }
-    for (const q of this.jets) gfx.shape(1, q.x - cam.x, q.y - cam.y, 5 * q.life + 2, 1.1, Math.atan2(q.vy, q.vx), 0, 0.85, 0.05, 0.05);
-    // A blade in motion always leaves a visible edge, even outside the flashlight. It follows exactly where the head has been.
-    const p = g.player, trail = this.me.trail;
-    for (let i = 0; i + 1 < trail.length; i++) {
-      const q = trail[i], r = trail[i + 1], k = 1 - q.age / 0.075;
-      const a0 = Math.atan2(q.y, q.x), sweep = angleTo(a0, Math.atan2(r.y, r.x)), r0 = Math.hypot(q.x, q.y), grow = Math.hypot(r.x, r.y) - r0, n = Math.max(1, Math.ceil(Math.abs(sweep) / 0.12));
-      for (let j = 0; j < n; j++) {
-        const a = a0 + sweep * (j + 0.5) / n, d = r0 + grow * (j + 0.5) / n;
-        gfx.shape(1, p.x - cam.x + Math.cos(a) * d, p.y - cam.y + Math.sin(a) * d, Math.abs(sweep) * d / n / 2 + 0.8, 0.5 + 1.8 * k, a + Math.PI / 2, 24, 0.95 * k, k, 1.05 * k);
-      }
-    }
     if (p.rush > 0) for (let i = 1; i < 6; i++) gfx.shape(0, p.x - cam.x - Math.cos(p.rushA) * i * 11, p.y - cam.y - Math.sin(p.rushA) * i * 11, 9 - i, 11 - i * 1.6, p.rushA, 12, 0.2, 0.25, 0.2);
-    for (const f of g.foes) if (f.burn + f.scorch > 0) {
-      const hot = f.scorch > 0 || f.heat > 0.5, big = hot ? 4 : 2.4;
-      for (let i = 0, n = hot ? 6 : 2; i < n; i++) gfx.shape(0, f.x - cam.x + rand(-9, 9), f.y - cam.y + rand(-11, 7), rand(1.5, big), rand(1.5, big), 0, 0, 3, rand(0.8, 1.7), 0.25);
-      glow(f.x, f.y, hot ? 80 : 45, hot ? 1.2 : 0.6, hot ? 0.55 : 0.28, 0.13);
-    }
     for (const b of g.bandages) {
       place(gfx, 'bandage', b.x - cam.x, b.y - cam.y, 0.3 + b.x, 1, { sx: 1.05, tint: [1.2, 1.2, 1.2] });
       glow(b.x, b.y, 38, 0.3, 0.27, 0.18);
     }
+    this.effects.draw(gfx.air, cam, lights, MAX_LIGHTS, this.me.trail);
   }
   private station(kind: string, x: number, y: number, a: number) {
     place(this.gfx, kind === 'bench' ? 'workbench' : kind === 'grindstone' ? 'grindstone' : 'aidbox', x, y, a, 0, { sx: kind === 'aid' ? 1.15 : 1.26 });
@@ -406,7 +379,6 @@ export class View {
     const { g, gfx } = this, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? 1.7 : 1;
     if (!this.me.walk.feet.length) this.me.update(1 / 60, now, 1);
     drawPlayer(gfx, p.x - cam.x, p.y - cam.y, now, this.me, [blink, blink, blink], () => this.growths(cam, now.long));
-    if (this.muzzle > 0.02 && now.rifle) place(gfx, 'flash', p.x - cam.x + Math.cos(p.a) * 74, p.y - cam.y + Math.sin(p.a) * 74, p.a, 24, { sx: 0.75 + Math.random() * 0.3, flip: Math.random() < 0.5 });
   }
   /** What the upgrades have grown on the weapon. */
   private growths(cam: { x: number; y: number }, long: number) {

@@ -24,6 +24,9 @@ button:active, button.on { background: #37463f; }
 #btn-dodge { right: calc(26px + env(safe-area-inset-right)); bottom: calc(180px + env(safe-area-inset-bottom)); }
 #btn-pause { position: absolute; pointer-events: auto; top: 12px; right: calc(16px + env(safe-area-inset-right)); width: 44px; height: 44px; padding: 0; opacity: .7; }
 #btn-journal { position: absolute; pointer-events: auto; top: 12px; right: calc(68px + env(safe-area-inset-right)); width: 44px; height: 44px; padding: 0; opacity: .7; display: grid; place-items: center; }
+/* Easier to hit than they look: the touch areas run to the screen edges and meet halfway between the two. */
+#btn-pause::after, #btn-journal::after { content: ''; position: absolute; inset: -13px -5px -17px -17px; }
+#btn-pause::after { right: calc(-17px - env(safe-area-inset-right)); left: -5px; }
 #hud { position: absolute; top: 14px; left: calc(16px + env(safe-area-inset-left)); }
 #hp, #ammo { display: flex; gap: 5px; margin-bottom: 8px; }
 #hp i { width: 20px; height: 10px; background: #a3271f; border: 1px solid #d65a4e; }
