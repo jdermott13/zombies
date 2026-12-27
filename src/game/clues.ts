@@ -7,8 +7,6 @@ import type { Canvas, Part, Use } from './parts';
 
 /** Something that can be held up close, named after its drawing. */
 export type Find = 'survey0' | 'survey1' | 'survey2' | 'thimbleBig' | 'palm';
-/** The ones that stay in the collection, in the order they are shown. */
-export const KEEPS: readonly Find[] = ['survey0', 'survey1', 'survey2', 'thimbleBig'];
 const SHEETS = ['survey0', 'survey1', 'survey2'] as const;
 
 /** What carries over from one run to the next. */
