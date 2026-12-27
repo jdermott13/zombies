@@ -36,6 +36,7 @@ const LONG: readonly Spot[] = [{ x: -44, y: 0 }, { x: -18, y: 0 }, { x: 8, y: 0 
 /** Small things about the camp. Everything is set down before the run begins, and stays where it is. */
 export class Clues implements Part {
   readonly things: Thing[] = [];
+  private readonly doors: readonly Spot[];
   private rope?: { x: number; y: number; a: number; side: number };
   private pulled = 9;
   /** Heard now and then beyond the edge of sight. */
@@ -43,6 +44,7 @@ export class Clues implements Part {
 
   constructor(private g: Game) {
     const { map } = g.arena;
+    this.doors = map.decor.filter((d) => d.kind === 'doorDown' || d.kind === 'doorSplit');
     if (!map.places.length) return;
     // Its own luck, so nothing else about a seed changes.
     const rng = new Rng((Math.round(map.start.x * 7919) ^ Math.round(map.start.y * 104729) ^ map.blocks.length) | 0), { story } = desk;
@@ -57,11 +59,11 @@ export class Clues implements Part {
   }
   private site(id: string) { return this.g.arena.map.places.find((q) => q.id === id); }
   private within(q: Place, kind: string, much = 1.15) { return this.g.arena.map.blocks.filter((b) => b.kind === kind && Math.abs(b.x - q.x) < q.rx * much && Math.abs(b.y - q.y) < q.ry * much); }
-  /** Dry, open ground, clear of anything solid, of stations and of what is already here. */
+  /** Dry, open ground, clear of anything solid, of fallen doors, of stations and of what is already here. */
   private free({ x, y }: Spot, r: number) {
     const { arena } = this.g;
     return arena.field('walk', x, y) > r && arena.field('wet', x, y) < 0.05 && arena.stations.every((s) => Math.hypot(s.x - x, s.y - y) > 80 + r)
-      && this.things.every((t) => t.over || Math.hypot(t.x - x, t.y - y) > 60) && arena.blocks.every((b) => Math.abs(b.x - x) > 260 || Math.abs(b.y - y) > 260 || blockDistance(b, x, y) > r);
+      && !this.doors.some((d) => Math.hypot(d.x - x, d.y - y) < 44 + r) && this.things.every((t) => t.over || Math.hypot(t.x - x, t.y - y) > 60) && arena.blocks.every((b) => Math.abs(b.x - x) > 260 || Math.abs(b.y - y) > 260 || blockDistance(b, x, y) > r);
   }
   private lies(x: number, y: number, a: number, more: readonly Spot[] = []) { return [...LONG, ...more].every((q) => this.free(turned(x, y, a, q.x, q.y), 13)); }
   /** Somewhere open at one of these places, by lamplight if there is any. */
@@ -138,15 +140,28 @@ export class Clues implements Part {
   private pens(rng: Rng) {
     const s = this.site('kennels');
     if (!s) return;
-    const beds = this.g.arena.map.decor.filter((d) => d.kind === 'straw' && Math.abs(d.x - s.x) < s.rx && Math.abs(d.y - s.y) < s.ry).map((d) => ({ d, k: rng.next() })).sort((p, q) => p.k - q.k).map((q) => q.d);
-    beds.slice(0, 3).forEach((d, i) => this.things.push({ art: 'shackle', x: d.x + rng.range(-7, 7), y: d.y + rng.range(-7, 7), a: rng.range(0, TAU), z: 1.2, sx: 0.72, over: false }, ...(i ? [] : [{ art: 'boots' as Art, x: d.x + 13, y: d.y - 14, a: rng.range(0, TAU), z: 1, sx: 0.85 }])));
+    const { map } = this.g.arena, about = (kind: string) => map.decor.filter((d) => d.kind === kind && Math.abs(d.x - s.x) < s.rx && Math.abs(d.y - s.y) < s.ry), ties = about('tether');
+    // Inside the pens first. Bedding out in the yard has a dog's own chain on it.
+    const beds = about('straw').map((d) => ({ d, k: rng.next() + (ties.some((t) => Math.hypot(t.x - d.x, t.y - d.y) < 60) ? 1 : 0) })).sort((p, q) => p.k - q.k).map((q) => q.d);
+    const drop = (art: Art, d: Spot, sx: number) => {
+      for (let i = 0; i < 60; i++) {
+        const q = rng.range(0, TAU), o = 6 + i * 0.8, x = d.x + Math.cos(q) * o, y = d.y + Math.sin(q) * o;
+        if (map.blocks.some((b) => Math.abs(b.x - x) < 260 && Math.abs(b.y - y) < 260 && blockDistance(b, x, y) < 17) || this.things.some((t) => Math.hypot(t.x - x, t.y - y) < 20)) continue;
+        this.things.push({ art, x, y, a: rng.range(0, TAU), z: 1.2, sx });
+        return;
+      }
+    };
+    for (const d of beds.slice(0, 3)) drop('shackle', d, 0.72);
+    if (beds[0]) drop('boots', beds[0], 0.85);
     // Two, hung side by side.
     const rails = this.within(s, 'fence').filter((b) => b.hw > 34), b = rails[Math.floor(rng.next() * rails.length)];
     if (b) for (const o of [-15, 15]) this.things.push({ art: 'collar', ...turned(b.x, b.y, b.a ?? 0, o, 0), a: (b.a ?? 0) + 1.57 + o * 0.01, z: 30, sx: 0.8 });
   }
 
   use(): Use | undefined {
-    const p = this.g.player, t = this.things.find((q) => q.look && Math.hypot((q.at ?? q).x - p.x, (q.at ?? q).y - p.y) < REACH);
+    const p = this.g.player, away = (q: Thing) => Math.hypot((q.at ?? q).x - p.x, (q.at ?? q).y - p.y);
+    // The nearest, or something lying beside another could never be picked.
+    const t = this.things.filter((q) => q.look && away(q) < REACH).sort((a, b) => away(a) - away(b))[0];
     return t && { label: 'Look closer', act: () => desk.look(t.look!) };
   }
   react(e: Event) { if (e.t === 'round') this.pulled = 0; }
