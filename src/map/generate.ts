@@ -240,7 +240,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     const r = Math.max(rx, ry) + 30;
     each(x, y, r, r, (i, px, py) => {
       const m = margin + bumpy(px, py) + 6;
-      if (at.blocks.some((b) => Math.abs(b.x - px) < b.hw + b.hh + b.r + m && Math.abs(b.y - py) < b.hw + b.hh + b.r + m && blockDistance(b, px, py) < m)
+      if (at.blocks.some((b) => !b.wild && Math.abs(b.x - px) < b.hw + b.hh + b.r + m && Math.abs(b.y - py) < b.hw + b.hh + b.r + m && blockDistance(b, px, py) < m)
         || at.clearings.some((o) => Math.hypot(o.x - px, o.y - py) < o.r + bumpy(px, py) * 1.6)) { walk[i] = 1; worn[i] = Math.max(worn[i], 0.3); if (!wet[i]) hard[i] = 1; }
     });
     // Boards keep feet dry, and nothing grows up through them.

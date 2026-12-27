@@ -126,6 +126,7 @@ export class Plan {
   get size() {
     let rx = 0, ry = 0;
     for (const b of this.blocks) {
+      if (b.wild) continue;
       const c = Math.abs(Math.cos(b.a ?? 0)), s = Math.abs(Math.sin(b.a ?? 0));
       rx = Math.max(rx, Math.abs(b.x) + b.hw * c + b.hh * s + b.r + this.margin);
       ry = Math.max(ry, Math.abs(b.y) + b.hw * s + b.hh * c + b.r + this.margin);

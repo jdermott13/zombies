@@ -103,18 +103,25 @@ describe('driving out', () => {
     press(r);
     expect(g.aboard).toBe(true);
     const cab = e.cab!, a = cab.a!, base = { ...cab };
-    let worst = 0, turned = 0, last = a, hurt = 0;
+    let scraped = 0, worst = 0, turned = 0, last = a, hurt = 0;
     wait(r, 25, () => {
       hurt += g.events.filter((q) => q.t === 'hurt').length;
       if (cab.x > 60 && cab.y > 60 && cab.x < arena.w - 60 && cab.y < arena.h - 60) worst = Math.max(worst, Math.min(...g.arena.map.road!.map((q) => Math.hypot(q.x - cab.x, q.y - cab.y))));
+      const posts = g.arena.blocks.filter((b) => b.kind === 'gatepost' || (b.kind === 'fence' && b.wild));
+      for (const t of [cab, g.arena.blocks.find((b) => b.kind === 'trailer')!]) for (const u of [-1, -0.5, 0, 0.5, 1]) for (const v of [-1, 1]) {
+        const x = t.x + Math.cos(t.a!) * t.hw * u - Math.sin(t.a!) * t.hh * v, y = t.y + Math.sin(t.a!) * t.hw * u + Math.cos(t.a!) * t.hh * v;
+        if (posts.some((b) => blockDistance(b, x, y) < 0)) scraped++;
+      }
       turned = Math.max(turned, Math.abs(cab.a! - last)); last = cab.a!;
       expect(Number.isFinite(p.x + p.y + cab.x + cab.y)).toBe(true);
     });
     expect(g.escaped).toBe(true);
     expect(hurt).toBe(0);
     expect(p.x < 0 || p.x > arena.w || p.y < 0 || p.y > arena.h).toBe(true);
-    expect(e.shoved.map((o) => o.b.kind).filter((k) => k !== 'concrete')).toEqual([]);
-    expect(e.shoved.length).toBeGreaterThan(0);
+    // The gate, and nothing else: no tree, crate, post or fence.
+    expect(e.shoved.map((o) => o.b.kind)).toEqual([]);
+    expect(e.burst).toBe(true);
+    expect(scraped).toBe(0);
     // It ends up following the road, and never swings round like a car.
     expect(worst).toBeLessThan(Math.min(...arena.map.road!.map((q) => Math.hypot(q.x - base.x, q.y - base.y))) + 40);
     expect(turned).toBeLessThan(0.035);
@@ -158,9 +165,42 @@ it.each(loading.map((_, i) => i))('loading road %i leaves room at a cab door, cl
   const cab = p.blocks.find((b) => b.kind === 'cab')!, a = cab.a!, solid = p.blocks.filter((b) => b !== cab && b.kind !== 'trailer');
   const doors = [1, -1].map((side) => ({ x: cab.x - Math.sin(a) * (cab.hh + 30) * side, y: cab.y + Math.cos(a) * (cab.hh + 30) * side }));
   expect(doors.some((d) => solid.every((b) => blockDistance(b, d.x, d.y) > 30) && p.spots.every((o) => Math.hypot(o.x - d.x, o.y - d.y) > 90))).toBe(true);
-  // From the cab to the barriers, a little wider than the truck, whichever way it is pointing.
+  // From the cab to the gate, a little wider than the truck, whichever way it is pointing.
   for (let t = 0; t <= 1; t += 0.05) for (const side of [-1, 0, 1]) {
     const x = cab.x + Math.cos(a) * cab.hw + (400 - cab.x) * t, y = cab.y * (1 - t) + side * (cab.hh + 12);
-    for (const b of solid) if (b.kind !== 'concrete') expect(blockDistance(b, x, y), b.kind).toBeGreaterThan(0);
+    for (const b of solid) if (b.kind !== 'gateleaf') expect(blockDistance(b, x, y), b.kind).toBeGreaterThan(0);
   }
 });
+
+it('the gate closes the road: nobody on foot gets past it, and its fence ends in the trees', () => {
+  const kinds = new Set<string>();
+  for (let seed = 1; seed <= 16; seed++) {
+    const { map, arena: a } = generate(camp, new Rng(seed)), { free } = a.footprint(), cell = (x: number, y: number) => Math.floor(y / 20) * a.cols + Math.floor(x / 20);
+    const cab = map.blocks.find((b) => b.kind === 'cab')!, leaves = map.blocks.filter((b) => b.kind === 'gateleaf'), mid = { x: (leaves[0].x + leaves[1].x) / 2, y: (leaves[0].y + leaves[1].y) / 2 };
+    expect(leaves.length).toBe(2);
+    // Every blockage counts as cleared here, so this is the most open the map ever gets.
+    const seen = new Uint8Array(free.length), todo = [cell(map.start.x, map.start.y)];
+    while (todo.length) { const c = todo.pop()!; if (seen[c] || !free[c]) continue; seen[c] = 1; todo.push(c - 1, c + 1, c - a.cols, c + a.cols); }
+    const out = Math.sign(mid.x - cab.x), beside = (kind: string) => map.blocks.some((b) => b.kind === kind && Math.hypot(b.x - cab.x, b.y - cab.y) < 420);
+    kinds.add(`${beside('ramp') ? 'ramp' : beside('chest') ? 'hut' : 'ditch'} ${out}`);
+    let near = 0;
+    for (let i = 0; i < seen.length; i++) if (seen[i]) {
+      const x = (i % a.cols + 0.5) * 20, y = (Math.floor(i / a.cols) + 0.5) * 20;
+      if (Math.hypot(x - mid.x, y - mid.y) < 90) near++;
+      expect(Math.abs(y - mid.y) < 300 && (x - mid.x) * out > 70, `seed ${seed}: past the gate at ${x},${y}`).toBe(false);
+    }
+    expect(near, 'the gate can be walked up to').toBeGreaterThan(12);
+    for (const f of map.blocks.filter((b) => b.kind === 'fence' && b.wild && Math.hypot(b.x - mid.x, b.y - mid.y) > 330)) expect(a.field('walk', f.x, f.y)).toBeLessThan(0);
+  }
+  expect([...kinds].sort(), 'every version, both ways round').toEqual(['ditch -1', 'ditch 1', 'hut -1', 'hut 1', 'ramp -1', 'ramp 1']);
+}, 40000);
+
+it.each([6, 7, 13])('the gate is no safe corner: infected reach a player with their back to it, seed %i', (seed) => {
+  const r = run(seed, 6), { g } = r, leaves = g.arena.blocks.filter((b) => b.kind === 'gateleaf'), c = r.e.cab!;
+  const mid = { x: (leaves[0].x + leaves[1].x) / 2, y: (leaves[0].y + leaves[1].y) / 2 }, d = Math.hypot(c.x - mid.x, c.y - mid.y);
+  const at = { x: mid.x + (c.x - mid.x) / d * 24, y: mid.y + (c.y - mid.y) / d * 24 };
+  g.rest = 0.1;
+  let hits = 0;
+  for (let i = 0; i < 60 * 50 && hits < 3; i++) { Object.assign(g.player, at, { hp: 5, vx: 0, vy: 0 }); g.update(STEP, idle()); hits += g.events.splice(0).filter((q) => q.t === 'hurt').length; }
+  expect(hits).toBe(3);
+}, 30000);

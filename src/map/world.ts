@@ -5,7 +5,7 @@ export interface Pt { x: number; y: number }
  * Anything solid: a box turned by `a` with its corners rounded by `r`. With no box it is a circle.
  * `low` things stop bodies but not bullets, light or sight.
  */
-export interface Block extends Pt { kind: string; r: number; hw: number; hh: number; a?: number; low?: boolean; gate?: Gate; /** Remembered sine and cosine of `a`, since this is asked millions of times. */ spin?: { a: number; c: number; s: number } }
+export interface Block extends Pt { kind: string; r: number; hw: number; hh: number; a?: number; low?: boolean; /** Runs off into the woods: no ground is cleared for it. */ wild?: boolean; gate?: Gate; /** Remembered sine and cosine of `a`, since this is asked millions of times. */ spin?: { a: number; c: number; s: number } }
 export interface Station extends Pt { id: StationId; a?: number }
 /** A paid blockage. Infected climb over or push through it, unless it is `shut` to them too. */
 export interface Gate extends Pt { kind: string; a: number; span: number; price: number; blocks: Block[]; shut?: boolean }
