@@ -27,7 +27,7 @@ export function drawMap(canvas: HTMLCanvasElement, map: WorldMap, you?: { x: num
   g.textAlign = 'center';
   const label = (text: string, x: number, y: number, size: number, c: string) => { g.font = `600 ${size}px system-ui`; g.lineWidth = 18; g.strokeStyle = '#0a0d0ccc'; g.strokeText(text, x, y); g.fillStyle = c; g.fillText(text, x, y); };
   for (const q of map.gates) label(String(q.price), q.x, q.y - 40, 92, '#f0c868');
-  for (const s of map.stations) label({ bench: 'Workbench', grindstone: 'Grindstone', aid: 'First aid' }[s.id], s.x, s.y + 100, 92, '#f0a868');
+  for (const s of map.stations) label({ bench: 'Workbench', grindstone: 'Grindstone', aid: 'First aid', still: 'Mutagen Still' }[s.id], s.x, s.y + 100, 92, '#f0a868');
   for (const p of map.places) label(p.name, p.x, p.y, 112, '#f2efe2');
   if (you) { g.beginPath(); g.arc(you.x, you.y, 30, 0, 7); g.fillStyle = '#7dff9a'; g.fill(); }
 }

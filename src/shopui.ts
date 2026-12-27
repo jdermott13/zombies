@@ -1,16 +1,16 @@
 import type { Sound } from './core/audio';
 import type { Game } from './game/game';
 import { STATIONS, type StationId } from './game/shop';
-import { UPGRADES, upgradesFor, type UpgradeId } from './game/upgrades';
+import { UPGRADES, fusable, fusionOf, fusionsFor, partsOf, stacks, upgradesFor, type UpgradeId } from './game/upgrades';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const names = (ids: readonly UpgradeId[]) => [...new Set(ids)].map((id) => {
   const n = ids.filter((o) => o === id).length;
   return UPGRADES[id].name + (n > 1 ? ` x${n}` : '');
 }).join(', ');
-/** One line for each upgrade owned, saying what the stack does now. */
-export const effects = (ids: readonly UpgradeId[]) => [...new Set(ids)].map((id) => {
-  const n = ids.filter((o) => o === id).length;
+/** One line for each upgrade owned, saying what the stack does now. What a fusion was made from still counts, so it is listed too. */
+export const effects = (ids: readonly UpgradeId[]) => [...new Set(ids.flatMap((id) => [id, ...partsOf(id) ?? []]))].map((id) => {
+  const n = stacks(ids, id);
   return `${UPGRADES[id].name}${n > 1 ? ` x${n}` : ''}: ${UPGRADES[id].level(n)}`;
 });
 /** How a second form changes the first instead of replacing it. */
@@ -44,14 +44,37 @@ export class ShopUi {
     const g = this.game(), at = g.near;
     if (!at || g.over) return;
     if (STATIONS[at.id].weapon) this.choose(at.id);
+    else if (at.id === 'still') { if (g.shop.lit) this.still(); else this.sound.deny(); }
     else if (!g.shop.heal()) this.sound.deny();
+  }
+  private still() {
+    const g = this.game(), { shop } = g, { owned } = g.arsenal, price = shop.price('still'), poor = g.scrip < price, ready = fusable(owned);
+    // One line for each upgrade still without its partner, so there is something to look for at the other stations.
+    const wants = [...new Set(owned)].flatMap((id) => {
+      const into = fusionOf(id), other = into && partsOf(into)!.find((o) => o !== id)!;
+      return into && !ready.includes(into) ? [`${UPGRADES[id].name} goes with ${UPGRADES[other!].name}, to make ${UPGRADES[into].name}.`] : [];
+    });
+    const note = ready.length ? `${poor ? 'You need' : 'Fuse two for'} ${price} scrip. You have ${g.scrip}. Both keep doing what they did.`
+      : owned.length ? 'Nothing you have goes together yet.' : 'It joins two upgrades into something new. You have none yet.';
+    this.show(STATIONS.still.name, note, ready.map((u) => {
+      const own = stacks(owned, u), { level } = UPGRADES[u], c = card(u, own ? [`Now: ${level(own)}`, `With ${own + 1}: ${level(own + 1)}`] : [level(1)], () => {
+        if (!shop.fuse(u)) return this.sound.deny();
+        this.sound.graft();
+        this.leave();
+        this.gain(UPGRADES[u].name);
+      });
+      c.prepend(Object.assign(document.createElement('i'), { textContent: partsOf(u)!.map((o) => UPGRADES[o].name).join(' + ') }));
+      c.disabled = poor;
+      return c;
+    }), wants);
+    $('btn-reroll').hidden = true;
   }
   private choose(id: StationId) {
     const g = this.game(), { shop } = g, price = shop.price(id), poor = g.scrip < price;
     this.show(STATIONS[id].name, `${poor ? 'You need' : 'Break one off for'} ${price} scrip. You have ${g.scrip}.`, shop.offers(id).map((u) => {
-      const own = g.arsenal.owned.filter((o) => o === u).length;
+      const own = stacks(g.arsenal.owned, u);
       const { level } = UPGRADES[u], join = JOINS[u];
-      const feet = own ? [`Now: ${level(own)}`, `With ${own + 1}: ${level(own + 1)}`] : join && g.arsenal.owned.includes(join[0]) ? [join[1]] : [level(1)];
+      const feet = own ? [`Now: ${level(own)}`, `With ${own + 1}: ${level(own + 1)}`] : join && stacks(g.arsenal.owned, join[0]) ? [join[1]] : [level(1)];
       const c = card(u, feet, () => {
         if (!shop.buy(id, u)) return this.sound.deny();
         this.sound.graft();
@@ -62,16 +85,18 @@ export class ShopUi {
       return c;
     }));
     const again = $<HTMLButtonElement>('btn-reroll');
+    again.hidden = false;
     again.disabled = g.scrip < shop.rerollPrice;
     again.textContent = `Three others: ${shop.rerollPrice} scrip`;
     again.onclick = () => { if (shop.reroll(id)) { this.sound.swap(); this.choose(id); } else this.sound.deny(); };
   }
-  private show(title: string, note: string, cards: HTMLElement[]) {
+  private show(title: string, note: string, cards: HTMLElement[], hints: string[] = []) {
     this.pause();
     $('shop').hidden = false;
     $('shop-title').textContent = title;
     $('shop-note').textContent = note;
     $('shop-cards').replaceChildren(...cards);
+    $('shop-hints').replaceChildren(...hints.map((text) => Object.assign(document.createElement('span'), { textContent: text })));
   }
   private leave() {
     $('shop').hidden = true;
@@ -84,6 +109,7 @@ const SETS: [string, UpgradeId[]][] = [
   ['Hunting cloud', ['sporeLung', 'homingSpores']],
   ['Runaway saw', ['headlong', 'chainsaw', 'redSpray']],
   ['Everything burns', ['pitchRounds', 'secondMouth', 'sparkingSteel']],
+  ['Every fusion', [...fusionsFor('rifle'), ...fusionsFor('hatchet')]],
 ];
 /** Lets any mix of upgrades be tried from the menu. */
 export class Lab {
@@ -98,10 +124,10 @@ export class Lab {
     this.picked = ids;
     $('lab-sets').replaceChildren(...SETS.flatMap(([name, set]) => [button(name, '', () => this.pick([...set])), ' ']));
     $('lab-chips').replaceChildren(...(['rifle', 'hatchet'] as const).flatMap((w) => [
-      Object.assign(document.createElement('h2'), { textContent: w === 'rifle' ? 'Rifle' : 'Hatchet' }),
-      ...upgradesFor(w).map((id) => {
+      Object.assign(document.createElement('h2'), { textContent: w === 'rifle' ? 'Gun' : 'Blade' }),
+      ...[...upgradesFor(w), ...fusionsFor(w)].map((id) => {
         const n = ids.filter((o) => o === id).length;
-        const b = button(UPGRADES[id].name + (n > 1 ? ` x${n}` : ''), n ? 'chip on' : 'chip', () => this.pick([...ids, id]));
+        const b = button(UPGRADES[id].name + (n > 1 ? ` x${n}` : ''), `chip${n ? ' on' : ''}${partsOf(id) ? ' fused' : ''}`, () => this.pick([...ids, id]));
         b.style.setProperty('--tint', tint(id));
         return b;
       }),
