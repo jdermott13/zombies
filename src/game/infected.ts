@@ -1,7 +1,9 @@
 import { angleTo } from '../core/math';
 import type { Game, Foe } from './game';
 
-export type Kind = 'shambler' | 'runner' | 'hound' | 'listener';
+export type Kind = 'shambler' | 'runner' | 'hound' | 'listener' | 'haul';
+/** The boss comes on every tenth round. */
+export const bossRound = (round: number) => round > 0 && round % 10 === 0;
 
 export interface InfectedDef {
   name: string;
@@ -48,7 +50,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
   },
   hound: {
     name: 'Hound', hp: 2, radius: 10, speed: 165, reach: 26, trigger: 72, lunge: 54, windup: 0.5, damage: 1, limit: 8,
-    weight: (r) => r < 5 ? 0 : r % 5 === 0 ? 40 : 4,
+    weight: (r) => r < 5 ? 0 : r % 5 === 0 && !bossRound(r) ? 40 : 4,
     // Circles just outside the light, then lunges.
     move(f, g, dt) {
       const d = away(f, g), a = chase(f, g);
@@ -87,7 +89,19 @@ export const INFECTED: Record<Kind, InfectedDef> = {
       return { a: chase(f, g) + Math.sin(f.step * 0.4 + f.trait * 9) * (g.ending ? 0.6 : 1.1), speed: g.ending ? 58 : 26 };
     },
   },
+  // The boss. Its fight is in boss.ts, so most of this only describes its body.
+  haul: {
+    name: 'The Haul', hp: 460, radius: 34, speed: 74, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, limit: 1,
+    weight: () => 0,
+    move: (f) => ({ a: f.a, speed: 0 }),
+  },
 };
+/** Kinds that make up an ordinary crowd. */
+export const CROWD = (Object.keys(INFECTED) as Kind[]).filter((k) => k !== 'haul');
+/** How far the Haul's body runs ahead of and behind its middle, on top of its radius. */
+const LONG = 30;
+/** Half the size of a body, measured along direction `a`. Everyone is round but the Haul, which is long. */
+export const girth = (f: Foe, a: number) => INFECTED[f.kind].radius + (f.kind === 'haul' ? LONG * Math.abs(Math.cos(a - f.a)) : 0);
 
 /** Whether it is close enough, and facing the player, to begin an attack. */
 export function canStart(f: Foe, g: Game) {
