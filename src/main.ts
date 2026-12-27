@@ -15,6 +15,7 @@ import { drawMap } from './mapview';
 import { View } from './game/view';
 import { Lab, ShopUi, effects } from './shopui';
 import { FoundUi } from './foundui';
+import { moveProgress } from './moveui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -23,6 +24,7 @@ const fresh: Save = { version: 2, bestRound: 0, bestKills: 0, story: freshStory(
 // Version 1 was the phone test, which had nothing worth carrying over.
 const save = loadSave<Save>(fresh, (old) => old.version === 2 ? { ...fresh, ...old as Save } : fresh);
 desk.story = save.story;
+moveProgress(save);
 
 const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textContent = `Something went wrong: ${msg}`; };
 addEventListener('error', (e) => fail(e.message));
