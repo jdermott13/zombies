@@ -210,7 +210,7 @@ void main(){
     float spec=pow(max(0.,dot(N,normalize(vec3(dir,1.6)))),30.)*nm.z;
     c+=cone*lit*open*(s.rgb*nl*3.3*mix(.6,1.,smoothstep(10.,110.,dist))+spec*.55)*vec3(1.,.88,.66);
   }
-  float spill=exp(-dist*dist/2600.); if(spill>.002) c+=s.rgb*spill*open*(.12+1.35*pow(max(0.,dot(N,normalize(vec3(d,26.)))),1.5))*vec3(1.,.85,.65);
+  float spill=exp(-dist*dist/4600.); if(spill>.002) c+=s.rgb*spill*open*(.12+1.35*pow(max(0.,dot(N,normalize(vec3(d,26.)))),1.5))*vec3(1.,.85,.65);
   for(int i=0;i<uCount;i++){
     vec2 e=uL[i].xy-p; float l=length(e),a=max(0.,1.-l/uL[i].z); if(a<=0.) continue; a*=a;
     float lit=uL[i].w>0.?reach(p,h,uL[i].xy,46.,uL[i].w,1e4,18,j):1.;
