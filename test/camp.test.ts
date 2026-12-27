@@ -37,14 +37,15 @@ describe('camp maps', () => {
   it('a different layout every time: stations, prices and places move', () => {
     const all = SEEDS.map(make), spread = (v: { x: number; y: number }[]) => new Set(v.map((p) => `${Math.round(p.x / 90)},${Math.round(p.y / 90)}`)).size;
     for (const id of Object.keys(camp.landmarks)) expect(spread(all.map((d) => d.sites.find((s) => s.id === id)!)), id).toBeGreaterThan(5);
-    expect(new Set(all.map((d) => d.map.places.map((p) => p).sort((a, b) => Math.hypot(a.x - d.map.stations[0].x, a.y - d.map.stations[0].y) - Math.hypot(b.x - d.map.stations[0].x, b.y - d.map.stations[0].y))[0].id)).size).toBeGreaterThan(2);
+    // One station can only be one step from the start, so it takes more maps to see it move about.
+    expect(new Set([...all, ...[9, 10, 11, 12, 13, 14, 15, 16].map(make)].map((d) => d.map.places.map((p) => p).sort((a, b) => Math.hypot(a.x - d.map.stations[0].x, a.y - d.map.stations[0].y) - Math.hypot(b.x - d.map.stations[0].x, b.y - d.map.stations[0].y))[0].id)).size).toBeGreaterThan(2);
     for (const d of all) {
       const price = d.map.gates.map((g) => g.price);
       expect(Math.min(...price)).toBe(500);
       expect(Math.max(...price)).toBeLessThanOrEqual(1500);
       expect(d.map.gates.length).toBeGreaterThanOrEqual(9);
     }
-  }, 20000);
+  }, 40000);
 });
 
 describe('playing on the camp', () => {

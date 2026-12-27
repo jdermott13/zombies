@@ -101,7 +101,7 @@ const SOLID: Record<string, Draw> = {
   giant: round(['giant'], 41, 62),
 };
 /** Things dropped on the floor, and how wide each piece really is. */
-const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether' };
+const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },

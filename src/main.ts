@@ -3,6 +3,7 @@ import { Input } from './core/input';
 import { Renderer } from './core/renderer';
 import { loadSave, writeSave } from './core/save';
 import { RIFLE } from './game/arsenal';
+import { KEEPS, desk, freshStory, remember, type Story } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { STATIONS } from './game/shop';
 import { BARRIERS } from './map/barriers';
@@ -13,13 +14,15 @@ import { artFiles } from './game/art';
 import { drawMap } from './mapview';
 import { View } from './game/view';
 import { Lab, ShopUi, effects } from './shopui';
+import { FoundUi } from './foundui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-interface Save { version: 2; bestRound: number; bestKills: number }
-const fresh: Save = { version: 2, bestRound: 0, bestKills: 0 };
+interface Save { version: 2; bestRound: number; bestKills: number; story: Story }
+const fresh: Save = { version: 2, bestRound: 0, bestKills: 0, story: freshStory() };
 // Version 1 was the phone test, which had nothing worth carrying over.
-const save = loadSave<Save>(fresh, (old) => old.version === 2 ? old as Save : fresh);
+const save = loadSave<Save>(fresh, (old) => old.version === 2 ? { ...fresh, ...old as Save } : fresh);
+desk.story = save.story;
 
 const fail = (msg: string) => { $('menu').hidden = false; $('menu-note').textContent = `Something went wrong: ${msg}`; };
 addEventListener('error', (e) => fail(e.message));
@@ -172,6 +175,7 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('menu-note').textContent = note;
   $('btn-play').textContent = button;
   $('btn-quit').hidden = !paused;
+  $('btn-found').hidden = !save.story.found.length;
   $('btn-map-new').hidden = $('btn-sample').hidden = paused;
   $('menu-rounds').hidden = $('menu-lab').hidden = paused;
   $('menu-owned').replaceChildren(...(paused ? effects(game.arsenal.owned) : []).map((text) => Object.assign(document.createElement('span'), { textContent: text })));
@@ -179,9 +183,11 @@ function menu(title: string, note: string, button: string, paused: boolean) {
   $('controls').hidden = true;
 }
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
+/** Runs that skip ahead or start with upgrades are for testing, so nothing about them is kept. */
+const counts = () => startRound === 1 && !lab.picked.length && !sampling;
 function ended() {
-  // Runs that skip ahead or start with upgrades are for testing, so they don't set records.
-  if (startRound === 1 && !lab.picked.length && !sampling) {
+  if (counts()) {
+    if (game.player.hp <= 0) remember(save.story, game);
     save.bestRound = Math.max(save.bestRound, game.round);
     save.bestKills = Math.max(save.bestKills, game.kills);
     writeSave(save);
@@ -213,6 +219,12 @@ tap('btn-quit', ended);
 const pause = () => { if (playing && !game.over) menu('Paused', best(), 'Resume', true); };
 tap('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
+desk.look = (id) => {
+  if (counts() && KEEPS.includes(id) && !save.story.found.includes(id)) { save.story.found.push(id); writeSave(save); }
+  foundUi.open([id], true);
+};
+tap('btn-found', () => foundUi.open(KEEPS.filter((id) => save.story.found.includes(id)), false));
 const shopUi = new ShopUi(() => game, sound,
   () => { playing = false; input.reset(); $('controls').hidden = true; },
   () => { playing = true; $('controls').hidden = false; }, gain);

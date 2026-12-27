@@ -350,6 +350,17 @@ export function doorStub() {
   for (let k = 0; k < 10; k++) { const y = d.in(-4, 4); q.limb(5, y, 1.1, d.in(20, 46), d.in(9, 15), y + d.in(-2, 2), 0.25, d.in(16, 40), dim(hex('9c7f52'), d.in(0.6, 1.1))); }
   return q;
 }
+/** Pieces of a door that was hit until it gave. */
+export function shards() {
+  const q = new Clay(64, 48), d = new Dice(761);
+  for (let k = 0; k < 6; k++) {
+    const x = d.in(-17, 17), y = d.in(-14, 14), a = d.in(0, Math.PI), l = d.in(8, 15), w = d.in(2.4, 4.6), c = Math.cos(a), n = Math.sin(a);
+    q.slab(x, y, l, w, 0.8 + k * 0.3, 2, 0.6, grain(mix(hex('4f3a25'), hex('66502f'), d.next()), 50 + k), { id: k + 1, rough: 0.5 }, a);
+    for (const e of [-1, 1]) for (let i = 0; i < 4; i++) { const o = d.in(-w, w) * 0.8, r = l * e; q.limb(x + c * (r - e * 2) - n * o, y + n * (r - e * 2) + c * o, 0.9, 1.8 + k * 0.3, x + c * (r + e * d.in(2, 7)) - n * o, y + n * (r + e * d.in(2, 7)) + c * o, 0.2, 1.4, dim(hex('a08050'), d.in(0.6, 1.05))); }
+  }
+  for (let k = 0; k < 16; k++) { const x = d.in(-28, 28), y = d.in(-20, 20), a = d.in(0, TAU); q.limb(x, y, 0.6, 0.6, x + Math.cos(a) * 4, y + Math.sin(a) * 4, 0.2, 0.6, dim(hex('9c7f52'), d.in(0.6, 1))); }
+  return q;
+}
 /** A worn threshold between two door posts. */
 export function sill() {
   const q = new Clay(92, 24);

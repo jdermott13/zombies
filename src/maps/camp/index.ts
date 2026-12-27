@@ -3,6 +3,7 @@ import { gap, smooth, wobble } from '../../map/shape';
 import type { Land, MapPack } from '../../map/pack';
 import * as L from './landmarks';
 import { loading } from './loading';
+import { stockyard } from './stockyard';
 
 const W = 5120, H = 3660;
 const near = (rng: Rng, x: number, y: number, dx: number, dy: number) => ({ x: x + rng.range(-dx, dx), y: y + rng.range(-dy, dy) });
@@ -52,7 +53,7 @@ export const camp: MapPack = {
       },
     },
     kennels: {
-      name: 'Kennels', versions: L.kennels,
+      name: 'Kennels', versions: [...L.kennels, stockyard],
       place: (_, rng) => ({ ...(rng.chance(0.6) ? near(rng, 800, 1860, 330, 250) : near(rng, 1800, 1130, 260, 230)), a: rng.range(-0.5, 0.5) }),
     },
     logyard: { name: 'Log yard', versions: L.logyard, road: 'beside', place: (l, rng, { ry }) => roadside(l, rng, 0.52, 0.66, ry) },

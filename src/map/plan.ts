@@ -33,14 +33,14 @@ export class Plan {
   }
   /** Four walls around a centre, with doorways: a side, how far along it from its middle, and how wide. */
   room(x: number, y: number, w: number, h: number, doors: [Side, number, number][], kind = 'wall', floor: Rgb | null = BOARDS) {
-    const hw = w / 2, hh = h / 2;
+    const hw = w / 2, hh = h / 2, more = kind === 'fence' ? { low: true } : {};
     for (const side of ['n', 's', 'e', 'w'] as const) {
       const flat = side === 'n' || side === 's', half = flat ? hw : hh, o = side === 'n' ? -hh : side === 's' ? hh : side === 'e' ? hw : -hw;
       let from = -half;
-      const run = (a: number, b: number) => { if (b - a > 8) flat ? this.wall(x + a, y + o, x + b, y + o, kind) : this.wall(x + o, y + a, x + o, y + b, kind); };
+      const run = (a: number, b: number) => { if (b - a > 8) flat ? this.wall(x + a, y + o, x + b, y + o, kind, 6, more) : this.wall(x + o, y + a, x + o, y + b, kind, 6, more); };
       for (const [, at, wide] of doors.filter((d) => d[0] === side).sort((a, b) => a[1] - b[1])) {
         run(from, at - wide / 2); from = at + wide / 2;
-        this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
+        if (kind === 'wall') this.door(x + (flat ? at : o), y + (flat ? o : at), wide, ({ n: 's', s: 'n', e: 'w', w: 'e' } as const)[side]);
       }
       run(from, half);
     }
@@ -91,7 +91,7 @@ export class Plan {
         if (roll < 0.4 ? flat() || hung() : roll < 0.78 && (hung() || flat())) continue;
         const l = Math.min(24, leaf * 0.32), lean = rng.range(0.9, 1.3), dx = ax * end * Math.cos(lean) + ix * way * Math.sin(lean), dy = ay * end * Math.cos(lean) + iy * way * Math.sin(lean);
         this.box('doorStub', hx + dx * l / 2, hy + dy * l / 2, l / 2 + 2, 6, Math.atan2(dy, dx));
-        for (let i = 0; i < 3; i++) this.dress('broken', d.x + ix * way * rng.range(14, 66) + ax * rng.range(-26, 26), d.y + iy * way * rng.range(14, 66) + ay * rng.range(-26, 26), rng.range(20, 32), rng.range(0, 3.1));
+        this.dress('shards', d.x + ix * way * 44 + ax * rng.range(-14, 14), d.y + iy * way * 44 + ay * rng.range(-14, 14), 34, rng.range(0, 6.2));
       }
     }
     return this;

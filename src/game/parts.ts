@@ -1,5 +1,7 @@
 import type { Sound } from '../core/audio';
 import type { Light, Renderer } from '../core/renderer';
+import { Clues } from './clues';
+import { truck } from './escape';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
 
@@ -28,5 +30,7 @@ export interface Part {
 }
 /** Every part, made fresh for each run. Add one line here to plug one in. */
 export const PARTS: ((g: Game) => Part)[] = [
+  (g) => new Clues(g),
+  truck,
   haulPart,
 ];
