@@ -12,7 +12,7 @@ const SURGE = 45, BREATHER = 15;
 const CROWD = [18, 21, 24];
 const REACH = 46;
 /** Pulling away: how hard, how fast, and how sharply the wheels turn. */
-const PULL = 95, TOP = 340, LOCK = 1 / 190, LOOK = 190;
+const PULL = 95, TOP = 340, LOCK = 1 / 190, LOOK = 260;
 /** How long the camera stays on the empty road before the run ends. */
 const AFTER = 4.2;
 
@@ -213,7 +213,7 @@ export class Escape implements Part {
     const k = dim ? 0.42 * (Math.sin(time * 2.3) + Math.sin(time * 7.1) > -1.1 ? 1 : 0.25) : heat * (0.94 + 0.06 * Math.sin(time * 31));
     for (const side of [-1, 1]) {
       const at = (d: number, o: number) => ({ x: x + c * d - s * o * side, y: y + s * d + c * o * side });
-      const lamp = at(cab.hw + 2, cab.hh * 0.55);
+      const lamp = at(cab.hw + 2, cab.hh * 0.6);
       gfx.shape(0, lamp.x, lamp.y, 2, 3.4, cab.a!, 14, 1.6 * k + 0.2, 1.4 * k + 0.2, 0.9 * k + 0.1);
       lights.push({ ...at(cab.hw + (dim ? 34 : 62), cab.hh * 0.7), radius: dim ? 85 : 135, r: 1.1 * k, g: 0.95 * k, b: 0.62 * k });
     }
@@ -232,7 +232,7 @@ export class Escape implements Part {
     for (const q of this.puffs) { q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; }
     this.puffs = this.puffs.filter((q) => q.age < q.life);
     if (!this.running || (this.smoke -= dt) > 0) return;
-    const heat = this.phase === 'warming' ? this.clock / ESCAPE.warm : 1, c = Math.cos(cab.a!), s = Math.sin(cab.a!), fx = -cab.hw * 0.85, fy = cab.hh * 0.68, a = Math.random() * 6.28;
+    const heat = this.phase === 'warming' ? this.clock / ESCAPE.warm : 1, c = Math.cos(cab.a!), s = Math.sin(cab.a!), fx = -cab.hw * 0.9, fy = cab.hh * 0.65 * (Math.random() < 0.5 ? 1 : -1), a = Math.random() * 6.28;
     this.smoke = 0.05 + 0.05 * Math.random();
     this.puffs.push({ x: cab.x + c * fx - s * fy, y: cab.y + s * fx + c * fy, vx: 16 + Math.cos(a) * 9, vy: -13 + Math.sin(a) * 9, age: 0, life: 0.9 + Math.random() * 1.1, size: 3 + Math.random() * 2.6, shade: 0.3 + 0.25 * heat * Math.random() });
   }

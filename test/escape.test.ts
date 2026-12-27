@@ -4,7 +4,9 @@ import { ESCAPE, Escape } from '../src/game/escape';
 import { Game, idle, type Event } from '../src/game/game';
 import { generate } from '../src/map/generate';
 import { blockDistance } from '../src/map/world';
+import { Plan } from '../src/map/plan';
 import { camp } from '../src/maps/camp';
+import { loading } from '../src/maps/camp/loading';
 
 const STEP = 1 / 60;
 const run = (seed: number, round = ESCAPE.round) => {
@@ -149,3 +151,16 @@ it('the camp always has one truck, facing the way out', () => {
     expect(Math.cos(a) * (cab[0].x - trailer[0].x) + Math.sin(a) * (cab[0].y - trailer[0].y)).toBeGreaterThan(80);
   }
 }, 30000);
+
+it.each(loading.map((_, i) => i))('loading road %i leaves room at a cab door, clear of any station, and an empty way out', (i) => {
+  const p = new Plan(new Rng(1));
+  loading[i](p);
+  const cab = p.blocks.find((b) => b.kind === 'cab')!, a = cab.a!, solid = p.blocks.filter((b) => b !== cab && b.kind !== 'trailer');
+  const doors = [1, -1].map((side) => ({ x: cab.x - Math.sin(a) * (cab.hh + 30) * side, y: cab.y + Math.cos(a) * (cab.hh + 30) * side }));
+  expect(doors.some((d) => solid.every((b) => blockDistance(b, d.x, d.y) > 30) && p.spots.every((o) => Math.hypot(o.x - d.x, o.y - d.y) > 90))).toBe(true);
+  // From the cab to the barriers, a little wider than the truck, whichever way it is pointing.
+  for (let t = 0; t <= 1; t += 0.05) for (const side of [-1, 0, 1]) {
+    const x = cab.x + Math.cos(a) * cab.hw + (400 - cab.x) * t, y = cab.y * (1 - t) + side * (cab.hh + 12);
+    for (const b of solid) if (b.kind !== 'concrete') expect(blockDistance(b, x, y), b.kind).toBeGreaterThan(0);
+  }
+});
