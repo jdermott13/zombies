@@ -93,7 +93,8 @@ function leg(hind: boolean) {
 const LOOKS: { shirt: Fill; brace: Rgb }[] = [
   { shirt: (x, y, t) => { const a = Math.sin(x * 1.05) > 0 ? 1 : 0, b = Math.sin(y * 1.05) > 0 ? 1 : 0; return dim(mix(mix(hex('1c1412'), hex('5e1f1a'), (a + b) / 2), hex('241b15'), smooth(0.52, 0.76, fbm(x * 0.2, y * 0.2)) * 0.6), 0.75 + fbm(x * 0.4, y * 0.4) * 0.4 + t.dome * 0.14); }, brace: hex('5a4026') },
   { shirt: cloth(hex('30383a'), hex('5a5f58')), brace: hex('33271a') },
-  { shirt: cloth(hex('5b523d'), hex('83775a')), brace: hex('2c2018') },
+  // Down to his long underwear, gone grey and stained, so he stands out from the fur he grows from.
+  { shirt: (x, y, t) => dim(mix(mix(hex('5f5b4e'), hex('8b8572'), fbm(x * 0.3 + 7, y * 0.3)), hex('5a1a14'), smooth(0.56, 0.72, fbm(x * 0.17 + 3, y * 0.17 + 8)) * 0.8), 0.72 + t.dome * 0.3), brace: hex('1d1713') },
 ];
 /** A man from the waist up, leaning out of the bear. The flesh has climbed his back and closed over his hips. */
 function logger(n: number) {
@@ -112,7 +113,7 @@ function logger(n: number) {
   q.blob(7.4, 0, 4.8, 5, 8, 2.6, (x, y, t) => dim(mix(hex('5b5f4a'), hex('4a3d4a'), fbm(x * 0.4, y * 0.4)), 0.85 + t.dome * 0.2), { id: 5, gloss: 0.12 });
   return q;
 }
-/** A knitted cap or a felt hat over a slack grey face. The third has nothing left above the brow. */
+/** A knitted cap or a felt hat over a slack grey face. The third still has his tin hat on, split by what grew under it. */
 function face(n: number) {
   const q = new Clay(30, 28), d = new Dice(221 + n), skin: Fill = (x, y, t) => dim(mix(hex('62604c'), hex('45383f'), smooth(0.45, 0.75, fbm(x * 0.3 + n * 9, y * 0.3))), 0.85 + t.dome * 0.2);
   q.blob(6.4, 0, 3.7, 4.3, 0.6, 2.7, skin, { id: 1 }); q.blob(8.7, 0, 2.6, 3, 0.4, 1.6, hex('260708'), { gloss: 0.8 });
@@ -121,7 +122,12 @@ function face(n: number) {
   for (const s of [-1, 1]) { q.blob(0.4, s * 6.9, 1.6, 1.1, 2.8, 1.4, skin, { id: 1 }); q.blob(7.2, s * 2, 0.75, 0.75, 3.6, 0.7, hex('d9d3a8'), { gloss: 1, glow: 0.14 }); }
   if (n === 0) { const wool: Fill = (x, y, t) => { const a = Math.atan2(y, x + 1), rib = Math.abs(Math.sin(a * 8)); return dim(mix(hex('4a1814'), hex('8a3a2c'), rib * 0.6), 0.6 + t.dome * 0.35 + noise(x * 3, y * 3) * 0.12); }; q.blob(-1, 0, 7.4, 7, 2.6, 7.4, wool, { id: 2 }); q.blob(-1.4, 0, 2, 2, 9.4, 1.8, hex('8a3a2c'), { id: 2, rough: 1.6, grain: 2 }); }
   if (n === 1) { const felt: Fill = (x, y, t) => dim(mix(hex('2f2a22'), hex('4d4536'), fbm(x * 0.4, y * 0.4)), 0.75 + t.dome * 0.35); q.blob(-1, 0, 11.4, 10.6, 5.6, 1.6, felt, { id: 2, rough: 0.8 }); q.blob(-1.4, 0, 6.6, 5.8, 6, 5.6, felt, { id: 2 }); q.crease(-6, 0, 3.4, 0, 1.4, -2.2, 2); for (let i = 0; i < 26; i++) { const a = i * TAU / 26; q.limb(-1.4 + Math.cos(a) * 6.6, Math.sin(a) * 5.9, 0.7, 7.6, -1.4 + Math.cos(a + 0.25) * 6.6, Math.sin(a + 0.25) * 5.9, 0.7, 7.6, hex('1b1612'), { id: 3 }); } }
-  if (n === 2) { gash(q, (x, y) => Math.hypot((x + 1.6) / 6.4, y / 5.2), 2.2); shelf(q, -2, -1, 5, 0.6, 7, d); shelf(q, 0.6, 1.8, 3.6, 2, 8.4, d); shelf(q, -4, 2, 3, 4, 8, d); }
+  if (n === 2) {
+    const tin: Fill = (x, y, t) => dim(mix(hex('545a5c'), hex('5f4029'), smooth(0.56, 0.74, fbm(x * 0.3 + 2, y * 0.3 + 6)) * 0.8), 0.7 + t.dome * 0.42);
+    q.blob(-1.2, 0, 10.2, 9.4, 5.4, 1.5, tin, { id: 2, gloss: 0.7 }); q.blob(-1.4, 0, 7.4, 6.8, 5.8, 5.4, tin, { id: 2, gloss: 0.8 });
+    for (const y of [-2.6, 0, 2.6]) q.path([[-7.6, y * 0.8, 0.7, 8.4], [-1.4, y, 0.8, 11.4], [4.6, y * 0.8, 0.7, 8.6]], tin, { id: 3, gloss: 0.8 });
+    gash(q, (x, y) => Math.hypot((x + 3.4) / 3.2, (y - 3.4) / 2.2), 2); shelf(q, -4, 4.4, 3.4, 1.8, 9, d); shelf(q, -1.6, 5.4, 2.4, 1.2, 8.4, d);
+  }
   else colony(q, [[-5, n ? 6 : -5.4, 2.2]], 6, d);
   threads(q, 2, 2, 4, 8, 0, d, hex('4c2b2a'), 0.3);
   return q;

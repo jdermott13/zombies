@@ -15,13 +15,15 @@ const FALLS = [0.5, 0.62, 0.1, 0] as const;
 /** The Walker thinks in people-sized steps, so the bear's are measured in bigger units. */
 const STEP = 1.7;
 /** How much larger it is than it was sculpted. The men on its back are the size of men. */
-const BIG = 1.2, MAN = 0.72;
+const BIG = 1.2, MAN = 0.72, SAWYER = 0.8;
 const ARM = [17, 17.8] as const;
 const NUMBER = { axe: 0, pike: 1, saw: 2 } as const;
 type N = 0 | 1 | 2;
 const art = <T extends string>(name: T, n: N) => `${name}${n}` as `${T}${N}`;
 /** Which way each man leans out of it when nothing is happening. */
 const LEAN = { axe: -0.55, pike: 0.4, saw: Math.PI } as const;
+/** The saw is carried crosswise, teeth outward. Pointing straight back it would look like part of the bear. */
+const CARRY = -1.3;
 /** Half the length of each tool as drawn, and how large. */
 const TOOL = { axe: { art: 'haulAxe', half: 34, size: 0.96 }, pike: { art: 'haulPike', half: 73, size: 0.94 }, saw: { art: 'haulSaw', half: 44, size: 0.85 } } as const;
 
@@ -31,9 +33,11 @@ class ManRig {
   readonly tool: Spring;
   /** From his middle to the near end of the tool. */
   readonly out = new Spring(10);
+  /** 1 while he carries the tool across his chest with a hand on each half, 0 when he has it by the end. */
+  readonly across = new Spring(0);
   readonly lean = new Spring2(0, 0);
   readonly nod = new Spring(0);
-  constructor(readonly job: Man['job']) { const a = LEAN[job]; this.turn = new Spring(a); this.tool = new Spring(job === 'saw' ? a + 0.35 : a); }
+  constructor(readonly job: Man['job']) { const a = LEAN[job]; this.turn = new Spring(a); this.tool = new Spring(job === 'saw' ? a + CARRY : a); if (job === 'saw') { this.across.set(1); this.out.set(-37); } }
 }
 /** The smooth body of The Haul. */
 export class HaulRig {
@@ -78,7 +82,7 @@ export class HaulRig {
   foot(i: number, f: Foe) { const p = this.walk.local(i, f.x, f.y, f.a, STEP); return { x: p.x * STEP / BIG, y: p.y * STEP / BIG, lift: p.lift }; }
   private pose(dt: number, f: Foe, man: Man, rig: ManRig, pace: number) {
     const h = f.haul!, { job } = man, mine = h.move === job, k = mine ? h.coil : 0, i = NUMBER[job], drift = Math.sin(this.time * (1.1 + i * 0.23) + i * 2), jolt = man.hurt * Math.sin(this.time * 31) * 0.12;
-    let tool: number = LEAN[job] + (job === 'saw' ? 0.35 : 0) + drift * 0.14, out = 10 + drift * 1.5, turn = LEAN[job] + drift * 0.12 + jolt, quick = 7, lean = { x: 2 + Math.sin(this.time * 2 + i) * (1 + pace * 0.012), y: this.roll.x * 0.4 };
+    let tool: number = LEAN[job] + (job === 'saw' ? CARRY : 0) + drift * 0.14, out = job === 'saw' ? -37 + drift * 3 : 10 + drift * 1.5, across = job === 'saw' ? 1 : 0, turn = LEAN[job] + drift * 0.12 + jolt, quick = 7, lean = { x: 2 + Math.sin(this.time * 2 + i) * (1 + pace * 0.012), y: this.roll.x * 0.4 };
     const swing = mine && h.phase === 'strike', after = mine && h.phase === 'rest' && h.t < 0.26;
     if (job === 'pike') {
       const aim = angleTo(f.a, h.aim);
@@ -88,15 +92,16 @@ export class HaulRig {
       else out = -30 + drift * 2;
     } else {
       const [from, to] = ARC[job], over = job === 'saw' ? 0.25 : 0.3;
-      if (mine && h.phase === 'tell') { const q = ease(k * 1.6); tool = mix(tool, from - over, q); turn = mix(turn, from * (job === 'axe' ? 0.75 : 1), q); lean = { x: -5 * q, y: 0 }; out = mix(10, 14, q); quick = 11; tool += Math.sin(this.time * 38) * 0.02 * q; }
+      if (mine && h.phase === 'tell') { const q = ease(k * 1.6); tool = mix(tool, from - over, q); turn = mix(turn, from * (job === 'axe' ? 0.75 : 1), q); lean = { x: -5 * q, y: 0 }; out = mix(out, 14, q); across *= 1 - q; quick = 11; tool += Math.sin(this.time * 38) * 0.02 * q; }
       else if (swing) {
         // The blade is exactly where the rules say it is.
         const at = mix(from, to, h.swept);
-        rig.tool.set(at); rig.out.set(20);
+        rig.tool.set(at); rig.out.set(20); rig.across.set(0);
         rig.turn.to(at * (job === 'axe' ? 0.8 : 1), dt, 40); rig.lean.to({ x: 10, y: 0 }, dt, 30);
         return;
-      } else if (after) { tool = to + over * 0.6; turn = to * (job === 'axe' ? 0.7 : 0.97); out = 19; lean = { x: 7, y: 0 }; quick = 16; }
+      } else if (after) { tool = to + over * 0.6; turn = to * (job === 'axe' ? 0.7 : 0.97); out = 19; across = 0; lean = { x: 7, y: 0 }; quick = 16; }
     }
+    rig.across.to(across, dt, quick);
     rig.tool.to(tool, dt, quick, 0.8); rig.out.to(out, dt, quick, 0.85); rig.turn.to(turn, dt, quick * 0.9, 0.75); rig.lean.to(lean, dt, 11, 0.7);
     rig.nod.to(drift * 0.35 + jolt * 3 - this.curve.x * 0.03, dt, 6, 0.5);
   }
@@ -114,13 +119,13 @@ type Spine = Pick<ReturnType<typeof spine>, 'chest' | 'rump' | 'high'>;
 const seat = (s: Spine, m: Man): Pt => m.job === 'saw' ? { x: s.rump.x + 34 + m.x / BIG, y: s.rump.y + m.y / BIG } : { x: s.chest.x - 26 + m.x / BIG, y: s.chest.y + m.y / BIG };
 
 function drawMan(root: Frame, s: Spine, man: Man, rig: ManRig, dead: number) {
-  const n = NUMBER[man.job], at = seat(s, man), z = s.high + 17 - dead * 8, f = root.turned(rig.turn.x, at.x, at.y, MAN), lean = { x: rig.lean.x * (1 - dead) + dead * 9, y: rig.lean.y };
-  const { art: tool, half, size } = TOOL[man.job], a = rig.tool.x - rig.turn.x, near = rig.out.x, c = Math.cos(a), q = Math.sin(a);
+  const n = NUMBER[man.job], at = seat(s, man), z = s.high + 17 - dead * 8, f = root.turned(rig.turn.x, at.x, at.y, man.job === 'saw' ? SAWYER : MAN), lean = { x: rig.lean.x * (1 - dead) + dead * 9, y: rig.lean.y };
+  const { art: tool, half, size } = TOOL[man.job], a = rig.tool.x - rig.turn.x, near = rig.out.x, c = Math.cos(a), q = Math.sin(a), held = rig.across.x, base = 4 + held * 27;
   // Both hands on the tool, one near its end and one further up. The dead let go.
-  const along = (d: number): Pt => ({ x: 4 + c * (near + d), y: q * (near + d) });
+  const along = (d: number): Pt => ({ x: base + c * (near + d), y: q * (near + d) });
   const grip = man.job === 'pike' ? clamp(24 - near, 5, 64) : man.job === 'saw' ? 2 : 7, wide = man.job === 'saw' ? 5 : 0;
-  const hands = [-1, 1].map((side) => { const p = along(grip + (man.job === 'saw' ? 0 : side > 0 ? 0 : 13)), h = { x: p.x - q * side * wide, y: p.y + c * side * wide }; return { x: mix(h.x, 24, dead), y: mix(h.y, side * 21, dead) }; });
-  if (dead < 0.3) f.put(tool, 4 + c * (near + half * size), q * (near + half * size), z + 3, { rot: a, sx: size, sy: size, flip: man.job === 'axe' ? false : man.job === 'saw', gloss: 0.8 });
+  const hands = [-1, 1].map((side) => { const p = along(man.job === 'saw' ? mix(grip, 37 - side * 14, held) : grip + (side > 0 ? 0 : 13)), w = side * wide * (1 - held), h = { x: p.x - q * w, y: p.y + c * w }; return { x: mix(h.x, 24, dead), y: mix(h.y, side * 21, dead) }; });
+  if (dead < 0.3) f.put(tool, base + c * (near + half * size), q * (near + half * size), z + 3, { rot: a, sx: size, sy: size, gloss: 0.8 });
   for (const i of [0, 1] as const) {
     const side = i ? 1 : -1, sh = { x: 5 + lean.x, y: lean.y + side * 11.8 };
     f.limb(art('haulArm', n), sh, joint(sh, hands[i], ...ARM, side), hands[i], [-21, 14], z + 1, side < 0);
