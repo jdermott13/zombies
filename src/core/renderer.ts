@@ -3,8 +3,11 @@
  *   1. surfaces: colour + height, and facing + gloss + glow. Ground, then floors, then marks such as blood, then
  *                everything standing. Art comes from one baked sheet; plain shapes fill in for what isn't drawn yet
  *   2. light:    flashlight and lamps with ray-marched shadows, moonlight, layered fog
+ *                then everything see-through on top of it: smoke, fire, beams (see air.ts)
  *   3. present:  nearest-neighbour upscale to the screen
  */
+import { Air } from './air';
+
 export interface Light { x: number; y: number; radius: number; r: number; g: number; b: number; /** Throws shadows from everything further from it than this. */ clear?: number }
 /** A map as the renderer needs it: its size, what is painted on the ground, and what the ground is made of. */
 export interface Ground {
@@ -238,6 +241,8 @@ export class Renderer {
   lost = false;
   /** 0 to 1: how brightly art queued from now on shines by itself in the dark. It lights nothing around it. Set it back to 0 after. */
   glow = 0;
+  /** Smoke, fire and light in the air. Queue pieces between begin() and draw(). */
+  readonly air = new Air();
   private world: Ground = { w: 16, h: 16, paint: [] };
   private markScale = 1;
   private land!: WebGLTexture;
@@ -295,6 +300,7 @@ export class Renderer {
       ground: make(VS_FULL, FS_GROUND), shape: make(VS_SHAPE, FS_SHAPE), decal: make(VS_SHAPE, FS_DECAL), marks: make(VS_FULL, FS_MARKS),
       light: make(VS_FULL, FS_LIGHT), copy: make(VS_FULL, FS_COPY),
     };
+    this.air.setup(gl, (vs, fs) => make(vs, fs).p);
     this.vaoEmpty = gl.createVertexArray()!;
     this.vaoShapes = gl.createVertexArray()!;
     this.buf = gl.createBuffer()!;
@@ -398,7 +404,7 @@ export class Renderer {
     this.fbLit = this.target(this.lit);
   }
 
-  begin() { this.count = this.flat = this.glow = 0; }
+  begin() { this.count = this.flat = this.glow = 0; this.air.begin(this.width, this.height); }
   /** Marks go on top of everything queued so far, and under everything queued after. */
   marks() { this.flat = this.count; }
   /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
@@ -510,6 +516,8 @@ export class Renderer {
     gl.uniform3fv(l.u('uLC'), this.lc);
     gl.bindVertexArray(this.vaoEmpty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.air.draw(gl, this.surf, this.norm, time, flash, lights);
+    gl.bindVertexArray(this.vaoEmpty);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
