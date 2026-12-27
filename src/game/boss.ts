@@ -61,7 +61,7 @@ export class Haul {
   /** How long someone has been standing behind it. */
   private behind = 0;
   constructor(/** 0 the first time it comes, 1 the next, and so on. */ readonly visit: number, readonly max: number) {
-    this.men = ([['axe', 21, -19], ['pike', 18, 20], ['saw', -30, 0]] as const).map(([job, x, y]) => ({ job, x, y, hp: max * SHARE, hurt: 0, gone: false }));
+    this.men = ([['axe', 21, -19], ['pike', 18, 20], ['saw', -23, 0]] as const).map(([job, x, y]) => ({ job, x, y, hp: max * SHARE, hurt: 0, gone: false }));
   }
   get lost() { return this.men.filter((m) => m.gone).length; }
   /** Every man torn off is less for the bear to carry. */
