@@ -8,6 +8,8 @@ export class Camera {
   y = 0;
   /** From 0 to 1, how far the view may follow someone out of the world. */
   roam = 0;
+  /** How much of each nudge is felt, from 0 to 1. */
+  shake = 1;
   private lx = 0;
   private ly = 0;
   private kx = 0;
@@ -15,7 +17,7 @@ export class Camera {
 
   snap(x: number, y: number) { this.x = x; this.y = y; this.lx = this.ly = this.kx = this.ky = 0; }
   /** A small directional nudge, for recoil and heavy hits. */
-  kick(angle: number, pixels: number) { this.kx += Math.cos(angle) * pixels; this.ky += Math.sin(angle) * pixels; }
+  kick(angle: number, pixels: number) { this.kx += Math.cos(angle) * pixels * this.shake; this.ky += Math.sin(angle) * pixels * this.shake; }
 
   update(dt: number, px: number, py: number, aim: number, aiming: boolean) {
     const f = 1 - Math.exp(-FOLLOW * dt);

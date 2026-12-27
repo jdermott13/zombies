@@ -253,12 +253,14 @@ void main(){
 }`;
 
 const FS_COPY = `#version 300 es
-precision mediump float; in vec2 uv; out vec4 o; uniform sampler2D uSurf; void main(){ o=vec4(texture(uSurf,uv).rgb,1.); }`;
+precision mediump float; in vec2 uv; out vec4 o; uniform sampler2D uSurf; uniform float uBright; void main(){ o=vec4(texture(uSurf,uv).rgb*uBright,1.); }`;
 
 export class Renderer {
   width = 0;
   height = 0;
   lost = false;
+  /** Scales the finished picture. Black stays black. */
+  brightness = 1;
   /** 0 to 1: how brightly art queued from now on shines by itself in the dark. It lights nothing around it. Set it back to 0 after. */
   glow = 0;
   /** Smoke, fire and light in the air. Queue pieces between begin() and draw(). */
@@ -550,6 +552,7 @@ export class Renderer {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.useProgram(this.prog.copy.p);
     this.bind(0, this.lit, this.prog.copy.u('uSurf'));
+    gl.uniform1f(this.prog.copy.u('uBright'), this.brightness);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   /** Draws a run of the queued shapes. */

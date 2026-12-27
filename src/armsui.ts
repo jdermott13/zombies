@@ -22,40 +22,55 @@ export class ArmsUi {
   private readonly rows = make('div', { id: 'arms-rows' });
   private readonly note = make('span');
   private readonly open = make('button');
-  constructor() {
-    const page = make('div'), foot = make('p'), done = make('button', { textContent: 'Done', className: 'big' });
-    done.addEventListener('click', () => { this.sheet.hidden = true; this.refresh(false); });
-    foot.append(done, ' ', this.note);
+  private readonly done = make('button', { className: 'big' });
+  private readonly back = make('button', { textContent: 'Back' });
+  /** What to do once the weapons are picked, when a run is waiting on it. Only weapons already earned are offered then. */
+  private start?: () => void;
+  /** The button that opens it for trying out any weapon goes into `home`. */
+  constructor(home: HTMLElement) {
+    const page = make('div'), foot = make('p');
+    this.done.addEventListener('click', () => { this.shut(); this.start?.(); });
+    this.back.addEventListener('click', () => this.shut());
+    foot.append(this.done, ' ', this.back, ' ', this.note);
     page.append(make('h1', { textContent: 'Starting weapons' }), this.rows, foot);
     this.sheet.append(page);
     document.getElementById('menu')!.after(this.sheet);
-    document.getElementById('lab-note')!.before(this.open, ' ');
-    this.open.addEventListener('click', () => { this.sheet.hidden = false; this.show(); });
+    home.append(' ', this.open);
+    this.open.addEventListener('click', () => this.show());
+    this.refresh();
   }
+  /** Whether there is anything to pick between. */
+  get choice() { return (['gun', 'blade'] as const).some((slot) => IDS[slot].filter(owned).length > 1); }
+  /** Picks the weapons for a run about to begin. */
+  ask(start: () => void) { this.show(start); }
+  private shut() { this.sheet.hidden = true; this.refresh(); }
   /** What the next run starts with. */
   get kit(): Kit { return kit({ ...loadout(), ...this.trial }, (id) => owned(id) || this.trying); }
   /** Whether a weapon that hasn't been earned is being tried out. Such a run doesn't count. */
   get trying() { return Object.values(this.trial).some((id) => !owned(id)); }
-  refresh(paused: boolean) {
+  private refresh() {
     const { gun, blade } = this.kit;
-    this.open.hidden = paused;
     this.open.textContent = `Weapons: ${GUNS[gun].name}, ${BLADES[blade].name.toLowerCase()}`;
   }
   private pick(slot: Slot, id: ArmId) {
     if (owned(id)) { delete this.trial[slot]; choose(slot, id === FIRST[slot] ? undefined : id); } else this.trial[slot] = id;
-    this.show();
+    this.show(this.start);
   }
-  private show() {
+  private show(start?: () => void) {
     const now = this.kit;
-    this.rows.replaceChildren(...(['gun', 'blade'] as const).flatMap((slot) => IDS[slot].map((id) => {
+    this.start = start;
+    this.sheet.hidden = false;
+    this.back.hidden = !start;
+    this.done.textContent = start ? 'Start' : 'Done';
+    this.rows.replaceChildren(...(['gun', 'blade'] as const).flatMap((slot) => IDS[slot].filter((id) => !start || owned(id)).map((id) => {
       const on = now[slot] === id, f = feat(id), sum = f && count(f), e = make('button', { className: on ? 'card on' : 'card' }), pic = make('canvas');
       e.setAttribute('aria-pressed', String(on));
       e.append(make('b', { textContent: GEAR[id].name }), pic, make('span', { textContent: GEAR[id].text }));
-      if (f && !owned(id)) e.append(make('em', { textContent: `Locked. ${UNLOCKS[f].goal}${sum ? `: ${sum[0]} of ${sum[1]}` : ''}. Tap to try it.` }));
+      if (f && !owned(id)) e.append(make('em', { textContent: `Locked. ${UNLOCKS[f].goal}${sum ? `: ${sum[0]} of ${sum[1]}` : ''}.` }));
       void loadSheets().then((s) => light(s, HOLDS[id].art, pic, 0.35, -0.2));
       e.addEventListener('click', () => this.pick(slot, id));
       return e;
     })));
-    this.note.textContent = this.trying ? 'With a locked weapon the next run is a test run. Nothing from it is saved.' : 'Every upgrade works on every weapon.';
+    this.note.textContent = this.trying ? 'With a locked weapon the next run is a test run. Nothing from it is saved.' : start ? 'Every upgrade works on every weapon.' : 'Tap a locked weapon to try it.';
   }
 }
