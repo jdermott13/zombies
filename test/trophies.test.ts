@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Renderer } from '../src/core/renderer';
+import { Frame } from '../src/game/figures';
 import { Game, idle } from '../src/game/game';
 import { Trophies, knife } from '../src/game/trophies';
 import { grant } from '../src/game/unlocks';
@@ -120,6 +122,38 @@ describe('what each one does', () => {
       step(3, true);
       expect(tally.mauls, form.join()).toBe(2);
     }
+  });
+});
+
+describe('the arms out of his back', () => {
+  /** Where each arm starts and its hand is, frame by frame, measured from his middle. */
+  const film = (owned: UpgradeId[], weapon: 'rifle' | 'hatchet', seconds: number, act: (g: Game, i: number) => Partial<ReturnType<typeof idle>>) => {
+    const { g, crowd } = around(owned, weapon, [[44, 0]]), part = g.parts.find((q): q is Trophies => q instanceof Trophies)!, shots: { root: number[]; hand: number[] }[] = [];
+    let limb: number[] = [];
+    const gfx = { limb: (_: unknown, ...at: number[]) => { limb = at; }, sprite() {}, shape() {} } as unknown as Renderer, canvas = { gfx, cam: { x: 0, y: 0 }, time: 0, lights: [] };
+    for (let i = 0; i < seconds * 60; i++) {
+      Object.assign(g.player, { x: 800, y: 500 }); Object.assign(crowd[0], { x: 844, y: 500 });
+      g.update(STEP, { ...idle(), ax: 1, aim: 1, ...act(g, i) });
+      for (const e of g.events.splice(0)) part.react(e);
+      for (const s of (part as unknown as { seen: { age: number }[] }).seen) s.age ||= 1e-6;
+      part.below(); part.worn(canvas, new Frame(gfx, 0, 0, g.player.a, [1, 1, 1]));
+      shots.push({ root: limb.slice(0, 2), hand: limb.slice(4, 6) });
+    }
+    return shots;
+  };
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  it('start behind his shoulders and never jump, whatever interrupts them', () => {
+    for (const [id, w] of [['pikemansArm', 'rifle'], ['sawyersArm', 'hatchet']] as const) {
+      const shots = film([id], w, 6, (g, i) => ({ fire: i % 200 < 50, swap: i === 230 || i === 300, dodge: i % 130 === 60, mx: 1, move: 1, ...(i === 150 ? (g.foes = [], {}) : {}) }));
+      for (const s of shots) expect(s.root[0]).toBeLessThan(-4);
+      for (let i = 1; i < shots.length; i++) expect(far(shots[i].hand, shots[i - 1].hand), `${id} at ${i}`).toBeLessThan(8);
+    }
+  });
+  it('strike faster than they come back, and end where they began', () => {
+    const shots = film(['pikemansArm'], 'rifle', 3, (_, i) => ({ fire: i === 90 })), out = shots.map((s) => far(s.hand, shots[89].hand)), most = Math.max(...out), at = out.indexOf(most);
+    expect(most).toBeGreaterThan(9);
+    expect(at - 90).toBeLessThan(out.findIndex((d, i) => i > at && d < most * 0.2) - at);
+    expect(out.at(-1)).toBeLessThan(2);
   });
 });
 

@@ -1,8 +1,8 @@
 import type { Sound } from '../core/audio';
-import { TAU, angleTo } from '../core/math';
-import { Frame } from './figures';
+import { TAU, angleTo, clamp } from '../core/math';
+import { SIZE, type Frame } from './figures';
 import type { Event, Foe, Game } from './game';
-import { joint } from './motion';
+import { Spring, Spring2, joint, type Pt } from './motion';
 import type { Canvas, Part, Use } from './parts';
 import { PIKE, ROAR, trophiesOf, type TrophyId } from './upgrades';
 
@@ -15,9 +15,17 @@ type Blow = Extract<Event, { t: 'trophy' }>;
 interface Seen extends Blow { age: number; seed: number }
 const LASTS: Record<Blow['what'], number> = { stab: 0.34, roar: 0.5, saw: 0.24, maul: 0.34 };
 const DUST = [0.42, 0.35, 0.27] as const, BREATH = [0.5, 0.5, 0.48] as const, MIST = [0.13, 0.014, 0.012] as const, GORE = [0.17, 0.008, 0.008] as const, BONE = [0.85, 0.78, 0.66] as const;
-/** The dead man's upper arm and forearm, a little shorter than the player's own. */
-const ARM = [15, 16] as const;
-const DEAD = [0.92, 0.92, 0.92] as const;
+/** The dead men's upper arms and forearms, long enough to come from the back over a shoulder. */
+const ARM = [18, 19] as const;
+/** Measured from his middle, facing right. The saw keeps to his left and the pike to his right. */
+const SAW = { root: { x: -9, y: -5 }, rest: { x: -13, y: -25 }, turn: -2.55, over: { x: 3, y: -18 } } as const;
+const POLE = {
+  root: { x: -9, y: 6 },
+  ready: { hand: { x: 9, y: 21 }, slide: -8, turn: -0.05 },
+  /** Drawn back out of the way of the blade. */
+  stowed: { hand: { x: -3, y: 22 }, slide: -24, turn: 0.12 },
+  out: { hand: { x: 24, y: 13 }, slide: 38 },
+} as const;
 
 /** Bosses that can be cut from, and how the parts taken from them look and sound once they are worn. */
 export class Trophies implements Part {
@@ -26,6 +34,9 @@ export class Trophies implements Part {
   private bosses: Foe[] = [];
   private seen: Seen[] = [];
   private last = 0;
+  private moved = 0;
+  private readonly saw = { hand: new Spring2(SAW.rest.x, SAW.rest.y), turn: new Spring(SAW.turn) };
+  private readonly pike = { hand: new Spring2(POLE.ready.hand.x, POLE.ready.hand.y), slide: new Spring(POLE.ready.slide), turn: new Spring(POLE.ready.turn) };
   constructor(private g: Game) {}
 
   // --- rules ---
@@ -61,27 +72,50 @@ export class Trophies implements Part {
     }
   }
   private latest(what: Blow['what']) { let found: Seen | undefined; for (const s of this.seen) if (s.what === what && s.age < 1) found = s; return found; }
-  below(c: Canvas) {
-    const { g } = this, p = g.player, { gun, blade } = g.arsenal, dt = Math.min(0.1, Math.max(0, g.time - this.last));
+  below() {
+    const { g } = this, dt = Math.min(0.1, Math.max(0, g.time - this.last));
     this.last = g.time;
     for (const s of this.seen) if (s.age) s.age += dt / LASTS[s.what];
     this.seen = this.seen.filter((s) => s.age < 1);
-    if (g.aboard || g.over || g.load || p.dodge > 0) return;
-    const f = new Frame(c.gfx, p.x - c.cam.x, p.y - c.cam.y, p.a, DEAD), breath = Math.sin(g.time * 1.9);
+  }
+  /** Both arms come out of his back and over a shoulder, on top of him, and keep to their own side whatever he holds. */
+  worn(c: Canvas, f: Frame) {
+    const { g } = this, p = g.player, { gun, blade, prey } = g.arsenal, dt = Math.min(0.1, Math.max(0, g.time - this.moved)), breath = Math.sin(g.time * 1.9);
+    /** A place in the world as he would point at it, however he is turned and bent. */
+    const mine = (x: number, y: number): Pt => { const dx = x - p.x, dy = y - p.y, k = Math.cos(f.a), n = Math.sin(f.a); return { x: (dx * k + dy * n) / SIZE, y: (dy * k - dx * n) / SIZE }; };
+    this.moved = g.time;
     if (blade.sawyer) {
-      // It hangs from between the shoulders, and comes round over his side to draw the saw back and forth.
-      const { prey } = g.arsenal, busy = prey ? 1 : 0, a = prey ? angleTo(p.a, Math.atan2(prey.f.y - p.y, prey.f.x - p.x)) - 0.16 : Math.PI + 0.55 + breath * 0.06, draw = busy * Math.sin(g.time * 26) * 4;
-      const hand = { x: -6 + Math.cos(a) * (21 + 3 * busy + draw), y: -5 * busy + Math.sin(a) * (21 + 3 * busy + draw) }, root = { x: -6, y: -3 };
-      f.put('haulSaw', hand.x + Math.cos(a) * 13, hand.y + Math.sin(a) * 13, 9, { rot: a, sx: 0.62 });
-      f.limb('haulArm2', root, joint(root, hand, ...ARM, -1), hand, [-21, 14], 8, true, 0.85);
+      const { saw } = this;
+      let turn = SAW.turn + breath * 0.05, to: Pt = { x: SAW.rest.x, y: SAW.rest.y + breath * 0.6 };
+      if (prey) {
+        // Up over the shoulder, and drawn back and forth across them.
+        const at = mine(prey.f.x, prey.f.y), stroke = 5 + Math.sin(g.time * 24) * 6;
+        turn = Math.atan2(at.y - SAW.over.y, at.x - SAW.over.x);
+        to = { x: SAW.over.x + Math.cos(turn) * stroke, y: SAW.over.y + Math.sin(turn) * stroke };
+      }
+      saw.hand.to(to, dt, prey ? 38 : 13, 0.8);
+      saw.turn.to(saw.turn.x + angleTo(saw.turn.x, turn), dt, prey ? 26 : 11, 0.8);
+      const a = saw.turn.x, hand = { x: saw.hand.x, y: saw.hand.y };
+      f.put('haulSaw', hand.x + Math.cos(a) * 24, hand.y + Math.sin(a) * 24, 23, { rot: a, sx: 0.62 });
+      this.arm(f, 'haulArm2', SAW.root, hand, -1);
     }
-    if (gun.pike && g.weapon === 'rifle') {
-      const s = this.latest('stab'), k = s ? s.age : 1, out = s ? (k < 0.3 ? k / 0.3 : 1 - (k - 0.3) / 0.7) : 0;
-      // Out past his own right arm, so that it is seen beside the gun and never mistaken for the hand on it.
-      const hand = { x: 14 + 15 * out, y: 25 - 9 * out + breath * 0.5 * (1 - out) }, root = { x: 0, y: 13 };
-      f.put('haulPike', hand.x + 4 + 34 * out, hand.y, 12, { rot: -0.06 - 0.1 * out, sx: 0.55 + 0.37 * out, sy: 0.85 });
-      f.limb('haulArm1', root, joint(root, hand, ...ARM, 1), hand, [-21, 14], 11, false, 0.85);
+    if (gun.pike) {
+      const { pike } = this, s = this.latest('stab'), out = s && s.age < 0.5 ? 1 : 0, ready = g.weapon === 'rifle' && !g.load, rest = ready ? POLE.ready : POLE.stowed;
+      // It strikes where he aims. At the ready it lies along the gun, though his shoulders are turned from it.
+      const tip = mine(p.x + Math.cos(p.a) * PIKE.reach, p.y + Math.sin(p.a) * PIKE.reach), aim = Math.atan2(tip.y - POLE.out.hand.y, tip.x - POLE.out.hand.x);
+      pike.hand.to(out ? POLE.out.hand : { x: rest.hand.x, y: rest.hand.y + breath * 0.5 }, dt, out ? 46 : 14, 0.82);
+      // The pole runs through the fist, so it goes further than the arm does.
+      pike.slide.to(out ? POLE.out.slide : rest.slide, dt, out ? 46 : 14, 0.82);
+      pike.turn.to(out ? aim : rest.turn + (ready ? clamp(angleTo(f.a, p.a), -0.6, 0.6) : 0), dt, out ? 40 : 12, 0.85);
+      const a = pike.turn.x, d = pike.slide.x, hand = { x: pike.hand.x, y: pike.hand.y };
+      f.put('haulPike', hand.x + Math.cos(a) * d, hand.y + Math.sin(a) * d, 23, { rot: a, sx: 0.8 });
+      this.arm(f, 'haulArm1', POLE.root, hand, 1);
     }
+  }
+  private arm(f: Frame, art: 'haulArm1' | 'haulArm2', root: Pt, hand: Pt, side: number) {
+    // Where it has come through the coat.
+    f.put('crest', root.x, root.y, 20, { rot: Math.PI, sx: 0.3 });
+    f.limb(art, root, joint(root, hand, ...ARM, side), hand, [-21, 14], 24, side < 0);
   }
   above({ gfx: { air }, cam }: Canvas) {
     const { g } = this, p = g.player, reach = g.arsenal.reach;
