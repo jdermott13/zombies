@@ -36,12 +36,12 @@ const away = (f: Foe, g: Game) => Math.hypot(g.player.x - f.x, g.player.y - f.y)
 
 export const INFECTED: Record<Kind, InfectedDef> = {
   shambler: {
-    name: 'Shambler', hp: 4, radius: 12, speed: 62, reach: 30, trigger: 58, lunge: 44, windup: 0.62, damage: 1, glow: 0.5, limit: 24,
+    name: 'Shambler', hp: 4, radius: 12, speed: 62, reach: 30, trigger: 58, lunge: 44, windup: 0.62, damage: 1, glow: 0.36, limit: 24,
     weight: () => 10,
     move(f, g) { return { a: chase(f, g) + Math.sin(f.step * 0.7) * 0.25, speed: this.speed * (0.8 + f.trait * 0.5) }; },
   },
   runner: {
-    name: 'Runner', hp: 3, radius: 11, speed: 205, reach: 28, trigger: 64, lunge: 52, windup: 0.46, damage: 1, glow: 0.5, limit: 8,
+    name: 'Runner', hp: 3, radius: 11, speed: 205, reach: 28, trigger: 64, lunge: 52, windup: 0.46, damage: 1, glow: 0.34, limit: 8,
     weight: (r) => r < 3 ? 0 : Math.min(8, r),
     // Sprints in bursts with a jerky pause between them, which is the moment to hit it.
     move(f, g, dt) {
@@ -51,7 +51,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
     },
   },
   hound: {
-    name: 'Hound', hp: 2, radius: 10, speed: 165, reach: 26, trigger: 72, lunge: 54, windup: 0.5, damage: 1, glow: 0.55, limit: 8,
+    name: 'Hound', hp: 2, radius: 10, speed: 165, reach: 26, trigger: 72, lunge: 54, windup: 0.5, damage: 1, glow: 0.38, limit: 8,
     weight: (r) => r < 5 ? 0 : r % 5 === 0 && !bossRound(r) ? 40 : 4,
     // Circles just outside the light, then lunges.
     move(f, g, dt) {
@@ -68,7 +68,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
     },
   },
   listener: {
-    name: 'Listener', hp: 6, radius: 13, speed: 185, reach: 32, trigger: 70, lunge: 56, windup: 0.52, damage: 2, glow: 0.6, limit: 3,
+    name: 'Listener', hp: 6, radius: 13, speed: 185, reach: 32, trigger: 70, lunge: 56, windup: 0.52, damage: 2, glow: 0.32, limit: 3,
     weight: (r) => r < 6 ? 0 : 3,
     // Blind. It walks until it is close, then creeps until it hears something and charges the place the sound came from.
     move(f, g, dt) {
@@ -93,7 +93,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
   },
   // The boss. Its fight is in boss.ts, so most of this only describes its body.
   haul: {
-    name: 'The Haul', hp: 460, radius: 34, speed: 74, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, glow: 0.55, limit: 1,
+    name: 'The Haul', hp: 460, radius: 34, speed: 74, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, glow: 0.34, limit: 1,
     weight: () => 0,
     move: (f) => ({ a: f.a, speed: 0 }),
   },
