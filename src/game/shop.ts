@@ -1,24 +1,38 @@
 import type { Game } from './game';
-import { UPGRADES, upgradesFor, type UpgradeId, type WeaponId } from './upgrades';
+import { has } from './unlocks';
+import { UPGRADES, fusable, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from './upgrades';
 
-export type StationId = 'bench' | 'grindstone' | 'aid';
+export type StationId = 'bench' | 'grindstone' | 'aid' | 'still';
 export const STATIONS: Record<StationId, { name: string; weapon?: WeaponId }> = {
   bench: { name: 'Workbench', weapon: 'rifle' },
   grindstone: { name: 'Grindstone', weapon: 'hatchet' },
   aid: { name: 'First aid' },
+  still: { name: 'Mutagen Still' },
 };
-const AID = 400, AID_RISE = 200, UPGRADE = 500, UPGRADE_RISE = 100, REROLL = 100;
+const AID = 400, AID_RISE = 200, UPGRADE = 500, UPGRADE_RISE = 100, REROLL = 100, FUSE = 600, FUSE_RISE = 200;
 export const AID_HEALS = 2;
 
 export class Shop {
   private bought = 0;
   aided = 0;
+  private fused = 0;
   private rerolls = 0;
   private round = 0;
   private buds: Partial<Record<StationId, UpgradeId[]>> = {};
   constructor(private g: Game) {}
 
-  price(id: StationId) { return id === 'aid' ? AID + AID_RISE * this.aided : UPGRADE + UPGRADE_RISE * this.bought; }
+  price(id: StationId) { return id === 'aid' ? AID + AID_RISE * this.aided : id === 'still' ? FUSE + FUSE_RISE * this.fused : UPGRADE + UPGRADE_RISE * this.bought; }
+  /** Whether the still is lit. It stands cold on every map until the player has earned it, even partway through a run. */
+  get lit() { return has('still'); }
+  /** What to say about a station on the button, and whether it can't be used now. */
+  sign(id: StationId): { text: string; poor: boolean } {
+    const { name } = STATIONS[id], price = this.price(id);
+    if (id === 'still' && !this.lit) return { text: 'A cold still', poor: true };
+    if (id === 'aid' && this.g.healthy) return { text: `${name}: not hurt`, poor: true };
+    // What goes with what is worth a look even without the scrip.
+    if (id === 'still' && !fusable(this.g.arsenal.owned).length) return { text: `${name}: nothing to fuse yet`, poor: false };
+    return { text: `${name}: ${price} scrip`, poor: this.g.scrip < price };
+  }
   get rerollPrice() {
     if (this.round !== this.g.round) { this.round = this.g.round; this.rerolls = 0; }
     return REROLL * 2 ** this.rerolls;
@@ -48,6 +62,12 @@ export class Shop {
     this.bought++;
     delete this.buds[id];
     this.g.arsenal.add(upgrade);
+    return true;
+  }
+  fuse(id: FusedId) {
+    if (!this.lit || !fusable(this.g.arsenal.owned).includes(id) || !this.pay(this.price('still'))) return false;
+    this.fused++;
+    this.g.arsenal.fuse(id);
     return true;
   }
   reroll(id: StationId) {

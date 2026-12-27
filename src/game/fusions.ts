@@ -1,0 +1,147 @@
+import type { Arsenal } from './arsenal';
+import type { Foe, Game } from './game';
+import { BLADE_LIMIT, CHATTER, HEATS, MAX_VOLLEY, WEIGHTS, WOUNDS } from './upgrades';
+
+/** Fruiting Bodies stop adding clouds here, so they never push out the ones the gun breathes itself. */
+const ROOM = 8;
+/** How far a killing shot, a splinter and a barb will carry, and how far a burst reaches. */
+const CARRY = 150, SPLINTER = 180, LEAP = 170, BLAST = 62, BURST = 46, CLASH = 38;
+/** How long before the same two bodies can be broken against each other again. */
+const CLASH_REST = 0.4;
+
+/** Something to do once the bodies in hand are dealt with, so one death can set off the next without tangling. */
+type Next = { t: 'carry'; x: number; y: number; n: number } | { t: 'bloom'; x: number; y: number } | { t: 'flash'; x: number; y: number } | { t: 'burr'; x: number; y: number; barbs: number };
+/** Something a fusion did, for `still.ts` to draw. */
+export interface Sign { t: 'flash' | 'limbs' | 'clash' | 'burr' | 'bloom'; x: number; y: number; tx?: number; ty?: number }
+
+/**
+ * What fused upgrades add. The arsenal calls in here whenever something is touched, dragged or killed, whatever did it.
+ * What it sends flying is a shot like any other. Everything else only wounds: it never staggers, shoves or stops an attack.
+ */
+export class Fusions {
+  signs: Sign[] = [];
+  /** Counts of what each one did, for tests. */
+  readonly tally = { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, limbs: 0, undertow: 0 };
+  private next: Next[] = [];
+  /** Set while a fusion's own shots land, so they never set themselves off. */
+  private busy = false;
+  private taste = 0;
+  /** Bodies the swing under way has gone through. */
+  private through = 0;
+  private heats = new WeakMap<Foe, number>();
+  private clashed = new WeakMap<Foe, number>();
+
+  constructor(private g: Game, private w: Arsenal) {}
+
+  private sign(s: Sign) { if (this.signs.length < 24) this.signs.push(s); }
+  private around(x: number, y: number, range: number, not?: Foe) {
+    return this.g.foes.filter((f) => f !== not && Math.hypot(f.x - x, f.y - y) < range + (f.haul ? 30 : 0) && this.g.arena.clear(x, y, f.x, f.y)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+  }
+  /** A wound no one flinches from. */
+  private wound(f: Foe, n: number, x: number, y: number, blade: boolean) { this.g.damage(f, { n, a: Math.atan2(f.y - y, f.x - x), zone: 'body', side: 0, blade, light: true }); }
+
+  update() {
+    for (const q of this.next.splice(0)) this.act(q);
+  }
+  private act(q: Next) {
+    const { g, w } = this, { fused, pitch } = w.gun;
+    if (q.t === 'carry') {
+      const [f] = this.around(q.x, q.y, CARRY);
+      if (!f) return;
+      this.tally.carry++;
+      w.mark('bullet', [q.x, q.y, f.x, f.y]);
+      this.quietly(() => w.hit(f, q.n, Math.atan2(f.y - q.y, f.x - q.x)));
+    } else if (q.t === 'bloom') {
+      if (w.clouds.length >= ROOM) return;
+      this.tally.bloom++;
+      this.sign({ t: 'bloom', x: q.x, y: q.y });
+      w.breathe(q.x, q.y, 0, 0, 0.2 + 0.25 * fused.bloom);
+    } else if (q.t === 'flash') {
+      this.tally.flash++;
+      this.sign({ t: 'flash', x: q.x, y: q.y });
+      g.emit({ t: 'fx', name: 'ignite', x: q.x, y: q.y });
+      for (const f of this.around(q.x, q.y, BLAST)) {
+        // It leaves them burning, so the next to die goes up as well.
+        f.burn = Math.max(f.burn, 1.2);
+        f.heat = Math.max(f.heat, 0.8 + 0.8 * pitch);
+        this.wound(f, 2 + 2 * fused.flash, q.x, q.y, false);
+      }
+    } else for (const f of this.around(q.x, q.y, LEAP).slice(0, fused.burr + 1)) {
+      this.tally.burr++;
+      this.sign({ t: 'burr', x: q.x, y: q.y, tx: f.x, ty: f.y });
+      f.barbs = Math.max(f.barbs, Math.min(6 + 6 * w.gun.barbs, f.barbs + q.barbs));
+      this.wound(f, 0.4 * fused.burr * q.barbs, q.x, q.y, false);
+    }
+  }
+  private quietly(fn: () => void) { const was = this.busy; this.busy = true; fn(); this.busy = was; }
+
+  // --- gun ---
+  /** Anything from the gun has touched a body: a shot, a beam, or a moment inside a cloud. */
+  touched(f: Foe, n: number) {
+    const { w } = this, { fused } = w.gun;
+    if (this.busy) return;
+    if (fused.splinter) {
+      const [to] = this.around(f.x, f.y, SPLINTER, f);
+      if (to) { this.tally.splinter++; this.quietly(() => w.throw('shard', f.x, f.y, Math.atan2(to.y - f.y, to.x - f.x), SPLINTER + 20, n * (0.1 + 0.2 * fused.splinter))); }
+    }
+    // One mouthful at a time: a wound that would have earned several earns the most it can hold.
+    if (fused.chatter && (this.taste += Math.min(n, CHATTER)) >= CHATTER) {
+      this.taste -= CHATTER;
+      this.tally.chatter++;
+      const p = this.g.player, teeth = Math.min(MAX_VOLLEY, 2 + fused.chatter), power = 1 + 0.25 * Math.max(0, fused.chatter + 2 - MAX_VOLLEY);
+      this.quietly(() => { for (let i = 0; i < teeth; i++) w.tooth(p.a + (i - (teeth - 1) / 2) * 0.17, power); });
+    }
+  }
+
+  // --- blade ---
+  /** A new swing, bite, charge or echo starts with no weight behind it. */
+  swing() { this.through = 0; }
+  /** How much harder a cut lands on this body, before it does. `extra` is for spray, which adds no weight of its own. */
+  edge(f: Foe, extra: boolean) {
+    const { blade } = this.w, { wound, millstone } = blade.fused;
+    const k = (wound ? 1 + 0.05 * wound * Math.min(WOUNDS, f.bleed / blade.bleed) : 1) * (millstone ? 1 + 0.15 * millstone * Math.min(WEIGHTS, this.through) : 1);
+    if (!extra) this.through++;
+    return k;
+  }
+  /** A cut has landed. `limb` is whether something came off. */
+  cut(f: Foe, x: number, y: number, n: number, power: number, limb: boolean) {
+    const { blade } = this.w, { limbs, heat } = blade.fused, p = this.g.player;
+    if (heat && f.scorch > 0) this.heats.set(f, Math.min(HEATS, (this.heats.get(f) ?? 0) + Math.min(1, power)));
+    if (!limbs || !limb) return;
+    this.tally.limbs++;
+    this.sign({ t: 'limbs', x, y });
+    for (const o of this.around(x, y, BURST, f)) if (Math.hypot(o.x - p.x, o.y - p.y) < BLADE_LIMIT) this.wound(o, n * (0.2 + 0.25 * limbs), x, y, true);
+  }
+  /** How much hotter this body burns than the hatchet alone would make it. */
+  fire(f: Foe) {
+    const { heat } = this.w.blade.fused;
+    if (!heat) return 1;
+    if (f.scorch <= 0) { this.heats.delete(f); return 1; }
+    return 1 + 0.25 * heat * (this.heats.get(f) ?? 0);
+  }
+  /** How hot a body is, from 0 to 1, for drawing. */
+  glow(f: Foe) { return this.w.blade.fused.heat && f.scorch > 0 ? (this.heats.get(f) ?? 0) / HEATS : 0; }
+  dragged(f: Foe) {
+    const { g } = this, { undertow } = this.w.blade.fused, p = g.player;
+    if (!undertow) return;
+    const near = (o: Foe) => Math.hypot(o.x - p.x, o.y - p.y) < BLADE_LIMIT, rested = (o: Foe) => g.time - (this.clashed.get(o) ?? -9) > CLASH_REST;
+    if (!near(f) || !rested(f)) return;
+    const [o] = this.around(f.x, f.y, CLASH, f);
+    if (!o || !near(o)) return;
+    this.tally.undertow++;
+    this.clashed.set(f, g.time);
+    this.sign({ t: 'clash', x: (f.x + o.x) / 2, y: (f.y + o.y) / 2 });
+    const n = 1.2 * undertow, { x, y } = f;
+    this.wound(f, n, o.x, o.y, true);
+    this.wound(o, n, x, y, true);
+  }
+
+  // --- deaths ---
+  killed(f: Foe, blade: boolean) {
+    const { fused } = this.w.gun, { x, y } = f;
+    if (!blade && fused.carry) this.next.push({ t: 'carry', x, y, n: Math.min(12, -f.hp) + 2 * fused.carry });
+    if (!blade && fused.bloom) this.next.push({ t: 'bloom', x, y });
+    if (fused.flash && f.burn + f.scorch > 0) this.next.push({ t: 'flash', x, y });
+    if (fused.burr && f.barbs >= 0.5) this.next.push({ t: 'burr', x, y, barbs: f.barbs });
+  }
+}

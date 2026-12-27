@@ -44,7 +44,7 @@ const reach = (round: number) => ({ round, goal: `Reach round ${round}`, earned:
 
 /** To add an unlock, write an entry here, and ask `has` wherever it matters. */
 export const UNLOCKS: Record<UnlockId, Unlock> = {
-  still: { ...reach(5), name: 'Mutagen Still', text: 'A station that fuses two upgrades into a new one.', ready: false },
+  still: { ...reach(5), name: 'Mutagen Still', text: 'A station on every map that fuses two upgrades into a new one.', ready: true },
   fellingAxe: { name: 'Felling axe', text: 'A two-handed axe you can start with instead of the hatchet.', goal: `Sever ${LIMBS} arms and legs`, ready: false, earned: (_, f) => f.limbs >= LIMBS, count: (f) => [Math.min(LIMBS, f.limbs), LIMBS] },
   nailGun: { name: 'Nail gun', text: 'A slow, heavy gun you can start with instead of the rifle.', goal: 'Clear a round using only the blade', ready: false, earned: (r) => r.bladeRound },
   contracts: { name: 'Contracts', text: 'Run rules you can take on for rarer upgrades.', goal: 'Escape', ready: false, earned: (r) => r.escaped },

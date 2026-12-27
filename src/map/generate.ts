@@ -340,7 +340,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   };
   map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, rng);
   for (const s of map.stations) {
-    const wide = s.id === 'bench' ? [43, 17] : s.id === 'grindstone' ? [23, 20] : [21, 14];
+    const wide = s.id === 'bench' ? [43, 17] : s.id === 'grindstone' ? [23, 20] : s.id === 'still' ? [48, 27] : [21, 14];
     blocks.push({ kind: s.id, x: s.x, y: s.y, r: 0, hw: wide[0], hh: wide[1], a: s.a ?? 0, low: true });
   }
   // The run begins outside the front door.
@@ -429,7 +429,7 @@ function choke(l: Link, t: Terrain, blocks: Block[], land: Land, bridge: boolean
   return best;
 }
 
-/** One station within a single blockage, the other further out, and first aid wherever the map keeps it. */
+/** One station within a single blockage, the other further out, first aid wherever the map keeps it, and the still far from all of them. */
 function stock(pack: MapPack, places: { id: string; spots: (Pt & { a: number; only?: string })[] }[], depth: Map<string, number>, rng: Rng): Station[] {
   const pick = <T,>(v: T[]) => v[Math.floor(rng.next() * v.length)], out: Station[] = [];
   const spots = (ok: (id: string) => boolean, only?: string) => places.filter((p) => ok(p.id)).flatMap((p) => p.spots.filter((s) => s.only === only).map((s) => ({ ...s, place: p.id })));
@@ -440,6 +440,10 @@ function stock(pack: MapPack, places: { id: string; spots: (Pt & { a: number; on
   const spread = (v: typeof close) => { const place = pick([...new Set(v.map((q) => q.place))]); return pick(v.filter((q) => q.place === place)); };
   const a = spread(close), b = spread(far), aid = pick(spots(() => true, 'aid'));
   out.push({ id: upgrades[0], x: a.x, y: a.y, a: a.a }, { id: upgrades[1], x: b.x, y: b.y, a: b.a }, { id: 'aid', x: aid.x, y: aid.y, a: aid.a });
+  // Chosen last, so everything else stays where it was. It wants a place to itself far out, then any place to itself, then any free spot.
+  const open = [...far, ...close].filter((q) => out.every((s) => Math.hypot(s.x - q.x, s.y - q.y) > 170)), alone = open.filter((q) => q.place !== a.place && q.place !== b.place);
+  const still = [alone.filter((q) => far.includes(q)), alone, open].find((v) => v.length);
+  if (still) { const s = spread(still); out.push({ id: 'still', x: s.x, y: s.y, a: s.a }); }
   return out;
 }
 

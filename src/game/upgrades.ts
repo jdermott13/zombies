@@ -21,6 +21,8 @@ export interface GunBuild {
   barbs: number;
   shards: number;
   shardPower: number;
+  /** What fusions add, by how many of each are owned. `fusions.ts` does the work. */
+  fused: Record<GunFusion, number>;
 }
 export interface BladeBuild {
   form: 'swing' | 'saw' | 'rush';
@@ -44,7 +46,13 @@ export interface BladeBuild {
   maim: number;
   /** Raises the swing after a kill. */
   harvest: number;
+  /** How many swings one kill feeds. */
+  fed: number;
+  fused: Record<BladeFusion, number>;
 }
+
+type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr';
+type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'heat';
 
 interface Base {
   name: string;
@@ -67,6 +75,10 @@ export const BLADE_LIMIT = 105;
 /** More projectiles than this become damage instead, so a huge build never slows the phone or wastes a purchase. */
 export const MAX_PELLETS = 5;
 export const MAX_TEETH = 3;
+/** Teeth in one mouthful of Chatterjaw, and the damage that earns one. */
+export const MAX_VOLLEY = 5, CHATTER = 12;
+/** How far the hatchet's fusions can build up. */
+export const WOUNDS = 10, WEIGHTS = 6, HEATS = 8;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const times = (n: number) => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
@@ -77,7 +89,7 @@ const over = (n: number, limit: number, each: number, what: string) => n > limit
  * Upgrades combine by layer, never by pair: each one changes its own part of the build, and every form reads the whole build.
  * To add one, write an entry here. The pair tests pick it up by themselves.
  */
-export const UPGRADES = {
+const PLAIN = {
   // --- rifle ---
   hotLoads: { weapon: 'rifle', name: 'Hot Loads', layer: 'numbers', text: 'More damage and more kick.', tint: [0.75, 0.3, 0.12], level: (n) => `+${45 * n}% damage`, apply(b, n) { b.add += 0.9 * n; b.kick += n; } },
   greasedBolt: { weapon: 'rifle', name: 'Greased Bolt', layer: 'numbers', text: 'Fires faster.', tint: [0.5, 0.45, 0.2], level: (n) => `Fires ${35 * n}% faster`, apply(b, n) { b.rate *= 1 + 0.35 * n; } },
@@ -89,8 +101,8 @@ export const UPGRADES = {
   pitchRounds: { weapon: 'rifle', name: 'Pitch Rounds', layer: 'hit', text: 'Shots splash burning pitch that stays on the ground.', tint: [0.85, 0.4, 0.1], level: (n) => `Burns for ${(0.8 + 0.8 * n).toFixed(1)} damage a second`, apply(b, n) { b.pitch += n; } },
   barbedShot: { weapon: 'rifle', name: 'Barbed Shot', layer: 'hit', text: 'Barbs stay in the wound and tear as it moves. Swap weapons to rip them all out.', tint: [0.55, 0.2, 0.15], level: (n) => `${plural(n, 'barb')} a hit, up to ${6 + 6 * n} in one body`, apply(b, n) { b.barbs += n; } },
   boneShrapnel: { weapon: 'rifle', name: 'Bone Shrapnel', layer: 'kill', text: 'Bodies you shoot dead burst into bone shards.', tint: [0.8, 0.76, 0.66], level: (n) => `${Math.min(12, 3 + 3 * n)} shards a body${over(n, 3, 35, 'shard damage')}`, apply(b, n) { b.shards += Math.min(12, 3 + 3 * n); b.shardPower = 1 + 0.35 * Math.max(0, n - 3); } },
-  arcLamp: { weapon: 'rifle', name: 'Arc Lamp', layer: 'form', text: 'The rifle burns a continuous beam. Hold to fire.', tint: [0.9, 0.75, 0.4], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% rifle damage` : 'Beam instead of bullets'}`, apply(b, n) { b.lamp = n; b.power *= 1 + 0.35 * (n - 1); } },
-  sporeLung: { weapon: 'rifle', name: 'Spore Lung', layer: 'form', text: 'The rifle breathes a cloud that rots everything inside it.', tint: [0.55, 0.6, 0.3], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% rifle damage` : 'Clouds instead of bullets'}`, apply(b, n) { b.lung = n; b.power *= 1 + 0.35 * (n - 1); } },
+  arcLamp: { weapon: 'rifle', name: 'Arc Lamp', layer: 'form', text: 'The gun burns a continuous beam. Hold to fire.', tint: [0.9, 0.75, 0.4], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% gun damage` : 'Beam instead of bullets'}`, apply(b, n) { b.lamp = n; b.power *= 1 + 0.35 * (n - 1); } },
+  sporeLung: { weapon: 'rifle', name: 'Spore Lung', layer: 'form', text: 'The gun breathes a cloud that rots everything inside it.', tint: [0.55, 0.6, 0.3], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% gun damage` : 'Clouds instead of bullets'}`, apply(b, n) { b.lung = n; b.power *= 1 + 0.35 * (n - 1); } },
   // --- hatchet ---
   whetstone: { weapon: 'hatchet', name: 'Whetstone', layer: 'numbers', text: 'More damage.', tint: [0.6, 0.62, 0.66], level: (n) => `+${45 * n}% damage`, apply(b, n) { b.add += 1.125 * n; } },
   longHaft: { weapon: 'hatchet', name: 'Long Haft', layer: 'numbers', text: 'A little more reach, heavier hits, slower swing.', tint: [0.42, 0.28, 0.15], level: (n) => `+${Math.min(3, n) * 10}% reach, +${35 * n}% damage, 15% slower`, apply(b, n) { b.reach += 4.6 * Math.min(3, n); b.add += 0.875 * n; b.rate *= 0.85; } },
@@ -102,19 +114,66 @@ export const UPGRADES = {
   sparkingSteel: { weapon: 'hatchet', name: 'Sparking Steel', layer: 'hit', text: 'Cuts set the infected alight, and the fire spreads by touch.', tint: [0.95, 0.6, 0.2], level: (n) => `Burns for ${(0.8 + 0.6 * n).toFixed(1)} damage a second`, apply(b, n) { b.spark += n; } },
   butcher: { weapon: 'hatchet', name: 'Butcher', layer: 'hit', text: 'Takes limbs and heads far more often. No arms means less reach, no legs means crawling.', tint: [0.5, 0.06, 0.06], level: (n) => `Takes a limb or head ${n > 1 ? '9' : '8'} times in 10, and those cuts do +${50 * n}% damage`, apply(b, n) { b.sever = n > 1 ? 0.9 : 0.8; b.maim = 0.5 * n; } },
   redHarvest: { weapon: 'hatchet', name: 'Red Harvest', layer: 'kill', text: 'A kill makes your next swing hit much harder, if it comes within four seconds.', tint: [0.7, 0.08, 0.1], level: (n) => `+${60 * n}% damage on the next swing after a kill`, apply(b, n) { b.harvest += n; } },
-  chainsaw: { weapon: 'hatchet', name: 'Chainsaw', layer: 'form', text: 'Hold to grind instead of swinging. The chain catches for a moment in whatever it kills.', tint: [0.7, 0.35, 0.1], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% hatchet damage` : 'Grinds instead of swinging'}`, apply(b, n) { b.saw = n; b.power *= 1 + 0.35 * (n - 1); } },
-  headlong: { weapon: 'hatchet', name: 'Headlong', layer: 'form', text: 'Every swing is a heavy charge that cuts all you pass. It leaves you slow until the next.', tint: [0.55, 0.5, 0.42], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% hatchet damage` : 'Charges instead of swinging, +70% damage'}`, apply(b, n) { b.rush = n; b.power *= 1 + 0.35 * (n - 1); } },
+  chainsaw: { weapon: 'hatchet', name: 'Chainsaw', layer: 'form', text: 'Hold to grind instead of swinging. The chain catches for a moment in whatever it kills.', tint: [0.7, 0.35, 0.1], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% blade damage` : 'Grinds instead of swinging'}`, apply(b, n) { b.saw = n; b.power *= 1 + 0.35 * (n - 1); } },
+  headlong: { weapon: 'hatchet', name: 'Headlong', layer: 'form', text: 'Every swing is a heavy charge that cuts all you pass. It leaves you slow until the next.', tint: [0.55, 0.5, 0.42], level: (n) => `${n > 1 ? `+${35 * (n - 1)}% blade damage` : 'Charges instead of swinging, +70% damage'}`, apply(b, n) { b.rush = n; b.power *= 1 + 0.35 * (n - 1); } },
 } satisfies Record<string, Upgrade>;
-export type UpgradeId = keyof typeof UPGRADES;
-export const ALL = Object.keys(UPGRADES) as UpgradeId[];
+type PlainId = keyof typeof PLAIN;
+
+/**
+ * What the Mutagen Still makes. Each upgrade has exactly one partner, so what goes with what never has to be looked up.
+ * A fusion still counts as one of each upgrade it was made from, so fusing never costs anything already owned. On top it adds one
+ * new effect, and only that is in `level` and `apply`. The effects live in fusions.ts. They react to touches and kills, so every form and
+ * every weapon has them. The hatchet's keep the hatchet's two rules above.
+ */
+const FUSED = {
+  // --- rifle ---
+  carryThrough: { weapon: 'rifle', of: ['hotLoads', 'railSpikes'], name: 'Carry Through', layer: 'kill', text: 'The force left over from a killing shot goes on into the nearest body.', tint: [0.8, 0.42, 0.2], level: (n) => `Whatever was left over, plus ${2 * n} damage`, apply(b, n) { b.fused.carry = n; } },
+  chatterjaw: { weapon: 'rifle', of: ['greasedBolt', 'secondMouth'], name: 'Chatterjaw', layer: 'hit', text: 'The mouth gets a taste for it. The more you wound, the more it spits.', tint: [0.8, 0.62, 0.3], level: (n) => `${plural(Math.min(MAX_VOLLEY, 2 + n), 'extra tooth', 'extra teeth')} for every ${CHATTER} damage you deal${over(n, MAX_VOLLEY - 2, 25, 'damage on those')}`, apply(b, n) { b.fused.chatter = n; } },
+  splinterfire: { weapon: 'rifle', of: ['splitBarrel', 'ricochet'], name: 'Splinterfire', layer: 'hit', text: 'Every hit breaks a splinter loose, and it flies into the nearest other body.', tint: [0.7, 0.72, 0.78], level: (n) => `Splinters hit ${10 + 20 * n}% as hard as the shot`, apply(b, n) { b.fused.splinter = n; } },
+  fruitingBodies: { weapon: 'rifle', of: ['homingSpores', 'sporeLung'], name: 'Fruiting Bodies', layer: 'kill', text: 'Whatever you shoot dead bursts into a small cloud that rots the rest.', tint: [0.62, 0.75, 0.35], level: (n) => `Clouds ${20 + 25 * n}% as strong as a full breath`, apply(b, n) { b.fused.bloom = n; } },
+  flashover: { weapon: 'rifle', of: ['pitchRounds', 'arcLamp'], name: 'Flashover', layer: 'kill', text: 'Anything that dies burning goes up all at once, whichever weapon lit it.', tint: [1, 0.55, 0.15], level: (n) => `${2 + 2 * n} damage to everything close by`, apply(b, n) { b.fused.flash = n; } },
+  burrs: { weapon: 'rifle', of: ['barbedShot', 'boneShrapnel'], name: 'Burrs', layer: 'kill', text: 'When a body dies with barbs in it, they leap into the ones nearby.', tint: [0.72, 0.5, 0.38], level: (n) => `Into the ${n + 1} nearest, each barb doing ${(0.4 * n).toFixed(1)} damage as it lands`, apply(b, n) { b.fused.burr = n; } },
+  // --- hatchet ---
+  openWounds: { weapon: 'hatchet', of: ['whetstone', 'rust'], name: 'Open Wounds', layer: 'hit', text: 'The more a body is bleeding, the deeper the next cut goes.', tint: [0.68, 0.2, 0.14], level: (n) => `+${5 * n}% damage for each cut still bleeding, up to ${WOUNDS}`, apply(b, n) { b.fused.wound = n; } },
+  millstone: { weapon: 'hatchet', of: ['longHaft', 'fullTurn'], name: 'Millstone', layer: 'pattern', text: 'A swing gathers weight with every body it goes through.', tint: [0.56, 0.48, 0.36], level: (n) => `+${15 * n}% damage for each body it has already cut, up to ${WEIGHTS}`, apply(b, n) { b.fused.millstone = n; } },
+  grudge: { weapon: 'hatchet', of: ['secondEdge', 'redHarvest'], name: 'Grudge', layer: 'kill', text: 'A kill feeds more than the next swing.', tint: [0.78, 0.3, 0.34], level: (n) => `A kill feeds the next ${n + 1} swings, for ${4 + n} seconds`, apply(b, n) { b.fed = 1 + n; } },
+  redRuin: { weapon: 'hatchet', of: ['redSpray', 'butcher'], name: 'Red Ruin', layer: 'hit', text: 'A limb or head coming off bursts over whatever stands beside it.', tint: [0.85, 0.08, 0.1], level: (n) => `The burst hits ${20 + 25 * n}% as hard as the cut`, apply(b, n) { b.fused.limbs = n; } },
+  undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
+  whiteHeat: { weapon: 'hatchet', of: ['sparkingSteel', 'chainsaw'], name: 'White Heat', layer: 'hit', text: 'Every cut into a burning body makes its fire hotter, until it goes out.', tint: [1, 0.82, 0.55], level: (n) => `Its fire does +${25 * n}% for each cut, up to ${HEATS}`, apply(b, n) { b.fused.heat = n; } },
+} satisfies Record<string, Upgrade & { of: readonly [PlainId, PlainId] }>;
+export type FusedId = keyof typeof FUSED;
+export type UpgradeId = PlainId | FusedId;
+/** Everything that can be owned. */
+export const UPGRADES: Record<UpgradeId, Upgrade> = { ...PLAIN, ...FUSED };
+/** What the stations offer. Fused upgrades only come from the still. */
+export const ALL = Object.keys(PLAIN) as PlainId[];
+export const FUSIONS = Object.keys(FUSED) as FusedId[];
 export const upgradesFor = (w: WeaponId) => ALL.filter((id) => UPGRADES[id].weapon === w);
+export const fusionsFor = (w: WeaponId) => FUSIONS.filter((id) => UPGRADES[id].weapon === w);
+/** The two upgrades a fusion is made from, or nothing if it isn't one. */
+export const partsOf = (id: UpgradeId): readonly [PlainId, PlainId] | undefined => id in FUSED ? FUSED[id as FusedId].of : undefined;
+/** The one fusion an upgrade goes into. */
+export const fusionOf = (id: UpgradeId) => FUSIONS.find((f) => FUSED[f].of.some((o) => o === id));
+/** How many of an upgrade are at work, counting the ones inside fusions. */
+export const stacks = (owned: readonly UpgradeId[], id: UpgradeId) => owned.reduce((n, o) => n + (o === id || partsOf(o)?.some((q) => q === id) ? 1 : 0), 0);
+/** The fusions that could be made right now, from upgrades that aren't part of one already. */
+export const fusable = (owned: readonly UpgradeId[]) => FUSIONS.filter((id) => FUSED[id].of.every((o) => owned.includes(o)));
+/** Swaps one of each part for the fusion, in the place that keeps whichever form was leading in the lead. */
+export function fuse(owned: UpgradeId[], id: FusedId) {
+  const [a, b] = FUSED[id].of, i = owned.indexOf(a), j = owned.indexOf(b);
+  if (i < 0 || j < 0) return false;
+  const at = UPGRADES[a].layer === 'form' ? i : UPGRADES[b].layer === 'form' ? j : Math.min(i, j);
+  owned[at] = id;
+  owned.splice(at === i ? j : i, 1);
+  return true;
+}
 
 /** Builds both weapons from everything owned, in the order it was bought: the newest form leads. */
 export function compile(owned: readonly UpgradeId[]) {
-  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1 };
-  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0 };
+  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0 } };
+  const blade: BladeBuild = { form: 'swing', saw: 0, rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, heat: 0 } };
   const count = new Map<UpgradeId, number>();
-  for (const id of owned) {
+  for (const id of owned.flatMap((o): UpgradeId[] => [...partsOf(o) ?? [], o])) {
     count.set(id, (count.get(id) ?? 0) + 1);
     if (id === 'arcLamp') gun.form = 'lamp';
     else if (id === 'sporeLung') gun.form = 'lung';
@@ -122,7 +181,7 @@ export function compile(owned: readonly UpgradeId[]) {
     else if (id === 'headlong') blade.form = 'rush';
   }
   for (const [id, n] of count) {
-    const u: Upgrade = UPGRADES[id];
+    const u = UPGRADES[id];
     if (u.weapon === 'rifle') u.apply(gun, n); else u.apply(blade, n);
   }
   return { gun, blade };

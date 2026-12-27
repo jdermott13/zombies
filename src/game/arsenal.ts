@@ -2,7 +2,8 @@ import { TAU, angleTo, turn } from '../core/math';
 import type { Foe, Game, Limb } from './game';
 import { BEHEAD } from './boss';
 import { girth } from './infected';
-import { UPGRADES, compile, type UpgradeId } from './upgrades';
+import { Fusions } from './fusions';
+import { UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
 
 export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 1, loud: 620 };
 export const HATCHET = { damage: 2.5, every: 0.42, reach: 46, arc: 1.05, drag: 0.32 };
@@ -34,7 +35,7 @@ export interface Path { kind: PathKind; pts: number[]; life: number }
 export interface Cloud { x: number; y: number; vx: number; vy: number; r: number; life: number; tick: number; zap: number; power: number; met: Set<Foe> }
 /** Burning pitch on the ground. */
 export interface Patch { x: number; y: number; r: number; life: number; tick: number }
-interface TraceOptions { kind: PathKind; range: number; damage: number; bend?: number; stop?: number; push?: number; body?: boolean }
+interface TraceOptions { kind: PathKind; range: number; damage: number; bend?: number; stop?: number; push?: number; body?: boolean; /** Goes from body to body instead of through them, so whatever would have pierced glances once more. */ glance?: boolean }
 
 /** Both weapons and everything they throw. It reads the compiled build only, so any mix of upgrades works. */
 export class Arsenal {
@@ -56,6 +57,9 @@ export class Arsenal {
   patches: Patch[] = [];
   /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
   readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0 };
+  readonly fusions: Fusions;
+  /** Swings the last kill still feeds. */
+  private fed = 0;
   private dash?: { a: number; round: boolean; m: number; met: Map<Foe, number>; t: number };
   private echoes: { t: number; a: number; round: boolean; power: number }[] = [];
   private bursts: { x: number; y: number; depth: number }[] = [];
@@ -66,11 +70,16 @@ export class Arsenal {
   /** Whether the swing under way has touched the boss. */
   private bit = false;
 
-  constructor(private g: Game) {}
+  constructor(private g: Game) { this.fusions = new Fusions(g, this); }
 
   add(id: UpgradeId) {
     this.owned.push(id);
     Object.assign(this, compile(this.owned));
+  }
+
+  /** Swaps one of each part for the fusion they make. */
+  fuse(id: FusedId) {
+    if (fuse(this.owned, id)) Object.assign(this, compile(this.owned));
   }
 
   attack() {
@@ -91,6 +100,7 @@ export class Arsenal {
     for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, e.round, e.power, HATCHET.arc, true); this.bit = bit; if (e.round) this.spinning = SPIN; }
     this.echoes = this.echoes.filter((e) => e.t > 0);
     this.burst();
+    this.fusions.update();
     this.moveClouds(dt);
     this.carry(dt);
     this.smoulder(dt);
@@ -135,9 +145,13 @@ export class Arsenal {
   }
   private spit() {
     const { g, gun } = this, p = g.player;
-    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power * gun.bite });
+    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.tooth(p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05));
   }
-  private breathe(x: number, y: number, a: number, speed: number, power: number) {
+  tooth(a: number, power = 1) {
+    const { gun } = this, p = this.g.player;
+    this.trace(p.x, p.y, a, { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power * gun.bite * power });
+  }
+  breathe(x: number, y: number, a: number, speed: number, power: number) {
     const { gun } = this;
     if (this.clouds.length >= MAX_CLOUDS) this.clouds.shift();
     this.clouds.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r: 34 * (1 + 0.1 * gun.pierce), life: 2.2 + 0.35 * gun.bounce, tick: 0, zap: 0.2, power: power * gun.power, met: new Set() });
@@ -149,7 +163,7 @@ export class Arsenal {
    */
   private trace(x: number, y: number, a: number, o: TraceOptions) {
     const { g, gun } = this, pts = [x, y], met = new Set<Foe>();
-    let left = o.range, pierce = gun.pierce, bounce = gun.bounce, damage = o.damage;
+    let left = o.range, pierce = o.glance ? 0 : gun.pierce, bounce = gun.bounce + (o.glance ? gun.pierce : 0), damage = o.damage;
     const bend = gun.homing;
     for (let guard = 0; left > 0.5 && guard < 80; guard++) {
       if (bend) {
@@ -216,7 +230,12 @@ export class Arsenal {
     if (gun.barbs) f.barbs = Math.min(6 + 6 * gun.barbs, f.barbs + gun.barbs * (hot || soak < 1 ? 0.34 : 1));
     if (hot) { f.burn = Math.max(f.burn, 0.5); f.heat = Math.max(f.heat, 0.4); }
     this.g.damage(f, { n, a, zone, side, blade: false, push });
+    this.fusions.touched(f, n);
   }
+  // What fused upgrades may set off by themselves.
+  hit(f: Foe, n: number, a: number) { this.shot(f, n, a, 'body', 0, false); }
+  mark(kind: PathKind, pts: number[]) { this.show(kind, pts); }
+  throw(kind: PathKind, x: number, y: number, a: number, range: number, damage: number) { this.trace(x, y, a, { kind, range, damage, push: 20, glance: true }); }
 
   // --- clouds ---
   private moveClouds(dt: number) {
@@ -240,7 +259,7 @@ export class Arsenal {
           const a = Math.atan2(f.y - c.y, f.x - c.x), n = (0.7 + gun.add * 0.3) * c.power * (f.haul ? 1.4 : 1);
           // The first breath staggers like any shot. After that it only rots, and rot doesn't stop an attack.
           if (!c.met.has(f)) { c.met.add(f); this.shot(f, n, a, 'body', 0, false, 60); }
-          else { this.soak(f); g.damage(f, { n, a, zone: 'body', side: 0, blade: false, dot: true }); }
+          else { this.soak(f); g.damage(f, { n, a, zone: 'body', side: 0, blade: false, dot: true }); this.fusions.touched(f, n); }
           f.rot = 0.4;
         }
       }
@@ -271,10 +290,10 @@ export class Arsenal {
     const { blade } = this;
     for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: ECHO * i, a, round, power: power * blade.echoPower });
   }
-  /** The strength of a whole swing. A kill just before it is spent here, once. */
+  /** The strength of a whole swing. A kill just before it is spent here: once, unless a fusion makes it last. */
   private might() {
     const m = this.harvest > 0 ? 1 + 0.6 * this.blade.harvest : 1;
-    this.harvest = 0;
+    if (--this.fed <= 0) this.harvest = 0;
     return m;
   }
 
@@ -320,6 +339,7 @@ export class Arsenal {
     p.rushA = p.a;
     p.rushSpeed = RUSH_SPEED;
     this.dash = { a: p.a, round, m: RUSH_POWER * this.might(), met: new Map(), t: 0 };
+    this.fusions.swing();
     this.tally.rushes++;
     g.emit({ t: 'fx', name: 'rush', x: p.x, y: p.y });
   }
@@ -350,6 +370,7 @@ export class Arsenal {
   private cut(a: number, round: boolean, power: number, arc = HATCHET.arc, light = false) {
     const { g, blade } = this, p = g.player, reach = this.reach;
     let hit = false;
+    this.fusions.swing();
     const inside = (x: number, y: number, r: number) => {
       const d = Math.hypot(x - p.x, y - p.y);
       return d < reach + r && (round || d < 16 || Math.abs(angleTo(a, Math.atan2(y - p.y, x - p.x))) < arc);
@@ -376,6 +397,7 @@ export class Arsenal {
     const p = this.g.player, d = Math.hypot(p.x - f.x, p.y - f.y);
     this.tally.pulls++;
     f.hooked = 1;
+    this.fusions.dragged(f);
     if (d < 34 || f.lunge > 0) return;
     const v = Math.min(d * 5, 120 + 70 * this.blade.hook) * k;
     f.vx = (p.x - f.x) / d * v;
@@ -385,13 +407,15 @@ export class Arsenal {
   private slash(f: Foe, power: number, a: number, spray = false, light = spray) {
     const { g, blade } = this, roll = g.rng.next(), s = blade.sever * Math.min(1, power + 0.1);
     const zone: Limb | 'body' = roll > s ? 'body' : f.kind === 'hound' ? 'leg' : roll < s * (blade.maim ? 0.28 : 0.22) ? 'head' : roll < s * 0.65 ? 'arm' : 'leg';
+    const edge = this.fusions.edge(f, spray), { arms, legs } = f, stood = f.hp > 0;
     if (blade.bleed) f.bleed = Math.min(10 * blade.bleed, f.bleed + blade.bleed * Math.max(0.3, power));
     if (blade.spark) this.scorch(f, 2);
     if (!spray) this.tally.touches++;
     const { x, y } = f;
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
-    const n = (HATCHET.damage + blade.add) * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
+    const n = (HATCHET.damage + blade.add) * blade.power * power * edge * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
     g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power), light });
+    this.fusions.cut(f, x, y, n, power, stood && (f.haul ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));
     if (blade.hook && !spray) this.pull(f, 0.8);
     if (blade.spray && !spray) this.spurt(f, x, y, a, power);
   }
@@ -440,7 +464,7 @@ export class Arsenal {
       if (f.burn + f.scorch + f.bleed + f.barbs <= 0 || (f.ache -= dt) > 0) continue;
       f.ache = 0.25;
       if (f.scorch > 0.7) for (const o of g.foes) if (o !== f && o.scorch <= 0 && Math.hypot(o.x - f.x, o.y - f.y) < 34) this.scorch(o, f.scorch - 0.5);
-      const gun = f.heat * 0.25 + f.barbs * 0.04, cut = f.bleed * 0.17 + (f.scorch > 0 ? 0.2 + 0.15 * blade.spark : 0);
+      const gun = f.heat * 0.25 + f.barbs * 0.04, cut = f.bleed * 0.17 + (0.2 + 0.15 * blade.spark) * this.fusions.fire(f) * Number(f.scorch > 0);
       const hurt = (n: number, byBlade: boolean) => { if (n > 0) g.damage(f, { n, a: g.rng.range(0, TAU), zone: 'body', side: 0, blade: byBlade, dot: true }); };
       hurt(gun, false);
       hurt(cut, true);
@@ -470,8 +494,9 @@ export class Arsenal {
     if (n > 0) { this.ammo += n; this.g.emit({ t: 'ammo', n }); }
   }
   killed(f: Foe, blade: boolean) {
+    this.fusions.killed(f, blade);
     if (blade) {
-      if (this.blade.harvest) this.harvest = PRIMED;
+      if (this.blade.harvest) { this.fed = this.blade.fed; this.harvest = PRIMED + this.fed - 1; }
       // The boss pays by the swing instead, so there is always a way to load the rifle once its crowd is dead.
       if (!f.haul) this.load();
     } else if (this.gun.shards && this.depth < 3 && this.bursts.length < MAX_BURSTS) this.bursts.push({ x: f.x, y: f.y, depth: this.depth + 1 });

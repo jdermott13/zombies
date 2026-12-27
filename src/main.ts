@@ -6,7 +6,6 @@ import { RIFLE } from './game/arsenal';
 import { desk, remember } from './game/clues';
 import { Game, MAX_HP, type Commands } from './game/game';
 import { freshSave, migrate } from './game/progress';
-import { STATIONS } from './game/shop';
 import { Watcher, follow } from './game/unlocks';
 import { BARRIERS } from './map/barriers';
 import { generate } from './map/generate';
@@ -72,7 +71,7 @@ pips('hp', MAX_HP);
 pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
@@ -92,9 +91,9 @@ function hud() {
     $('btn-use').classList.toggle('poor', g.scrip < block.price);
   }
   if (at) {
-    const price = g.shop.price(at.id), full = at.id === 'aid' && g.healthy;
-    $('btn-use').textContent = full ? `${STATIONS[at.id].name}: not hurt` : `${STATIONS[at.id].name}: ${price} scrip`;
-    $('btn-use').classList.toggle('poor', full || g.scrip < price);
+    const { text, poor } = g.shop.sign(at.id);
+    $('btn-use').textContent = text;
+    $('btn-use').classList.toggle('poor', poor);
   }
   $('btn-swap').textContent = g.weapon === 'rifle' ? 'Hatchet' : 'Rifle';
 }
