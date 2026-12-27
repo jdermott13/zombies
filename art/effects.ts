@@ -1,5 +1,5 @@
 // The solid things weapons throw and leave behind: spent brass, teeth, splinters of bone, burning pitch, scars and scorches.
-import { Clay, Dice, dim, fbm, hex, mix, noise, smooth, type Fill } from './clay.ts';
+import { Clay, Dice, dim, fbm, hex, mix, noise, smooth, type Fill, type Rgb } from './clay.ts';
 
 const TAU = Math.PI * 2;
 const bone: Fill = (x, y, t) => dim(mix(hex('d9cfb4'), hex('8c7350'), smooth(0.45, 0.8, fbm(x * 0.9, y * 1.3 + 4))), 0.62 + t.dome * 0.45);
@@ -78,4 +78,23 @@ function skid() {
   for (let i = 0; i < 60; i++) { const s = d.in(0.4, 1.5); q.blob(d.in(-24, 26), (d.next() < 0.5 ? -1 : 1) * d.in(2, 11), s * 1.3, s, 0.2, s * 0.7, mix(hex('2c2118'), hex('4c3b2a'), d.next()), {}, d.in(0, TAU)); }
   return q;
 }
-export const pieces: Record<string, Clay> = { casing: casing(), tooth: tooth(), shard0: shard(0), shard1: shard(1), shard2: shard(2), pitch0: pitch(0), pitch1: pitch(1), scorch: scorch(), scar: scar(), skid: skid(), roots0: roots(0), roots1: roots(1) };
+/** Four claws dragged round through floor or soil: each furrow goes in thin, bites deep, and ends in what it has pushed up. */
+function rake() {
+  const q = new Clay(72, 92), d = new Dice(1031);
+  const at = (r: number, o: number) => [Math.cos(o) * r - 38, Math.sin(o) * r] as const;
+  for (const [far, from, to] of [[27, -0.44, 0.38], [35.6, -0.58, 0.6], [44.3, -0.66, 0.6], [52.4, -0.4, 0.5]] as const) {
+    const steps = 22, line = Array.from({ length: steps + 1 }, (_, i) => { const k = i / steps, [x, y] = at(far + noise(i * 0.55, far) * 1.2, from + (to - from) * k); return { x, y, w: 1.7 * k ** 0.55 * (1 - k) ** 0.3 * (0.75 + 0.95 * noise(i * 0.9, far + 5)) + 0.15, o: from + (to - from) * k }; });
+    const lay = (grow: number, z: number, fill: (k: number) => Rgb) => { for (let i = 0; i < steps; i++) { const a = line[i], b = line[i + 1]; q.limb(a.x, a.y, a.w + grow, z, b.x, b.y, b.w + grow, z, fill(i / steps), { round: 0.35, rough: 0.5 }); } };
+    lay(0.55, 0.3, () => dim(hex('4e3a26'), d.in(0.6, 1.25)));
+    // Slivers stand up along both lips, bent the way the claw went.
+    for (let i = 3; i < steps; i++) for (const s of [-1, 1]) if (d.next() < 0.5) {
+      const { x, y, w, o } = line[i], lx = x + Math.cos(o) * s * (w + 0.4), ly = y + Math.sin(o) * s * (w + 0.4), a = o + Math.PI / 2 - s * d.in(0.25, 0.8), l = d.in(1.6, 5);
+      q.limb(lx, ly, 0.6, 1.2, lx + Math.cos(a) * l, ly + Math.sin(a) * l, 0.2, 2, dim(hex('94784e'), d.in(0.45, 1.15)));
+    }
+    for (let i = 0; i < steps; i++) { const a = line[i], b = line[i + 1]; q.limb(a.x, a.y, a.w, 2.2, b.x, b.y, b.w, 2.2, mix(hex('050403'), hex('140d08'), d.next()), { round: 0.05 }); }
+    const end = line[steps];
+    for (let i = 0; i < 12; i++) { const s = d.in(0.5, 1.4), a = end.o + Math.PI / 2 + d.in(-0.9, 0.9), l = d.next() * 6; q.blob(end.x + Math.cos(a) * l, end.y + Math.sin(a) * l, s * 1.4, s, 0.8, s, dim(hex('6b5238'), d.in(0.5, 1.2)), {}, d.in(0, TAU)); }
+  }
+  return q;
+}
+export const pieces: Record<string, Clay> = { casing: casing(), tooth: tooth(), shard0: shard(0), shard1: shard(1), shard2: shard(2), pitch0: pitch(0), pitch1: pitch(1), scorch: scorch(), scar: scar(), rake: rake(), skid: skid(), roots0: roots(0), roots1: roots(1) };

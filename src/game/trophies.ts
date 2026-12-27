@@ -1,6 +1,6 @@
 import type { Sound } from '../core/audio';
 import { TAU, angleTo, clamp } from '../core/math';
-import { half } from './art';
+import { half, place } from './art';
 import { ATLAS, SHEET } from './atlas';
 import { SIZE, type Frame } from './figures';
 import type { Event, Foe, Game } from './game';
@@ -14,9 +14,13 @@ export const knife: { open(cut: Trophies): void } = { open() {} };
 const REACH = 92;
 
 type Blow = Extract<Event, { t: 'trophy' }>;
-interface Seen extends Blow { age: number; seed: number }
+interface Seen extends Blow { age: number; seed: number; /** Which way round the blade went, and whether the ground is torn yet. */ side: number; torn: boolean }
 const LASTS: Record<Blow['what'], number> = { stab: 0.34, roar: 0.5, saw: 0.24, maul: 0.34 };
-const DUST = [0.42, 0.35, 0.27] as const, BREATH = [0.5, 0.5, 0.48] as const, MIST = [0.13, 0.014, 0.012] as const, GORE = [0.17, 0.008, 0.008] as const, BONE = [0.85, 0.78, 0.66] as const;
+const DUST = [0.42, 0.35, 0.27] as const, BREATH = [0.5, 0.5, 0.48] as const, GORE = [0.17, 0.008, 0.008] as const, BONE = [0.85, 0.78, 0.66] as const, HORN = [0.045, 0.014, 0.01] as const;
+/** The bear's four claws: how far out each one runs as a share of the blade's reach, and where in the sweep it bites and lets go. */
+const CLAWS = [{ r: 0.5, from: 0.16, to: 0.8 }, { r: 0.66, from: 0.04, to: 0.95 }, { r: 0.82, from: 0, to: 1 }, { r: 0.97, from: 0.12, to: 0.9 }] as const;
+/** How far to either side of the aim they rake. */
+const RAKE = 0.82;
 /** The dead men's upper arms and forearms, long enough to come from the back over a shoulder. */
 const ARM = [18, 19] as const;
 /** Measured from his middle, facing right. The saw keeps to his left and the pike to his right. */
@@ -67,7 +71,7 @@ export class Trophies implements Part {
   }
 
   // --- looks ---
-  react(e: Event) { if (e.t === 'trophy') { if (this.seen.length > 11) this.seen.shift(); this.seen.push({ ...e, age: 0, seed: Math.random() }); } }
+  react(e: Event) { if (e.t === 'trophy') { if (this.seen.length > 11) this.seen.shift(); this.seen.push({ ...e, age: 0, seed: Math.random(), side: this.g.arsenal.swingSide, torn: false }); } }
   sounds(sound: Sound) {
     for (const s of this.seen) {
       if (s.age) continue;
@@ -79,10 +83,22 @@ export class Trophies implements Part {
     }
   }
   private latest(what: Blow['what']) { let found: Seen | undefined; for (const s of this.seen) if (s.what === what && s.age < 1) found = s; return found; }
-  below() {
-    const { g } = this, dt = Math.min(0.1, Math.max(0, g.time - this.last));
+  below({ gfx }: Canvas) {
+    const { g } = this, p = g.player, dt = Math.min(0.1, Math.max(0, g.time - this.last));
     this.last = g.time;
-    for (const s of this.seen) if (s.age) s.age += dt / LASTS[s.what];
+    for (const s of this.seen) {
+      if (s.what === 'maul' && !s.torn) {
+        // The swing carries him forward, and the claws with him. In a charge they only come down where it ends.
+        s.x = p.x; s.y = p.y;
+        if (p.rush > 0) { s.a = p.rushA; continue; }
+      }
+      if (s.age) s.age += dt / LASTS[s.what];
+      if (s.what === 'maul' && !s.torn && s.age > 0.34) {
+        s.torn = true;
+        const size = g.arsenal.reach * 1.12 / 54, far = 38 * size;
+        gfx.onGround(() => place(gfx, 'rake', s.x + Math.cos(s.a) * far, s.y + Math.sin(s.a) * far, s.a, 0, { sx: size, flip: s.side < 0 }));
+      }
+    }
     this.seen = this.seen.filter((s) => s.age < 1);
   }
   /** Both arms come out of his back and over a shoulder, on top of him, and keep to their own side whatever he holds. */
@@ -144,14 +160,24 @@ export class Trophies implements Part {
         // Blood drawn out along the teeth, to both sides.
         for (const side of [-1, 1]) air.add('streak', { x: s.x - cam.x - n * side * (5 + 12 * out), y: s.y - cam.y + c * side * (5 + 12 * out), hw: 2 + 4 * k, hh: 1.1, rot: s.a + side * Math.PI / 2, c: GORE, alpha: k, z: 34, layer: 1 });
       } else {
-        // Four claws raked across whatever stood in front: torn open dark, with a pale edge.
-        const pull = Math.min(1, s.age * 3), wide = 4 + 20 * pull;
-        for (let i = 0; i < 4; i++) {
-          const far = reach * 0.62 + i * 8, side = 32 - wide - (i % 2) * 3, bow = s.a - Math.PI / 2 + (i - 1.5) * 0.09, px = x + c * far - n * side, py = y + n * far + c * side;
-          air.add('streak', { x: px, y: py, hw: wide, hh: 3.6, rot: bow, c: GORE, alpha: Math.min(1, 2 * k), z: 60, layer: 2 });
-          air.add('streak', { x: px + c * 2.4, y: py + n * 2.4, hw: wide * 0.9, hh: 1.2, rot: bow, c: BONE, alpha: Math.min(1, 1.6 * k), own: 0.3, z: 60, layer: 2 });
+        // Four claws raked round with the blade. Each is a curved slit, sharp at both ends, that runs on and closes behind itself.
+        const t = s.age, front = clamp((t - 0.09) / 0.28, 0, 1), back = clamp((t - 0.2) / 0.8, 0, 1) ** 0.8, x = s.x - cam.x, y = s.y - cam.y, bits = 8;
+        if (p.rush > 0 && !s.torn) continue;
+        for (const claw of CLAWS) {
+          const from = claw.from + (claw.to - claw.from) * back, to = claw.from + (claw.to - claw.from) * front, long = to - from, r = reach * claw.r * 1.12;
+          if (long < 0.02) continue;
+          for (let i = 0; i < bits; i++) {
+            const v = (i + 0.5) / bits, o = s.a + s.side * RAKE * (2 * (from + long * v) - 1), wide = 2.7 * Math.min(1, long * 2.2) * v ** 0.75 * (1 - v) ** 0.4;
+            const piece = { hw: RAKE * long * r / bits + 0.4, rot: o + Math.PI / 2, seed: s.seed, z: 60, layer: 2 } as const;
+            air.add('cord', { ...piece, x: x + Math.cos(o) * r, y: y + Math.sin(o) * r, hh: wide, c: HORN, alpha: Math.min(1, 2.4 * k) });
+            air.add('cord', { ...piece, x: x + Math.cos(o) * (r + wide + 0.3), y: y + Math.sin(o) * (r + wide + 0.3), hh: 0.65, c: BONE, alpha: Math.min(1, 1.8 * k) * v, own: 0.22 });
+          }
         }
-        for (let i = 0; i < 3; i++) air.add('puff', { x: x + c * reach + (i - 1) * 9 * -n, y: y + n * reach + (i - 1) * 9 * c, hw: 8 + 8 * out, hh: 8 + 8 * out, c: i % 2 ? MIST : DUST, alpha: 0.45, age: s.age, seed: s.seed + i * 0.2, z: 6, layer: 0 });
+        // What they tear out of the ground rolls away the way they went.
+        for (let i = 0; i < 6; i++) {
+          const o = s.a + s.side * RAKE * (i / 2.5 - 1 + 0.35 * out), d = reach * (0.7 + 0.32 * out + (i % 2) * 0.14), at = Math.min(1, Math.max(0, front * 6 - i));
+          air.add('puff', { x: x + Math.cos(o) * d, y: y + Math.sin(o) * d, hw: 6 + 9 * out, hh: 5 + 7 * out, rot: o, c: DUST, alpha: 0.6 * at, age: t * 0.8, seed: s.seed + i * 0.2, z: 6, layer: 0 });
+        }
       }
     }
   }

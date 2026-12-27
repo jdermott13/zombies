@@ -136,7 +136,7 @@ describe('the arms out of his back', () => {
       g.update(STEP, { ...idle(), ax: 1, aim: 1, ...act(g, i) });
       for (const e of g.events.splice(0)) part.react(e);
       for (const s of (part as unknown as { seen: { age: number }[] }).seen) s.age ||= 1e-6;
-      part.below(); part.worn(canvas, new Frame(gfx, 0, 0, g.player.a, [1, 1, 1]));
+      part.below(canvas); part.worn(canvas, new Frame(gfx, 0, 0, g.player.a, [1, 1, 1]));
       shots.push({ root: limb.slice(0, 2), hand: limb.slice(4, 6) });
     }
     return shots;
@@ -154,6 +154,34 @@ describe('the arms out of his back', () => {
     expect(most).toBeGreaterThan(9);
     expect(at - 90).toBeLessThan(out.findIndex((d, i) => i > at && d < most * 0.2) - at);
     expect(out.at(-1)).toBeLessThan(2);
+  });
+});
+
+describe('the claw marks', () => {
+  /** Where the ground was torn, and how far the player had got by then. */
+  const torn = (owned: UpgradeId[], seconds: number) => {
+    const { g } = around(owned, 'hatchet', []), part = g.parts.find((q): q is Trophies => q instanceof Trophies)!, marks: { x: number; rushing: boolean; round: number }[] = [];
+    let round = 0;
+    const gfx = { onGround: (draw: () => void) => draw(), sprite: (_: unknown, x: number, _y: number, _w: number, high: number) => marks.push({ x: x - g.player.x, rushing: g.player.rush > 0, round: Math.sign(high) * round }) } as unknown as Renderer;
+    for (let i = 0; i < seconds * 60; i++) {
+      g.rest = 99;
+      g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i % 150 === 80 });
+      for (const e of g.events.splice(0)) { part.react(e); if (e.t === 'trophy') round = g.arsenal.swingSide; }
+      for (const s of (part as unknown as { seen: { age: number }[] }).seen) s.age ||= 1e-6;
+      part.below({ gfx, cam: { x: 0, y: 0 }, time: 0, lights: [] });
+    }
+    return marks;
+  };
+  it('tear the ground once for each waited swing, in front of him and the way round the blade went', () => {
+    const marks = torn(['bearsPaw'], 7);
+    expect(marks).toHaveLength(3);
+    for (const m of marks) { expect(m.x).toBeGreaterThan(20); expect(m.round).toBe(1); }
+  });
+  it('wait for the end of a charge, and stay away without the paw', () => {
+    const marks = torn(['bearsPaw', 'headlong'], 4);
+    expect(marks.length).toBeGreaterThan(0);
+    for (const m of marks) { expect(m.rushing).toBe(false); expect(m.x).toBeGreaterThan(20); }
+    expect(torn(['whetstone'], 4)).toHaveLength(0);
   });
 });
 
