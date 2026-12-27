@@ -1,4 +1,4 @@
-import { arrive, type Move } from '../src/game/boss';
+import { arrive, bear, type Move } from '../src/game/boss';
 import { Game, idle, type Commands, type Event, type Foe } from '../src/game/game';
 import type { UpgradeId } from '../src/game/upgrades';
 
@@ -14,11 +14,11 @@ export function duel(seed: number, d = 260, round = 10) {
   const f = g.foes[0], a = seed * 1.7;
   Object.assign(f, { x: g.player.x + Math.cos(a) * d, y: g.player.y + Math.sin(a) * d, a: a + Math.PI });
   g.events.length = 0;
-  return { g, f, h: f.haul! };
+  return { g, f, h: bear(f)! };
 }
 /** Which way to walk to get out of what is coming, once it has been seen for 0.2 s. Never uses the dodge. */
 export function flee(g: Game, f: Foe): { x: number; y: number } | undefined {
-  const h = f.haul!, p = g.player, dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy) || 1;
+  const h = bear(f), p = g.player, dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy) || 1;
   if (!((h.phase === 'tell' && h.t > 0.2) || h.phase === 'strike')) return undefined;
   if (h.move === 'pike' || h.move === 'charge') {
     // Across the line, to whichever side is nearer.
@@ -29,28 +29,28 @@ export function flee(g: Game, f: Foe): { x: number; y: number } | undefined {
 }
 /** Hatchet only, no dodge: steps out of each blow, then goes in while the bear recovers. */
 export function bladeOnly(g: Game): Commands {
-  const c = idle(), p = g.player, near = [...g.foes].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)), f = near.find((o) => o.haul) ?? near[0];
+  const c = idle(), p = g.player, near = [...g.foes].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)), f = near.find((o) => o.boss) ?? near[0];
   c.swap = g.weapon === 'rifle';
   if (!f) return c;
-  const other = near.find((o) => !o.haul && Math.hypot(o.x - p.x, o.y - p.y) < 85), aim = other ?? f, dx = aim.x - p.x, dy = aim.y - p.y, d = Math.hypot(dx, dy) || 1, ax = dx / d, ay = dy / d;
-  const out = f.haul && flee(g, f), threat = g.foes.find((o) => !o.haul && ((o.windup > 0 && o.windup < 0.45) || o.lunge > 0) && Math.hypot(o.x - p.x, o.y - p.y) < 130);
+  const other = near.find((o) => !o.boss && Math.hypot(o.x - p.x, o.y - p.y) < 85), aim = other ?? f, dx = aim.x - p.x, dy = aim.y - p.y, d = Math.hypot(dx, dy) || 1, ax = dx / d, ay = dy / d;
+  const out = f.boss && flee(g, f), threat = g.foes.find((o) => !o.boss && ((o.windup > 0 && o.windup < 0.45) || o.lunge > 0) && Math.hypot(o.x - p.x, o.y - p.y) < 130);
   if (out) return { ...c, ax, ay, aim: 1, mx: out.x, my: out.y, move: 1 };
   if (threat) { const l = Math.hypot(p.x - threat.x, p.y - threat.y) || 1; return { ...c, ax, ay, aim: 1, mx: (p.x - threat.x) / l, my: (p.y - threat.y) / l, move: 1 }; }
-  const touch = aim.haul ? 62 : 44, held = g.arsenal.bladeGear;
+  const touch = aim.boss ? 62 : 44, held = g.arsenal.bladeGear;
   // A heavy blade is only raised when there is time for it to land.
-  const open = !f.haul || (held.wind ? f.haul.phase === 'rest' || f.haul.phase === 'reel' || (f.haul.phase === 'walk' && f.haul.cool > 0.3) : f.haul.phase !== 'tell');
+  const open = !f.boss || (held.wind ? bear(f).phase === 'rest' || bear(f).phase === 'reel' || (bear(f).phase === 'walk' && bear(f).cool > 0.3) : bear(f).phase !== 'tell');
   return { ...c, ax, ay, aim: 1, fire: d < touch + 26 && open, mx: ax, my: ay, move: d > touch ? 1 : 0 };
 }
 /** Rifle while it lasts and the hatchet after, reading the same warnings. */
 export function both(g: Game): Commands {
-  const c = bladeOnly(g), p = g.player, f = g.foes.find((o) => o.haul), d = f ? Math.hypot(f.x - p.x, f.y - p.y) : 999;
+  const c = bladeOnly(g), p = g.player, f = g.foes.find((o) => o.boss), d = f ? Math.hypot(f.x - p.x, f.y - p.y) : 999;
   if (g.arsenal.ammo > 0 && f) return { ...c, swap: g.weapon !== 'rifle', fire: d < 420, ax: (f.x - p.x) / d, ay: (f.y - p.y) / d, ...(flee(g, f) ? {} : { mx: -(f.x - p.x) / d, my: -(f.y - p.y) / d, move: d < 230 ? 1 : 0 }) };
   return { ...c, swap: g.weapon === 'rifle' };
 }
 /** Fights to the end, and says how long it took and what it cost. */
 export function fight(seed: number, player: (g: Game) => Commands, owned: UpgradeId[] = [], { crowd = false, limit = 400, round = 10 } = {}) {
   let g: Game, f: Foe;
-  if (crowd) { g = new Game(seed, round); while (!g.foes.some((o) => o.haul)) g.update(STEP, idle()); f = g.foes.find((o) => o.haul)!; } else ({ g, f } = duel(seed, 260, round));
+  if (crowd) { g = new Game(seed, round); while (!g.foes.some((o) => o.boss)) g.update(STEP, idle()); f = g.foes.find((o) => o.boss)!; } else ({ g, f } = duel(seed, 260, round));
   for (const id of owned) g.arsenal.add(id);
   const log: Event[] = [];
   let i = 0;

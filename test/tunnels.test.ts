@@ -220,7 +220,7 @@ describe('a night spent below', () => {
       const r = run(seed, 10), { g } = r;
       g.solo = true;
       bring(g);
-      const f = g.foes.find((o) => o.haul)!;
+      const f = g.foes.find((o) => o.boss)!;
       wait(r, 2);
       below(r);
       wait(r, 25);

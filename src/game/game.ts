@@ -10,7 +10,7 @@ import { Shop } from './shop';
 import { terms, type ContractId } from './contracts';
 import { PARTS, type Part, type Use } from './parts';
 import { INFECTED, bossRound, canStart, connects, type Kind } from './infected';
-import type { Haul, HaulSign, Job, Move } from './boss';
+import type { HaulSign, Job, Move } from './boss';
 import { ELITE_PAY, HASTENED, promote, type Elite } from './elites';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
@@ -54,8 +54,8 @@ export interface Foe {
   mode: number; clock: number; tx: number; ty: number;
   /** Where it last made headway, and how long ago. */
   sx: number; sy: number; stuck: number;
-  /** The boss's own mind, which takes over from the ordinary rules. */
-  haul?: Haul;
+  /** A boss's own mind, which takes over from the ordinary rules. */
+  boss?: Boss;
   /** One extra move. */
   elite?: Elite;
   /** Time left hurried on by a shriek. */
@@ -64,6 +64,13 @@ export interface Foe {
   prop?: Prop;
   /** Following through a hatch: seconds until it is out the other side. */
   climb?: number;
+}
+/** What every boss has in common. Each lives in a file of its own, with its own moves. */
+export interface Boss {
+  /** 0 to 1 through the warning before a blow. */
+  readonly coil: number;
+  update(f: Foe, g: Game, dt: number): void;
+  struck(f: Foe, g: Game, hit: Hit): void;
 }
 export interface Prop { update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
@@ -333,7 +340,7 @@ export class Game {
   // --- damage ---
   damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, spare, cut: rip }: Hit) {
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
-    if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
+    if (f.boss) { f.boss.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
     f.hp -= spare && (f.windup > 0 || f.lunge > 0) ? Math.min(n, f.hp - 0.1) : n;
     if (!dot) {
@@ -382,7 +389,7 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.haul && !f.risen && f.burn + f.scorch <= 0;
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.boss && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
   }
@@ -416,7 +423,7 @@ export class Game {
     f.cool = Math.max(0, f.cool - dt);
     f.swipe = Math.max(0, f.swipe - dt);
     if (f.prop) { f.prop.update(f, this, dt); return; }
-    if (f.haul) { f.haul.update(f, this, dt); return; }
+    if (f.boss) { f.boss.update(f, this, dt); return; }
     if (f.haste) f.haste = Math.max(0, f.haste - dt);
     if (f.elite?.update(f, this, dt)) return;
     let want = { a: f.a, speed: 0 };
@@ -483,7 +490,7 @@ export class Game {
       if (d >= min || d === 0) continue;
       const m = (min - d) * 0.25 / d;
       // The boss shoulders everyone else aside.
-      if (a.haul || b.haul) { const k = m * (a.haul ? 2 : -2), o = a.haul ? b : a; o.x += dx * k; o.y += dy * k; continue; }
+      if (a.boss || b.boss) { const k = m * (a.boss ? 2 : -2), o = a.boss ? b : a; o.x += dx * k; o.y += dy * k; continue; }
       a.x -= dx * m; a.y -= dy * m; b.x += dx * m; b.y += dy * m;
     }
   }
@@ -499,7 +506,7 @@ export class Game {
     // A hit throws everything close back a step, which leaves one clear moment to get away.
     for (const f of this.foes) {
       const d = Math.hypot(f.x - p.x, f.y - p.y);
-      if (d > 75 || f.haul) continue;
+      if (d > 75 || f.boss) continue;
       const out = Math.atan2(f.y - p.y, f.x - p.x);
       f.windup = f.lunge = 0;
       f.stagger = Math.max(f.stagger, 0.35);

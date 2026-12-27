@@ -54,7 +54,7 @@ export class Trophies implements Part {
   update() {
     const { g } = this;
     for (const f of this.bosses) if (!g.foes.includes(f)) this.carcasses.push({ x: f.x, y: f.y, boss: f.kind });
-    this.bosses = g.foes.filter((f) => f.haul);
+    this.bosses = g.foes.filter((f) => f.boss);
   }
   private get at() { const p = this.g.player; return this.carcasses.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < REACH); }
   /** Killing the boss is what earns this, so there is nothing more to ask, even in a test run that earns nothing. */

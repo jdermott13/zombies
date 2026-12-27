@@ -88,7 +88,7 @@ export class Tunnels implements Part {
     // Anyone already on their way through turns back, and has not gone far.
     for (const f of g.foes) f.climb = undefined;
     const far = (f: Foe) => Math.hypot(f.x - from.stand.x, f.y - from.stand.y);
-    const heel = g.foes.filter((f) => !f.haul && !f.prop && far(f) < NEAR && g.arena.steps(f.x, f.y) < HEEL).sort((a, b) => far(a) - far(b)).slice(0, MOST);
+    const heel = g.foes.filter((f) => !f.boss && !f.prop && far(f) < NEAR && g.arena.steps(f.x, f.y) < HEEL).sort((a, b) => far(a) - far(b)).slice(0, MOST);
     heel.forEach((f, i) => { f.climb = CLIMB + LAG + i * NEXT; });
     this.mouth = to;
     trip.moved = true;
