@@ -105,7 +105,7 @@ export const warehouse: Version[] = [
     p.door(360, -20, 120, 'w').door(190, 190, 120, 'n');
     p.box('planks', -240, -60, 18, 60).box('planks', -130, -70, 18, 60).box('planks', 200, -60, 56, 18, 0.2).log('beam', 210, 80, 70, 11, -0.4, LOW);
     stairs(p, -318, 70, UP); stairs(p, 18, -70, -UP);
-    p.lamp(-160, 40, 250).lamp(210, 0, 210); barrel(p, 320, 150);
+    p.lamp(-160, 40, 250).lamp(210, 0, 210); barrel(p, 338, 168);
     p.spot(-70, 160, 0).spot(110, -168, 0);
     p.above = (q) => {
       loft(q, -150, 0, 420, 380, [['e', 60, 110], ['s', 60, 100]]);

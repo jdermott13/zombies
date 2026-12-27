@@ -11,7 +11,7 @@ import { signed } from './game/contracts';
 import { Watcher, follow, has, news } from './game/unlocks';
 import { BARRIERS } from './map/barriers';
 import { Base, returned, type Page } from './base';
-import { chosen } from './base/places';
+import { EARLY, chosen, type Destination } from './base/places';
 import { Sheets, picked, practice } from './base/sheets';
 import { sample } from './maps/sample';
 import { artFiles } from './game/art';
@@ -61,6 +61,8 @@ let seed = 0;
 let sampling = false;
 /** A run begun with a weapon that wasn't unlocked yet. It stays a test run, whatever is unlocked during it. */
 let trial = false;
+/** A place being tried before it is finished. It stays a test run too. */
+let early: Destination | undefined;
 /** The base, while the player is in it rather than on a run. */
 let base: Base | undefined;
 /** Makes a run ready to play. The same seed gives the same map. */
@@ -68,7 +70,7 @@ const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   seed = from;
   base = undefined;
   $('controls').classList.remove('home');
-  const to = chosen();
+  const to = early ?? chosen();
   game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, to.make);
   game.solo = sampling;
   watcher = new Watcher(game, to.id);
@@ -85,7 +87,7 @@ const goHome = () => {
     leave: () => { base = undefined; newRun(); play(false); },
     keep: () => { if (has('base')) store(); },
   }, {
-    truck: () => { const { gun, blade } = armsUi.trying ? armsUi.kit : picked(); return `Drive to the ${chosen().name.toLowerCase()}: ${GUNS[gun].name.toLowerCase()}, ${BLADES[blade].name.toLowerCase()}${signed().length ? `, ${signed().length} contract${signed().length > 1 ? 's' : ''}` : ''}`; },
+    truck: () => { const { gun, blade } = armsUi.trying ? armsUi.kit : picked(); return `Drive to the ${(early ?? chosen()).name.toLowerCase()}: ${GUNS[gun].name.toLowerCase()}, ${BLADES[blade].name.toLowerCase()}${signed().length ? `, ${signed().length} contract${signed().length > 1 ? 's' : ''}` : ''}`; },
     ledger: () => { const n = news().length; return n ? `Read the pay ledger: ${n} new` : 'Read the pay ledger'; },
     upgrades: () => practice().length,
   });
@@ -274,7 +276,7 @@ function mainMenu() {
 }
 const best = () => save.bestRound ? `Best: round ${save.bestRound}, ${save.bestKills} kills.` : '';
 /** Runs that skip ahead or start with upgrades are for testing, so nothing about them is kept. */
-const counts = () => startRound === 1 && !lab.picked.length && !sampling && !trial && !base;
+const counts = () => startRound === 1 && !lab.picked.length && !sampling && !trial && !early && !base;
 function ended() {
   if (counts()) {
     if (game.player.hp <= 0) remember(save.story, game);
@@ -301,6 +303,11 @@ const play = (room: boolean) => {
   if (!room && game.time === 0) { game.skipTo(startRound); for (const id of lab.picked) game.arsenal.add(id); }
   enter('run');
 };
+for (const b of document.querySelectorAll<HTMLElement>('[data-place]')) b.addEventListener('click', () => {
+  early = EARLY.find((d) => d.id === b.dataset.place);
+  for (const o of document.querySelectorAll('[data-place]')) o.classList.toggle('on', o === b);
+  if (!base) newRun();
+});
 /** Puts away the menu and lets the player walk. */
 function enter(now: Mode) {
   mode = now;

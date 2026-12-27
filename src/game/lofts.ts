@@ -52,7 +52,7 @@ export class Lofts implements Part {
     const { g } = this, p = g.player;
     if (g.arena.map.over) {
       if (!this.riding && this.cross(p)) this.cues.push('step');
-      for (const f of g.foes) if (!f.prop && !f.haul && this.cross(f)) { f.sx = f.x; f.sy = f.y; f.stuck = 0; }
+      for (const f of g.foes) if (!f.prop && !f.boss && this.cross(f)) { f.sx = f.x; f.sy = f.y; f.stuck = 0; }
     }
     this.carry(dt);
   }
