@@ -24,6 +24,8 @@ export function remember(story: Story, g: Game) {
 
 interface Thing extends Look { art: Art; x: number; y: number; a: number; z: number; over?: boolean; /** Offered for a closer look, from this spot. */ look?: Find; at?: { x: number; y: number } }
 const FIRST = 17, GROUP = 18, REACH = 46;
+/** Finds lie far enough apart that only one is ever in reach. */
+const APART = REACH * 2 + 8;
 /** How long the rope is held down. */
 const PULL = 1.7;
 type Spot = { x: number; y: number };
@@ -49,9 +51,10 @@ export class Clues implements Part {
     this.count(FIRST + story.ends);
     this.cut();
     if (story.last) this.lie(story.last);
+    // The one that can only go on a table is set down first, and the rest keep away from it.
+    this.small(rng);
     this.hand(rng);
     this.sheets(rng, story.found);
-    this.small(rng);
     this.whistle(rng);
     this.pens(rng);
   }
@@ -61,7 +64,7 @@ export class Clues implements Part {
   private free({ x, y }: Spot, r: number) {
     const { arena } = this.g;
     return arena.field('walk', x, y) > r && arena.field('wet', x, y) < 0.05 && arena.stations.every((s) => Math.hypot(s.x - x, s.y - y) > 80 + r)
-      && !this.doors.some((d) => Math.hypot(d.x - x, d.y - y) < 44 + r) && this.things.every((t) => t.over || Math.hypot(t.x - x, t.y - y) > 60) && arena.blocks.every((b) => Math.abs(b.x - x) > 260 || Math.abs(b.y - y) > 260 || blockDistance(b, x, y) > r);
+      && !this.doors.some((d) => Math.hypot(d.x - x, d.y - y) < 44 + r) && this.things.every((t) => t.over || Math.hypot((t.at ?? t).x - x, (t.at ?? t).y - y) > (t.look ? APART : 60)) && arena.blocks.every((b) => Math.abs(b.x - x) > 260 || Math.abs(b.y - y) > 260 || blockDistance(b, x, y) > r);
   }
   private lies(x: number, y: number, a: number, more: readonly Spot[] = []) { return [...LONG, ...more].every((q) => this.free(turned(x, y, a, q.x, q.y), 13)); }
   /** Somewhere open at one of these places, by lamplight if there is any. */

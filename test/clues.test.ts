@@ -26,6 +26,8 @@ describe('things about the camp', () => {
       }
       for (const t of c.things) if (['shackle', 'boots'].includes(t.art)) for (const b of g.arena.blocks) expect(blockDistance(b, t.x, t.y), t.art).toBeGreaterThan(12);
       for (const d of g.arena.map.decor) if (d.kind === 'doorDown' || d.kind === 'doorSplit') for (const t of c.things) if (/^(paper|paid|sleeper)/.test(t.art)) expect(Math.hypot(d.x - t.x, d.y - t.y), `${t.art} on a door`).toBeGreaterThan(50);
+      const finds = c.things.filter((t) => t.look).map((t) => t.at ?? t);
+      finds.forEach((p, i) => finds.slice(i + 1).forEach((q) => expect(Math.hypot(p.x - q.x, p.y - q.y), 'finds too close').toBeGreaterThan(92)));
       expect(c.things.filter((t) => t.art.startsWith('paper')).length).toBe(2);
     }
     for (const art of ['stroke0', 'clearcut', 'paid', 'thimble', 'shackle', 'boots', 'collar']) expect(have[art], art).toBeGreaterThanOrEqual(SEEDS.length - 1);
