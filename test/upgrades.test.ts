@@ -83,6 +83,18 @@ describe('behaviour stays the same whatever else is owned', () => {
 });
 
 describe('every upgrade is worth having alone', () => {
+  const afterKill = (o: UpgradeId[]) => {
+    const g = new Game(5);
+    while (!g.foes.length) g.update(STEP, idle());
+    const f = g.foes[0];
+    for (const id of o) g.arsenal.add(id);
+    g.toSpawn = 0;
+    g.weapon = 'hatchet';
+    Object.assign(f, { kind: 'shambler', x: g.player.x + 40, y: g.player.y, hp: 1e5, stagger: 9 });
+    g.arsenal.killed({} as never, true);
+    g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true });
+    return 1e5 - f.hp;
+  };
   /** What each one is for, measured with nothing else owned. */
   const gain: Partial<Record<UpgradeId, () => [number, number]>> = {
     // These change something other than raw damage against a crowd that never dies.
@@ -90,7 +102,7 @@ describe('every upgrade is worth having alone', () => {
     boneShrapnel: () => [range(['boneShrapnel']).dealt, range([]).dealt],
     hook: () => [hold(['hook'], 'hatchet').tally.pulls, 0],
     butcher: () => { const limbs = (o: UpgradeId[]) => [1, 2, 3, 4, 5, 6].reduce((n, s) => n + severed(o, s), 0); return [limbs(['butcher']), limbs([])]; },
-    redHarvest: () => { const swings = (o: UpgradeId[]) => { const g = new Game(5); for (const id of o) g.arsenal.add(id); g.arsenal.killed({} as never, true); g.weapon = 'hatchet'; g.rest = 99; for (let i = 0; i < 90; i++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); return g.arsenal.tally.swings; }; return [swings(['redHarvest']), swings([])]; },
+    redHarvest: () => [afterKill(['redHarvest']), afterKill([])],
   };
   const severed = (o: UpgradeId[], seed: number) => { const g = new Game(seed); for (const id of o) g.arsenal.add(id); let n = 0; while (!g.foes.length) g.update(STEP, idle()); const base = g.foes[0]; for (let i = 0; i < 40; i++) { const f = { ...base, arms: [true, true] as [boolean, boolean] }; g.foes = [f]; g.toSpawn = 0; g.weapon = 'hatchet'; Object.assign(f, { x: g.player.x + 40, y: g.player.y, hp: 3, stagger: 9 }); g.arsenal.cool = 0; g.events.length = 0; g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); n += g.events.filter((e) => e.t === 'sever').length; g.foes = []; } return n; };
   it.each(ALL)('%s', (id) => {

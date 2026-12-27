@@ -53,6 +53,8 @@ export interface Hit {
   n: number; a: number; zone: Limb | 'body'; side: number; blade: boolean; push?: number;
   /** Damage over time: it never staggers, shoves or stops an attack. */
   dot?: boolean;
+  /** A glancing blade hit: it wounds, but never staggers, shoves or stops an attack. */
+  light?: boolean;
   /** Takes a limb even though it isn't the hatchet. */
   cut?: boolean;
 }
@@ -261,12 +263,14 @@ export class Game {
   }
 
   // --- damage ---
-  damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, cut: rip }: Hit) {
-    if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot }); return; }
+  damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, cut: rip }: Hit) {
+    if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
     f.hp -= n;
     if (!dot) {
       f.flash = 0.09;
+    }
+    if (!dot && !light) {
       // Once an attack has begun a blade only stops it by killing. A bullet always does.
       const committed = blade && (f.windup > 0 || f.lunge > 0);
       if (!committed) {
@@ -292,16 +296,16 @@ export class Game {
       headless = true;
       this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'head', kind: f.kind });
     }
-    if (f.hp <= 0) this.kill(f, a, blade, headless);
+    if (f.hp <= 0) this.kill(f, a, blade, headless, blade && !dot && !light);
   }
-  kill(f: Foe, a: number, blade: boolean, headless: boolean) {
+  kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
     this.kills++;
     if (!f.risen) this.scrip += SCRIP.kill + (f.elite ? ELITE_PAY : 0);
     this.arsenal.killed(f, blade);
     if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
-    // The body goes down into the ones beside it, so a blade kill opens a gap. Attacks already under way still come.
-    if (blade) for (const o of this.foes) {
+    // The body goes down into the ones beside it, so a kill from the swing itself opens a gap. Attacks already under way still come.
+    if (gap) for (const o of this.foes) {
       if (Math.hypot(o.x - f.x, o.y - f.y) > 62 || o.windup > 0 || o.lunge > 0) continue;
       o.stagger = Math.max(o.stagger, 0.4);
       const out = Math.atan2(o.y - this.player.y, o.x - this.player.x);
