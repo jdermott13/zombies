@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { HoundRig, PersonRig, PlayerRig, type PlayerState } from '../src/game/figures';
-import type { Foe } from '../src/game/game';
+import { HaulRig } from '../src/game/bossview';
+import { idle, type Foe } from '../src/game/game';
 import { Walker, joint } from '../src/game/motion';
+import { STEP, duel } from './bossbot';
 
 const DT = 1 / 60, still: PlayerState = { x: 0, y: 0, a: 0, vx: 0, vy: 0, rifle: true, sawing: false, rushing: false, turning: 0, long: 0, roll: 0 };
 const foe = (over: Partial<Foe> = {}) => ({ x: 0, y: 0, a: 0, vx: 0, vy: 0, trait: 0.3, step: 0, crawling: false, arms: [true, true], legs: [true, true], ...over }) as Foe;
@@ -61,7 +63,7 @@ describe('the infected', () => {
     const r = new PersonRig('shambler'), f = foe();
     let was = r.hands.map((h) => ({ x: h.x, y: h.y }));
     for (let i = 0; i < 150; i++) {
-      r.update(DT, f, { coil: i > 40 && i < 75 ? (i - 40) / 35 : 0, leap: i >= 75 && i < 90, reel: i > 120 ? Math.max(0, 1 - (i - 120) / 10) : 0 });
+      r.update(DT, f, { coil: i > 40 && i < 75 ? (i - 40) / 35 : 0, leap: i >= 75 && i < 90, reel: i > 120 ? Math.max(0, 1 - (i - 120) / 10) : 0, call: 0 });
       r.hands.forEach((h, k) => {
         expect(Math.hypot(h.x - was[k].x, h.y - was[k].y)).toBeLessThan(13);
         const side = k ? 1 : -1, s = { x: 3, y: side * 14 }, e = joint(s, h, 17, 17.8, side), cross = (h.x - s.x) * (e.y - s.y) - (h.y - s.y) * (e.x - s.x);
@@ -71,11 +73,56 @@ describe('the infected', () => {
     }
   });
   it('gallops a Hound at speed and settles it when it stops', () => {
-    const r = new HoundRig(), f = foe({ vx: 170 }), calm = { coil: 0, leap: false, reel: 0 };
+    const r = new HoundRig(), f = foe({ vx: 170 }), calm = { coil: 0, leap: false, reel: 0, call: 0 };
     for (let i = 0; i < 60; i++) { f.x += 170 * DT; r.update(DT, f, calm); }
     expect(r.gait.x).toBeGreaterThan(0.9);
     f.vx = 0;
     for (let i = 0; i < 60; i++) r.update(DT, f, calm);
     expect(r.gait.x).toBeLessThan(0.05);
+  });
+  // Cut off at every stage: before the breath is in, halfway through, and never.
+  it.each([6, 14, 40, 999])('moves a call through the whole body without a jerk, even cut short after %i frames', (cut) => {
+    const p = new PersonRig('listener'), h = new HoundRig(), f = foe();
+    const call = (i: number) => i < 0 || i >= Math.min(cut, 60) ? 0 : i < 14 ? -Math.sin(i / 14 * Math.PI / 2) : 1, now = (i: number) => ({ coil: 0, leap: false, reel: i >= cut && i < cut + 10 ? 1 - (i - cut) / 10 : 0, call: call(i) });
+    for (let i = -60; i < 0; i++) { p.update(DT, f, now(i)); h.update(DT, f, now(i)); }
+    const rest = { x: p.hands[0].x, y: p.hands[0].y };
+    let was = { ...rest }, sat = 0, far = 0;
+    for (let i = 0; i < 160; i++) {
+      const before = h.call.x;
+      p.update(DT, f, now(i)); h.update(DT, f, now(i));
+      const { x, y } = p.hands[0];
+      expect(Math.hypot(x - was.x, y - was.y)).toBeLessThan(13);
+      expect(Math.abs(h.call.x - before)).toBeLessThan(0.25);
+      was = { x, y };
+      sat = Math.max(sat, h.call.x); far = Math.max(far, Math.hypot(x - rest.x, y - rest.y));
+    }
+    if (cut >= 40) { expect(sat).toBeGreaterThan(0.95); expect(far).toBeGreaterThan(25); }
+    expect(Math.abs(h.call.x)).toBeLessThan(0.02);
+    expect(Math.abs(p.call.x)).toBeLessThan(0.02);
+  });
+});
+
+describe('the men on the bear', () => {
+  it.each([['axe', 0, -1.6, 75], ['saw', 2, Math.PI, 95], ['pike', 1, 0.3, 125]] as const)('%s: winds up, strikes much faster, follows through and eases back to rest', (move, who, off, d) => {
+    const { g, f, h } = duel(1, 200), p = g.player, rig = new HaulRig(), man = rig.men[who], at = () => move === 'pike' ? man.out.x / 40 : man.tool.x;
+    Object.assign(f, { a: 0, x: p.x - Math.cos(off) * d, y: p.y - Math.sin(off) * d });
+    const run = () => { p.hp = 5; (h as unknown as { cool: number }).cool = 99; g.update(STEP, idle()); rig.update(STEP, f); };
+    for (let i = 0; i < 90; i++) run();
+    const rest = at(), top = { tell: 0, strike: 0, back: 0 };
+    let end = 0, past = 0, held = 0, was = rest;
+    Object.assign(h, { phase: 'tell', move, t: 0 });
+    for (let i = 0; i < 260; i++) {
+      run();
+      const v = Math.abs(at() - was), phase = h.phase === 'tell' ? 'tell' : h.phase === 'strike' ? 'strike' : 'back';
+      top[phase] = Math.max(top[phase], v);
+      if (phase === 'strike') end = at(); else if (phase === 'back') { past = Math.max(past, at() - end); if (Math.abs(at() - end) < 0.5) held++; }
+      was = at();
+    }
+    expect(top.strike).toBeGreaterThan(top.tell * 1.8);
+    expect(top.strike).toBeGreaterThan(top.back * 1.1);
+    // A swing is carried on past the blow by its own weight. A stab stays where it landed for a moment.
+    if (move !== 'pike') expect(past).toBeGreaterThan(0.2);
+    expect(held).toBeGreaterThan(10);
+    expect(Math.abs(at() - rest)).toBeLessThan(0.35);
   });
 });

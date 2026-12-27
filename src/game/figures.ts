@@ -224,7 +224,7 @@ export function drawLying(gfx: Renderer, x: number, y: number, kind: Person, lay
 
 // --- infected ---
 /** What a body is doing, worked out from the rules, before it is smoothed. */
-export interface Doing { coil: number; leap: boolean; reel: number }
+export interface Doing { coil: number; leap: boolean; reel: number; /** Below 0 drawing breath to call the others, 1 letting it out. */ call: number }
 export const DEAD: Tint = [0.74, 0.74, 0.74];
 /** Where someone's hands want to be, and how their weight sits, while they are not attacking. `i` is 0 for the left. */
 interface Carriage { hands: [Pt, Pt]; sway: Pt; twist: number; nod: number }
@@ -265,6 +265,7 @@ export class PersonRig {
   readonly coil = new Spring(0);
   readonly leap = new Spring(0);
   readonly reel = new Spring(0);
+  readonly call = new Spring(0);
   readonly nod = new Spring(0);
   readonly sway = new Spring2(0, 0);
   readonly twist = new Spring(0);
@@ -281,27 +282,30 @@ export class PersonRig {
     this.walk.update(dt, f.x, f.y, f.a, f.vx, f.vy, size);
     this.haste.to(clamp((Math.hypot(f.vx, f.vy) - 50) / 90, 0, 1), dt, 14);
     const w = this.coil.to(now.leap ? 0 : now.coil, dt, now.leap ? 40 : 22), up = this.leap.to(now.leap ? 1 : 0, dt, now.leap ? 42 : 13), hurt = this.reel.to(now.reel, dt, now.reel > this.reel.x ? 45 : 14);
-    const l = this.walk.local(0, f.x, f.y, f.a, size), r = this.walk.local(1, f.x, f.y, f.a, size), calm = 1 - Math.min(1, w + up), at = GAITS[this.kind](this, f, l, r);
-    this.sway.to({ x: -9 * w + 8 * up - 6 * hurt + at.sway.x * calm, y: at.sway.y * calm }, dt, up > 0.4 ? 30 : 10 * quick, 0.8);
+    const l = this.walk.local(0, f.x, f.y, f.a, size), r = this.walk.local(1, f.x, f.y, f.a, size), call = this.call.to(now.call, dt, 17, 0.6), out = Math.max(0, call), gasp = Math.max(0, -call), calm = 1 - Math.min(1, w + up + Math.abs(call)), at = GAITS[this.kind](this, f, l, r);
+    this.sway.to({ x: -9 * w + 8 * up - 6 * hurt - 8 * out + 5 * gasp + at.sway.x * calm, y: at.sway.y * calm }, dt, up > 0.4 ? 30 : 10 * quick, 0.8);
     this.twist.to(at.twist * calm + hurt * (trait > 0.5 ? 0.5 : -0.5), dt, 11 * quick, 0.7);
-    this.nod.to(at.nod * calm - clamp(turned * 0.06, -0.4, 0.4) + hurt * (trait > 0.5 ? -0.9 : 0.9), dt, 8 * quick, 0.55);
+    this.nod.to(at.nod * calm - clamp(turned * 0.06, -0.4, 0.4) + hurt * (trait > 0.5 ? -0.9 : 0.9) + Math.sin(this.time * 23) * 0.3 * out, dt, 8 * quick, 0.55);
     for (const i of [0, 1] as const) {
       const side = i ? 1 : -1, crawl = f.crawling ? Math.sin(f.step * 1.6 + i * Math.PI) * 9 : 0, tremble = Math.sin(this.time * 41 + i * 2) * w * 0.9;
       // On the ground only the arms pull. They draw back like a cat's before a spring, then reach out together.
       let x = f.crawling ? 22 + crawl : at.hands[i].x, y = f.crawling ? side * 16 : at.hands[i].y;
       x = mix(x, 5, w) + tremble; y = mix(y, side * (broad + 13), w);
       x = mix(x, 37, up); y = mix(y, side * 7, up);
+      // Curls round the breath, then flings its arms back and wide as it comes out.
+      x = mix(x, 17, gasp); y = mix(y, side * 5, gasp);
+      x = mix(x, -7, out) + Math.sin(this.time * 37 + i * 2) * out; y = mix(y, side * (broad + 18), out);
       x = mix(x, 3, hurt * 0.8); y = mix(y, side * 30, hurt * 0.8);
-      this.hands[i].to({ x, y }, dt, now.leap ? 40 : w > 0.1 ? 18 : this.kind === 'shambler' ? 10 : mix(9, 26, this.rush), 0.72);
+      this.hands[i].to({ x, y }, dt, now.leap ? 40 : w > 0.1 || call ? 18 : this.kind === 'shambler' ? 10 : mix(9, 26, this.rush), 0.72);
     }
   }
 }
 /** `sink` runs from 0, standing, to 1, knees gone and about to hit the ground, toward `toward` in the body's own frame. */
 export function drawPerson(gfx: Renderer, x: number, y: number, f: Foe, rig: PersonRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
-  const b = BUILDS[rig.kind], crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint, b.size), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1);
+  const b = BUILDS[rig.kind], crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint, b.size), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1), out = clamp(rig.call.x, 0, 1.2);
   if (!crawl) legs(root, rig.walk, f.x, f.y, f.a, b.thigh, b.foot, b.turnOut, 0, b.size);
   else { const drag = Math.sin(f.step * 1.6) * 0.05; lower(root, b, -38, drag * 38, 1, has.legs[0], has.legs[1], Math.floor(f.trait * 997), 0.95, 1, drag); }
-  const g = root.turned(rig.twist.x, rig.sway.x + Math.cos(toward) * sink * 9, rig.sway.y + Math.sin(toward) * sink * 9, 1 - 0.05 * w - 0.08 * sink);
+  const g = root.turned(rig.twist.x, rig.sway.x + Math.cos(toward) * sink * 9, rig.sway.y + Math.sin(toward) * sink * 9, 1 - 0.05 * w - 0.08 * sink + 0.04 * out);
   for (const i of [0, 1] as const) {
     const side = i ? 1 : -1, s = { x: 3 - w * 2 + up * 4, y: side * b.broad };
     if (!has.arms[i]) { g.put('stub', s.x + 1, side * (b.broad + 3.5), base + 3, { rot: side * 1.1, sx: 1.15 }); continue; }
@@ -311,11 +315,11 @@ export function drawPerson(gfx: Renderer, x: number, y: number, f: Foe, rig: Per
     g.limb(b.arm, s, joint(s, h, ARM[0] * seen, ARM[1] * seen, side), h, [-21, 15], base - 2, side < 0);
   }
   g.put(b.body, 0, 0, base + 1, { tall: mix(1, 0.8, low) });
-  const nose = { x: 11 - w * 5 + up * 4, y: rig.nod.x * 3.4 };
+  const nose = { x: 11 - w * 5 + up * 4 - out * 7, y: rig.nod.x * 3.4 };
   if (has.head) g.put(b.head, nose.x, nose.y, mix(18, 5, low), { rot: rig.nod.x });
   else g.put('stub', 8, 0, base + 7, { sx: 1.1 });
   // The growth splits open, wider and paler as the blow comes.
-  const open = Math.max(w, up), at = b.bloom.on === 'head' ? nose : { x: 0, y: 0 };
+  const open = Math.max(w, up, out * 0.55), at = b.bloom.on === 'head' ? nose : { x: 0, y: 0 };
   if (open > 0.04 && !sink && (has.head || b.bloom.on === 'body')) g.put('bloom', at.x + b.bloom.x, at.y + b.bloom.y, base + 14, { rot: f.trait * 6 + open * 0.5, sx: b.bloom.size * (0.33 + 0.67 * ease(open * 1.2)) });
 }
 
@@ -329,6 +333,7 @@ export class HoundRig {
   readonly coil = new Spring(0);
   readonly leap = new Spring(0);
   readonly reel = new Spring(0);
+  readonly call = new Spring(0);
   readonly gait = new Spring(0);
   readonly curve = new Spring(0);
   readonly head = new Spring(0);
@@ -346,6 +351,7 @@ export class HoundRig {
     this.coil.to(now.leap ? 0 : now.coil, dt, now.leap ? 40 : 20);
     this.leap.to(now.leap ? 1 : 0, dt, now.leap ? 45 : 12);
     this.reel.to(now.reel, dt, 30);
+    this.call.to(now.call, dt, 15, 0.6);
     // The head turns first, the back bends after it and the tail comes round last.
     this.head.to(turned * 0.09 + Math.sin(this.time * 1.7 + f.trait * 20) * 0.12 * (1 - this.gait.x), dt, 16, 0.7);
     this.curve.to(turned * 1.1, dt, 9, 0.7);
@@ -353,9 +359,9 @@ export class HoundRig {
   }
 }
 export function drawHound(gfx: Renderer, x: number, y: number, f: Foe, rig: HoundRig, hasHead: boolean, tint: Tint) {
-  const root = new Frame(gfx, x, y, f.a, tint), w = clamp(rig.coil.x, 0, 1), up = clamp(rig.leap.x, 0, 1), run = clamp(rig.gait.x, 0, 1) * (1 - up), turn = rig.stride * TAU;
+  const root = new Frame(gfx, x, y, f.a, tint), w = clamp(rig.coil.x, 0, 1), up = clamp(rig.leap.x, 0, 1), run = clamp(rig.gait.x, 0, 1) * (1 - up), turn = rig.stride * TAU, out = clamp(rig.call.x, 0, 1.2), gasp = clamp(-rig.call.x, 0, 1.2);
   // Longest just after the hind legs push off, shortest as they swing under to land again.
-  const reach = Math.sin(turn - 0.6) * 0.15 * run + up * 0.2 - w * 0.17, chest = { x: 13 * (1 + reach) - w * 2 + up * 5, y: rig.curve.x * 0.35 }, rump = { x: -19 * (1 + reach) - w * 3 + up * 5, y: rig.curve.x * -0.5 };
+  const reach = Math.sin(turn - 0.6) * 0.15 * run + up * 0.2 - w * 0.17, chest = { x: 13 * (1 + reach) - w * 2 + up * 5 - out * 4 + gasp * 2, y: rig.curve.x * 0.35 }, rump = { x: -19 * (1 + reach) - w * 3 + up * 5 + out * 7, y: rig.curve.x * -0.5 };
   const mid = { x: (chest.x + rump.x) / 2, y: -rig.curve.x * 0.9 + rig.reel.x * 5 }, high = 9 - w * 4 + run * Math.max(0, Math.sin(turn + 2.4)) * 3 + up * 4;
   PAWS.forEach((home, i) => {
     const fore = i < 2, side = i % 2 ? 1 : -1, hip = fore ? { x: chest.x - 1, y: chest.y + side * 6 } : { x: rump.x + 2, y: rump.y + side * 6 };
@@ -365,19 +371,22 @@ export function drawHound(gfx: Renderer, x: number, y: number, f: Foe, rig: Houn
     const down = t < 0.34, gx = down ? mix(13, -13, t / 0.34) : mix(-13, 13, ease((t - 0.34) / 0.66)), lift = down ? 0 : Math.sin((t - 0.34) / 0.66 * Math.PI);
     let px = mix(p.x, home.x + gx * (fore ? 1 : 1.1), run), py = mix(p.y, home.y * (1 - 0.25 * lift), run);
     px = mix(px, fore ? 33 : -37, up); py = mix(py, home.y * 0.85, up); px += (fore ? 3 : 4) * w; py *= 1 + w * 0.45;
+    // Sits back on its haunches to howl, with its hind feet spread under it.
+    if (!fore) { px += out * 9; py *= 1 + out * 0.45; }
     const foot = { x: px, y: py }, z = mix(p.lift, lift, run) * 3 + up * 4;
     root.limb('hdLeg', hip, { x: (hip.x + px) / 2 + (fore ? -2.5 : 3), y: (hip.y + py) / 2 + side * (1.4 + w * 3) }, foot, [-14, 12], 1.5 + z, side < 0, 1.35);
   });
-  const t0 = { x: rump.x - 4, y: rump.y }, wag = rig.tail.x;
+  const t0 = { x: rump.x - 4, y: rump.y }, wag = rig.tail.x * (1 - 0.8 * Math.min(1, out));
   root.limb('hdTail', t0, { x: t0.x - 9, y: t0.y + wag * 0.5 }, { x: t0.x - 17 + w * 3, y: t0.y + wag * 1.6 }, [-12, 11], high - 3, false);
   root.limb('hdBody', rump, mid, chest, [-19, 13], high, false, 1 + w * 0.1 - up * 0.06);
-  const h = root.turned(rig.head.x + rig.reel.x * 0.7, chest.x + 11 - w * 3 + up * 2, chest.y + rig.curve.x * 0.5), gape = Math.max(w * 0.85, up);
+  const h = root.turned(rig.head.x + rig.reel.x * 0.7, chest.x + 11 - w * 3 + up * 2 - out * 7 + gasp * 4, chest.y + rig.curve.x * 0.5), gape = Math.max(w * 0.85, up, out * (0.5 + 0.06 * Math.sin(rig.time * 31)));
   if (!hasHead) { h.put('stub', -4, 0, high + 1, { sx: 0.8 }); return; }
   for (const s of [-1, 1]) { const o = 0.03 + gape * 0.62; h.put('hdJaw', 1 + Math.cos(o) * 5.5, s * (0.6 + Math.sin(o) * 6), high - 1, { rot: s * o, flip: s < 0, sx: 0.85, sy: 0.95 }); }
   // The top of the muzzle folds away as it tears down the middle.
-  if (gape < 0.7) h.put('hdSnout', 7, 0, high, { sy: 1 - gape * 1.35, sx: 1 });
+  if (gape < 0.7) h.put('hdSnout', 7, 0, high, { sy: 1 - gape * 1.35, sx: 1 - out * 0.35 });
   if (gape > 0.05) h.put('bloom', 5, 0, high - 1, { sx: 0.16 + 0.27 * ease(gape * 1.2), rot: f.trait * 6 });
-  h.put('hdHead', 0, 0, high + 1, { sx: 1.12 });
+  // Thrown back, a head is shorter from above.
+  h.put('hdHead', 0, 0, high + 1 + out * 5, { sx: 1.12 - out * 0.26, sy: 1 + out * 0.08 });
 }
 /** A dog lies on its side, seen in profile, with its legs out to one side and its head thrown back. */
 export function drawDeadHound(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
