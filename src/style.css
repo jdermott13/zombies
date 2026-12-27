@@ -72,3 +72,6 @@ p { margin: 10px 0; }
 #map { background: #0a0d0c; }
 #map > div { max-width: none; width: auto; text-align: center; }
 #map-view { max-width: 100%; max-height: calc(100vh - 90px); border-radius: 6px; }
+#found { background: #0a0d0c; }
+#found > div { max-width: none; width: auto; text-align: center; }
+#found-view { max-width: 100%; height: calc(100vh - 100px); image-rendering: pixelated; touch-action: none; }

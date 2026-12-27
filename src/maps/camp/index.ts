@@ -2,6 +2,7 @@ import type { Rng } from '../../core/math';
 import { gap, smooth, wobble } from '../../map/shape';
 import type { Land, MapPack } from '../../map/pack';
 import * as L from './landmarks';
+import { stockyard } from './stockyard';
 
 const W = 4480, H = 3200;
 const near = (rng: Rng, x: number, y: number, dx: number, dy: number) => ({ x: x + rng.range(-dx, dx), y: y + rng.range(-dy, dy) });
@@ -54,7 +55,7 @@ export const camp: MapPack = {
     mess: { name: 'Mess hall', versions: L.mess, road: 'beside', place: (l, rng, { ry }) => roadside(l, rng, 0.19, 0.4, ry) },
     stumpfield: { name: 'Stump field', versions: L.stumpfield, place: (_, rng) => ({ ...near(rng, 1780, 1470, 400, 320), a: rng.range(-0.6, 0.6) }) },
     kennels: {
-      name: 'Kennels', versions: L.kennels,
+      name: 'Kennels', versions: [...L.kennels, stockyard],
       place: (_, rng) => ({ ...(rng.chance(0.65) ? near(rng, 560, 1600, 230, 240) : near(rng, 1500, 960, 180, 160)), a: rng.range(-0.5, 0.5) }),
     },
   },
