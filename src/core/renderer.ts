@@ -14,6 +14,8 @@ export interface Ground {
   w: number; h: number;
   paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean }[];
   land?: { cols: number; rows: number; pixels: Uint8Array; tracks: Uint8Array };
+  /** From this far down, everything is underground: bare rock with floors cut into it. */
+  deep?: number;
 }
 export interface Flashlight { x: number; y: number; angle: number; /** Off only when this is false. The faint light round whoever holds it stays. */ on?: boolean }
 
@@ -37,7 +39,7 @@ export const MAX_WADES = 6;
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime; uniform sampler2D uLand,uTracks; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
+uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep; uniform sampler2D uLand,uTracks; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
 ${NOISE}
 // The road as wheels leave it: how deep the rut is here, how far from the middle, and how much of this is road.
 vec3 rut(vec2 w){
@@ -58,7 +60,7 @@ void main(){
   vec3 c=mix(vec3(.21,.17,.13),vec3(.165,.15,.105),m*(1.-g.r));
   c=mix(c,vec3(.27,.22,.165),g.r*.85); c=mix(c,vec3(.24,.24,.235),smoothstep(.3,1.,g.a)*.8); c*=.6+.8*a;
   float z=0., amp=2.2, wetness=0.;
-  float brush=smoothstep(.44,.6,g.b);
+  bool deep=w.y>uDeep; float brush=deep?0.:smoothstep(.44,.6,g.b);
   if(brush>0.){ float q=noise(w*.11+3.)*.55+noise(w*.23)*.45; c=mix(c,mix(vec3(.05,.065,.045),vec3(.13,.165,.09),q*q*1.5),brush*.92); z=brush*(5.+15.*q)/128.; amp=mix(amp,4.,brush); }
   // Close up: crumbs of soil, needles and grit, down to single pixels.
   float grit=noise(w*.62+7.), bit=hash(w), strand=noise(vec2(w.x*.9+w.y*.35,w.y*.16-w.x*.05)+20.);
@@ -76,6 +78,27 @@ void main(){
     // Rain stands in the deepest stretches: brown and still, nothing like the creek.
     float pool=smoothstep(.5,.62,deep*(.35+noise(w*.014+33.)))*road.z;
     c=mix(c,vec3(.085,.07,.052),pool*.85); n=mix(n,vec2(0.),pool*.85); wetness=pool*.7;
+  }
+  if(deep){
+    // Underground the third channel is how far into the rock this is. The floor is trodden clay, damp in patches, with grit worked into it.
+    float in_=(g.b-.5)*70., b1=noise(w*.045+17.), damp=smoothstep(.5,.72,noise(w*.011+61.)*.7+b1*.3); mat2 turn=mat2(.8,.6,-.6,.8);
+    vec2 r1=turn*w*.12+3., r2=turn*turn*w*.29+31.; float clod=noise(r1)*.6+noise(r2)*.4;
+    vec3 clay=mix(vec3(.165,.135,.105),vec3(.215,.18,.14),g.r*(.4+.6*b1)); clay*=(.62+.42*b1+.2*clod)*(.88+.16*bit+.08*grit)*(1.-.42*damp);
+    clay=mix(clay,vec3(.25,.24,.22)*(.7+.5*bit),step(.984,hash(floor(w*.5)+5.))*.55); clay*=mix(.5,1.,smoothstep(0.,-24.,in_));
+    vec2 soft=vec2(noise(r1+turn*vec2(.24,0))*.6+noise(r2+turn*turn*vec2(.58,0))*.4-clod,noise(r1+turn*vec2(0,.24))*.6+noise(r2+turn*turn*vec2(0,.58))*.4-clod)*-.55+(vec2(bit,hash(w+9.))-.5)*.14;
+    c=clay; n=soft; wetness=damp*.35;
+    if(in_>-16.){
+      // The rock breaks along its joints, so it is laid out in blocks: each has its own height, face and shade.
+      vec2 q=vec2(w.x+w.y*.3,w.y-w.x*.18)/vec2(23.,17.), cell=floor(q), best=vec2(0.); float f1=9.,f2=9.;
+      for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 o=cell+vec2(x,y), e=o+.14+.72*vec2(hash(o+3.),hash(o+71.))-q; float l=max(abs(e.x)*.92+abs(e.y)*.3,abs(e.y)*.95+abs(e.x)*.25); if(l<f1){ f2=f1; f1=l; best=o; } else if(l<f2) f2=l; }
+      float k1=hash(best+11.), k2=hash(best+29.), k3=hash(best+47.), crack=f2-f1;
+      float at=in_+(k1-.5)*13., wall=step(0.,at), rubble=(1.-wall)*step(-9.,at)*step(.45,k2)*step(.1,crack);
+      vec2 up=vec2(dFdx(g.b),-dFdy(g.b)); float bed=noise(vec2(w.x*.03+w.y*.05,w.y*.2-w.x*.04)+k3*20.);
+      vec3 stone=mix(vec3(.13,.135,.14),vec3(.2,.185,.16),k3)*(.72+.5*bed)*(.86+.2*grit+.14*bit);
+      stone*=.35+.65*smoothstep(.02,.16,crack); stone*=1.+.5*smoothstep(.28,.14,crack)*smoothstep(.06,.14,crack); stone*=mix(1.,.07,smoothstep(5.,34.,at));
+      vec2 lean=-normalize(up+1e-5)*.55*smoothstep(16.,0.,at)+(vec2(k1,k2)-.5)*.8;
+      if(wall+rubble>0.){ c=stone; n=lean+(vec2(grit,bit)-.5)*.3; wetness=.12*k2; z=(wall>0.?52.+14.*k2-9.*smoothstep(.12,.0,crack):3.+6.*k1)/128.; }
+    }
   }
   // Mud darkens where the pond has soaked into it.
   c*=1.-.45*smoothstep(.0,.07,g.g);
@@ -192,7 +215,7 @@ void main(){
 
 const FS_LIGHT = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog,uThick,uBeam;
+uniform sampler2D uSurf,uNorm; uniform vec2 uRes,uCam; uniform vec3 uFlash; uniform float uTime,uFog,uThick,uBeam,uSky;
 // How far from the flashlight its owner's own arms and weapon can reach. They throw no shadow into the beam.
 const float OWN=36.;
 uniform int uCount; uniform vec4 uL[${MAX_LIGHTS}]; uniform vec3 uLC[${MAX_LIGHTS}];
@@ -216,7 +239,7 @@ void main(){
   // Anything standing close by darkens what lies at its foot.
   float near=0.; for(int i=0;i<8;i++){ float a=float(i)*.785+j; near+=clamp((high(p+vec2(cos(a),sin(a))*(3.+4.*fract(j*7.+float(i)*.37)))-h-1.)*.055,0.,1.); }
   float open=1.-.62*min(1.,near*.24);
-  vec3 c=s.rgb*vec3(.075,.108,.145)*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
+  vec3 c=s.rgb*vec3(.075,.108,.145)*uSky*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
   // flashlight
   vec2 d=uFlash.xy-p; float dist=length(d)+.001; vec2 dir=d/dist;
   // The beam leaves the man already as wide as his chest, so its edges are measured from a point behind the light.
@@ -469,8 +492,8 @@ export class Renderer {
   }
   private pin(u: (n: string) => WebGLUniformLocation | null) { ['uColor', 'uForm', 'uExtra'].forEach((n, i) => this.bind(2 + i, this.art[i], u(n))); }
 
-  /** `fog` is how thick it hangs here, where 1 is usual. `thick`, from 0 to 1, is a bank of it closing in and cutting the light short. */
-  draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[], fog = 1, thick = 0) {
+  /** `fog` is how thick it hangs here, where 1 is usual. `thick`, from 0 to 1, is a bank of it closing in and cutting the light short. `sky` is how much of the night's own light gets in. */
+  draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[], fog = 1, thick = 0, sky = 1) {
     if (this.lost) return;
     const gl = this.gl;
     gl.disable(gl.BLEND);
@@ -498,6 +521,7 @@ export class Renderer {
     gl.uniform2f(g.u('uRes'), this.width, this.height);
     gl.uniform2f(g.u('uCam'), camX, camY);
     gl.uniform2f(g.u('uWorld'), this.world.w, this.world.h);
+    gl.uniform1f(g.u('uDeep'), this.world.deep ?? 1e9);
     gl.uniform1f(g.u('uTime'), time % 3600);
     this.bind(1, this.land, g.u('uLand'));
     this.bind(2, this.tracks, g.u('uTracks'));
@@ -533,6 +557,7 @@ export class Renderer {
     gl.uniform1f(l.u('uTime'), time % 3600);
     gl.uniform1f(l.u('uFog'), fog);
     gl.uniform1f(l.u('uThick'), thick);
+    gl.uniform1f(l.u('uSky'), sky);
     gl.uniform1f(l.u('uBeam'), flash.on === false ? 0 : 1);
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {
