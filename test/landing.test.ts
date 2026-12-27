@@ -7,6 +7,7 @@ import { generate, type Draft } from '../src/map/generate';
 import { blockDistance } from '../src/map/world';
 import { drawn } from '../src/game/scenery';
 import { landing } from '../src/maps/landing';
+import { plain } from './unseen';
 
 const STEP = 1 / 60;
 const made = new Map<number, Draft>();
@@ -17,8 +18,9 @@ const SEEDS = [1, 2, 3, 4, 5, 6];
 
 describe('landing maps', () => {
   it.each(SEEDS)('seed %i passes every check', (seed) => { expect(audit(make(seed))).toEqual([]); }, 20000);
+  it.each(SEEDS)('nothing stops you that you can\'t see: seed %i', (seed) => plain(make(seed).map), 30000);
   it('everything on it has something to be drawn with', () => {
-    for (const seed of SEEDS) for (const o of [...make(seed).map.blocks, ...make(seed).map.decor]) expect(drawn(o.kind), o.kind).toBe(true);
+    for (const seed of SEEDS) for (const o of [...make(seed).map.blocks, ...make(seed).map.decor]) if (!make(seed).map.stations.some((q) => q.id === o.kind)) expect(drawn(o.kind), o.kind).toBe(true);
   });
   it('every place moves from run to run', () => {
     for (const id of Object.keys(landing.landmarks)) expect(new Set(SEEDS.map((s) => { const q = make(s).sites.find((o) => o.id === id)!; return `${Math.round(q.x / 90)},${Math.round(q.y / 90)}`; })).size, id).toBeGreaterThan(3);

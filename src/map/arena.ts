@@ -26,6 +26,7 @@ export class Arena {
   private queues: Int32Array[];
   /** From 0 to 1, how high a flood stands. */
   private level = 0;
+  private rising = false;
   /** Whether loose logs are up and can be walked on. */
   private afloat = false;
 
@@ -117,17 +118,19 @@ export class Arena {
    * Infected wade through all of it, so high water never makes anywhere safe. `hard` only changes where logs float up.
    */
   private tidal(name: 'walk' | 'hard' | 'wet', x: number, y: number) {
-    const t = this.map.terrain!, plain = this.read(t[name], x, y), on = this.afloat && t.raft ? this.read(t.raft, x, y) : -1;
-    if (on > 0) return name === 'wet' ? 0 : Math.max(plain, on);
-    if (name === 'hard') return plain;
+    const t = this.map.terrain!, plain = this.read(t[name], x, y);
+    const raft = this.afloat && t.raft ? this.read(t.raft, x, y) : -999;
+    if (name === 'hard') return Math.max(plain, raft);
+    if (raft > 0 && name === 'wet') return 0;
     const deep = this.read(t.flood!, x, y) - (1 - this.level) * SURGE;
-    return name === 'walk' ? Math.min(plain, -deep) : Math.max(plain, clamp((deep + 26) / 60, 0, 1));
+    return name === 'walk' ? Math.max(Math.min(plain, -deep), raft) : Math.max(plain, clamp((deep + 26) / 60, 0, 1));
   }
   get tide() { return this.level; }
   /** Raises or lowers a flood. Logs float up near its height, and stay up afterwards for as long as anyone is standing on them. */
   setTide(level: number, standing: readonly { x: number; y: number }[] = []) {
     const t = this.map.terrain, was = this.wading, up = this.afloat;
     if (!t?.flood) return;
+    this.rising = level > this.level;
     this.level = clamp(level, 0, 1);
     this.afloat = this.level > 0.85 || (this.afloat && this.level > 0 && !!t.raft && standing.some((q) => this.read(t.raft!, q.x, q.y) > -14 && this.read(t.hard, q.x, q.y) < 16));
     if (was !== this.wading || up !== this.afloat) {
@@ -149,7 +152,8 @@ export class Arena {
   private land(o: { x: number; y: number }, r: number) {
     if (!(this.level > 0) || !this.map.terrain!.flood) { this.caught.delete(o); return (x: number, y: number) => this.field('walk', x, y); }
     const d = this.field('walk', o.x, o.y), low = this.read(this.map.terrain!.walk, o.x, o.y) > 0;
-    if (d < 0 && low) this.caught.add(o); else if (d >= r) this.caught.delete(o);
+    // Someone who steps off the edge of dry ground is only turned back.
+    if (d < (this.rising ? 0 : -14) && low) this.caught.add(o); else if (d >= r) this.caught.delete(o);
     return this.caught.has(o) ? (x: number, y: number) => this.read(this.map.terrain!.walk, x, y) : (x: number, y: number) => this.field('walk', x, y);
   }
   /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low. */
@@ -157,7 +161,7 @@ export class Arena {
     const x = o.x, y = o.y, tidal = !foe && this.level > 0;
     this.press(o, r, foe, climbing, tidal);
     // Squeezed against something by the water: better to stand in it than to be forced through a wall.
-    if (tidal && !this.caught.has(o) && Math.hypot(o.x - x, o.y - y) > 14 && this.field('walk', x, y) < r) {
+    if (tidal && this.rising && !this.caught.has(o) && Math.hypot(o.x - x, o.y - y) > 14 && this.field('walk', x, y) < r) {
       this.caught.add(o);
       o.x = x; o.y = y;
       this.press(o, r, foe, climbing, tidal);

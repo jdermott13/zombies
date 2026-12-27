@@ -381,7 +381,15 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   const built = blocks.length;
   grow(map, rng, noise, bare);
   // Nothing grows where the logs come up.
-  if (terrain.raft) blocks.push(...blocks.splice(built).filter((b) => sample(terrain, terrain.raft!, b.x, b.y) < -b.r - 14));
+  if (terrain.raft) {
+    const { raft } = terrain, clear = (b: Block) => sample(terrain, raft, b.x, b.y) < 17 - b.r;
+    // A tree in their way stands back to the edge of them, so growth that stops anyone still has one in it.
+    for (const b of blocks.slice(built)) for (let k = 0; k < 12 && b.kind === 'tree' && !clear(b); k++) {
+      const dx = sample(terrain, raft, b.x + 9, b.y) - sample(terrain, raft, b.x - 9, b.y), dy = sample(terrain, raft, b.x, b.y + 9) - sample(terrain, raft, b.x, b.y - 9), d = Math.hypot(dx, dy) || 1;
+      b.x -= dx / d * 6; b.y -= dy / d * 6;
+    }
+    blocks.splice(0, blocks.length, ...blocks.filter((b, i) => (i < built && b.kind !== 'rock') || (clear(b) && (b.kind !== 'tree' || sample(terrain, terrain.walk, b.x, b.y) < -b.r - 2))));
+  }
   drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links, uppers);
   return { map, uppers, arena: new Arena(map) };

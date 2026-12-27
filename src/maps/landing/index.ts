@@ -67,7 +67,7 @@ export const landing: MapPack = {
       const mid = [0.3, 0.7].map((t) => { const x = a.x + (b.x - a.x) * t; return { x, y: river.pts[nearest(river.pts, { x, y: H }).i].y - river.r + 55 }; });
       return smooth([a, ...mid, b], 14);
     };
-    const yard = [-290, 290].map((x) => at('boatyard', x, -190)).sort((a, b) => a.x - b.x), dock = [-330, 330].map((x) => at('dock', x, -200)).sort((a, b) => a.x - b.x)[0];
+    const yard = [-290, 290].map((x) => at('boatyard', x, -190)).sort((a, b) => a.x - b.x), dock = [-335, 335].map((x) => at('dock', x, -110)).sort((a, b) => a.x - b.x)[0];
     const barge = [at('barge', 410, -70), at('barge', -410, -70)].sort((a, b) => b.x - a.x)[0];
     return [line(barge, yard[0]), line(yard[1], dock)];
   },

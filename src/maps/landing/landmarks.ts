@@ -61,7 +61,7 @@ export const dock: Version[] = [
     p.round('crane', 250, -70, 44).dress('boom', 250, -70, 200, -2.5);
     // The crane's loading stage: a deck on legs, with stairs at one end and down one side.
     stairs(p, 149, -268, 0); stairs(p, 350, -190, -UP); p.box('leg', 225, -248, 9, 9).box('leg', 290, -292, 9, 9);
-    p.above = (q) => { q.floor(290, -268, 190, 66).lamp(290, -268, 170); for (const [x, y, l, a] of [[290, -301, 95, 0], [385, -268, 33, UP], [257, -235, 62, 0]]) q.box('rail', x, y, l, 2, a, LOW); anchor(q, 250, -284); };
+    p.above = (q) => { q.floor(290, -275, 190, 80).lamp(290, -275, 170); for (const [x, y, l, a] of [[290, -315, 95, 0], [385, -275, 40, UP], [257, -235, 62, 0]]) q.box('rail', x, y, l, 2, a, LOW); anchor(q, 270, -297); };
     freight(p, -250, -60, 0.04); freight(p, -245, -215, -0.05, 4); freight(p, 20, -190, UP); freight(p, 90, -60, 0.1, 2);
     p.log('logs', -40, 90, 60, 15, 0.3, LOW); barrel(p, 230, 80); barrel(p, 262, 96);
     p.lamp(-120, -130, 240).lamp(190, -200, 210).lamp(0, 110, 180);
@@ -75,7 +75,7 @@ export const dock: Version[] = [
     p.round('crane', 0, -20, 40).dress('boom', 0, -20, 190, -1.9);
     freight(p, -290, -130, UP); freight(p, -190, -270, 0.05, 2); freight(p, 185, -80, 0.06, 2);
     stairs(p, 160, -250, -UP); stairs(p, 300, -250, -UP); p.box('leg', 230, -304, 9, 9);
-    p.above = (q) => { q.floor(230, -323, 200, 54).lamp(230, -320, 170); for (const [x, y, l, a] of [[230, -350, 100, 0], [330, -323, 27, UP], [130, -323, 27, UP], [230, -296, 40, 0]]) q.box('rail', x, y, l, 2, a, LOW); anchor(q, 230, -334); };
+    p.above = (q) => { q.floor(230, -336, 200, 80).lamp(230, -330, 170); for (const [x, y, l, a] of [[230, -376, 100, 0], [330, -336, 40, UP], [130, -336, 40, UP], [230, -296, 40, 0]]) q.box('rail', x, y, l, 2, a, LOW); anchor(q, 230, -358); };
     p.lamp(-240, -90, 230).lamp(230, -150, 230).lamp(0, 100, 180); barrel(p, 90, 110); crate(p, -110, 120);
     p.spot(-250, 120, 0).spot(230, 120, 0);
     anchor(p, -330, -320);
@@ -153,7 +153,7 @@ export const boatyard: Version[] = [
     p.log('beam', -20, -10, 210, 8, 0, LOW);
     p.room(-10, 240, 300, 150, [['s', -70, 84], ['n', 60, 100]]).box('table', 100, 280, 36, 20, 0, LOW);
     p.box('planks', -340, 120, 60, 20, 0.5); p.box('planks', 310, 130, 56, 20, -0.4); barrel(p, 250, 230);
-    p.lamp(0, 0, 250).lamp(-10, 240, 180); anchor(p, 270, -104);
+    p.lamp(0, 0, 250).lamp(-10, 240, 180); anchor(p, 280, 40);
     p.spot(-110, 200, 0).spot(-300, 220, 0).shift(0, -100);
   },
   // Three small boats keel up, and a tarring shed.
@@ -161,7 +161,7 @@ export const boatyard: Version[] = [
     p.floor(0, -70, 660, 200, TAR);
     p.log('logs', -240, -36, 78, 30, 0.4).log('logs', -20, -110, 84, 32, -0.2).log('logs', 225, -28, 76, 30, 1.1);
     p.room(-150, 160, 260, 170, [['s', 40, 84], ['e', -20, 90]]).round('stove', -230, 130, 21).lamp(-150, 160, 190);
-    p.box('planks', 130, 140, 64, 20, -0.2); barrel(p, 60, 210); barrel(p, 92, 224); p.lamp(90, 20, 240, COLD); anchor(p, 310, -130);
+    p.box('planks', 130, 140, 64, 20, -0.2); barrel(p, 60, 210); barrel(p, 92, 224); p.lamp(90, 20, 240, COLD); anchor(p, 110, -130);
     p.spot(-90, 218, 0).spot(250, 200, 0).shift(0, -45);
   },
 ];

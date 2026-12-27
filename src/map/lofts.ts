@@ -46,7 +46,7 @@ export function raise(map: WorldMap, uppers: Upper[]): WorldMap | undefined {
   uppers.forEach((o, i) => {
     const { dx, dy } = floors[i], lift = <T extends Pt>(q: T): T => ({ ...q, x: q.x + dx, y: q.y + dy });
     for (const b of o.blocks) if (b.kind === 'anchor') highs.push({ at: { x: b.x + dx, y: b.y + dy }, loft: i }); else blocks.push(lift(b));
-    for (const p of o.paint) { const q = lift(p); paint.push(q); cover(box(q)); }
+    for (const p of o.paint) { const q = lift(p); paint.push(q); cover(box({ ...q, hw: q.hw + 6 })); }
     lamps.push(...o.lamps.map(lift)); decor.push(...o.decor.map(lift));
   });
   for (const f of flights) {
@@ -91,7 +91,7 @@ export function raise(map: WorldMap, uppers: Upper[]): WorldMap | undefined {
       break;
     }
   }
-  if (made.over!.lines.length < floors.length) return;
+  if (floors.some((_, i) => !highs.some((h) => h.loft === i && made.over!.lines.some((l) => l.high === h.at)))) return;
   for (const b of used) blocks.push(b);
   return made;
 }
