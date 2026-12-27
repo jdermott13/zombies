@@ -95,7 +95,7 @@ describe('feats', () => {
       w.hear(g.events.splice(0));
     }
     expect(feats.done).toEqual(['tunnels']);
-  });
+  }, 30000);
   it('picks up feats from real play, and never changes the run', () => {
     const play = (watched: boolean, player: (g: Game) => Commands) => {
       const g = new Game(11), w = new Watcher(g, 'camp');

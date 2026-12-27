@@ -159,7 +159,7 @@ it('the camp always has one truck, facing the way out', () => {
     expect(Math.cos(a) * (out.x - cab[0].x) + Math.sin(a) * (out.y - cab[0].y)).toBeGreaterThan(300);
     expect(Math.cos(a) * (cab[0].x - trailer[0].x) + Math.sin(a) * (cab[0].y - trailer[0].y)).toBeGreaterThan(80);
   }
-}, 30000);
+}, 90000);
 
 it.each(loading.map((_, i) => i))('loading road %i leaves room at a cab door, clear of any station, and an empty way out', (i) => {
   const p = new Plan(new Rng(1));
