@@ -63,14 +63,15 @@ pips('hp', MAX_HP);
 pips('ammo', RIFLE.capacity);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
   if (key === shown) return;
   shown = key;
   [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
   [...$('ammo').children].forEach((e, i) => e.classList.toggle('off', i >= ammo));
   $('ammo').classList.toggle('idle', g.weapon !== 'rifle');
-  $('round').textContent = g.round && !g.solo ? `Round ${g.round}` : '';
+  $('round').textContent = status ?? (g.round && !g.solo ? `Round ${g.round}` : '');
+  $('controls').classList.toggle('aboard', g.aboard);
   $('scrip').textContent = g.solo ? '' : `${g.scrip} scrip`;
   $('btn-use').hidden = !at && !block && !offer;
   if (offer) { $('btn-use').textContent = offer.label; $('btn-use').classList.toggle('poor', offer.blocked === true); }
@@ -147,7 +148,7 @@ function step() {
       $('pain').style.setProperty('--py', `${50 + Math.sin(e.a) * 28}%`);
     }
     else if (e.t === 'death') setTimeout(ended, 1200);
-    else if (e.t === 'escape') setTimeout(ended, 2500);
+    else if (e.t === 'escape') setTimeout(ended, 600);
   }
 }
 function frame(now: number) {
@@ -186,7 +187,7 @@ function ended() {
     writeSave(save);
   }
   if (sampling) menu('You died', 'Go again, or go back to the camp.', 'Back to the camp', false);
-  else menu(game.escaped ? 'You got out' : 'You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
+  else menu(game.escaped ? 'You got out' : 'You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, game.escaped ? 'Go again' : 'Try again', false);
   game.over = true;
 }
 const showMap = (on: boolean) => {

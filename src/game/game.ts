@@ -78,6 +78,8 @@ export class Game {
   over = false;
   /** Got out alive. */
   escaped = false;
+  /** Riding in something, so there is nobody on foot to draw. */
+  aboard = false;
   readonly parts: Part[];
   /** Sends a single infected at a time instead of rounds. */
   solo = false;
@@ -129,6 +131,7 @@ export class Game {
   }
   /** What a part offers here, if no station or blockage is in reach. */
   get offer(): Use | undefined { if (!this.near && !this.barrier) for (const q of this.parts) { const use = q.use?.(); if (use) return use; } }
+  get status() { for (const q of this.parts) { const s = q.status?.(); if (s) return s; } return undefined; }
   /** Ends the run alive. */
   escape() { if (this.over) return; this.over = this.escaped = true; this.emit({ t: 'escape' }); }
   /** Pays to clear the blockage in reach. */

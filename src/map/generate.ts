@@ -56,6 +56,7 @@ function settle(pack: MapPack, land: Land, rng: Rng) {
     // Chosen once, so awkward versions turn up as often as easy ones.
     const plan = new Plan(rng);
     mark.versions[Math.floor(rng.next() * mark.versions.length)](plan);
+    plan.finish();
     const { rx, ry } = plan.size;
     for (let i = 0; i < 120 && !done; i++) {
       const at = mark.place(land, rng, { rx, ry }), s: Site = { id, name: mark.name, plan, ...at, flip: !mark.upright && rng.chance(0.5), rx, ry };
@@ -281,6 +282,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     if (crowded) continue;
     const plan = new Plan(rng);
     pack.finds[Math.floor(rng.next() * pack.finds.length)](plan);
+    plan.finish();
     level(plan.placed(at.x, at.y, rng.range(0, 6.28), false), 40, at.x, at.y, 130, 130);
   }
   // The road runs on past the end of the walkable ground, so the way out can be seen.
@@ -318,17 +320,17 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   }
 
   const map: WorldMap = {
-    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain,
+    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })),
     places: sites.map((s) => ({ id: s.id, name: s.name, x: s.x, y: s.y, rx: s.rx, ry: s.ry, fog: pack.landmarks[s.id].fog ?? 1 })),
   };
   map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, rng);
   for (const s of map.stations) {
-    const wide = s.id === 'bench' ? [34, 13] : s.id === 'grindstone' ? [18, 16] : [18, 12];
+    const wide = s.id === 'bench' ? [43, 17] : s.id === 'grindstone' ? [23, 20] : [21, 14];
     blocks.push({ kind: s.id, x: s.x, y: s.y, r: 0, hw: wide[0], hh: wide[1], a: s.a ?? 0, low: true });
   }
   // The run begins outside the front door.
   const home = sites.find((s) => s.id === pack.start)!, first = nearest(land.road, home);
-  map.start = land.road[Math.min(first.i + 4, land.road.length - 1)];
+  map.start = { ...land.road[Math.min(first.i + 4, land.road.length - 1)] };
 
   grow(map, rng, noise);
   drawGround(terrain, wet, swift, worn, rock);
@@ -386,17 +388,19 @@ function grow(map: WorldMap, rng: Rng, noise: Noise) {
     for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) for (const p of (i < 0 || i >= cols ? undefined : grid[j * cols + i]) ?? []) if (Math.hypot(p.x - x, p.y - y) < d) return false;
     return true;
   };
-  for (let i = 0; i < 7000; i++) {
+  /** Nothing takes root in the road, even past where anyone can walk. */
+  const road = (x: number, y: number) => map.road !== undefined && nearest(map.road, { x, y }).d < 84;
+  for (let i = 0; i < map.w * map.h / 2050; i++) {
     const x = rng.range(10, map.w - 10), y = rng.range(10, map.h - 10), d = sample(t, t.walk, x, y);
-    if (d > -28 || sample(t, t.hard, x, y) < 24 || !spaced(x, y, 78 + 95 * Math.max(0, noise(x / 230, y / 230) - 0.35))) continue;
+    if (d > -28 || sample(t, t.hard, x, y) < 24 || !spaced(x, y, 78 + 95 * Math.max(0, noise(x / 230, y / 230) - 0.35)) || road(x, y)) continue;
     grid[Math.floor(y / size) * cols + Math.floor(x / size)].push({ x, y });
-    map.blocks.push({ kind: 'tree', x, y, r: rng.range(8, 13), hw: 0, hh: 0, a: rng.range(0, 6) });
+    map.blocks.push({ kind: 'tree', x, y, r: rng.range(10, 16), hw: 0, hh: 0, a: rng.range(0, 6) });
   }
-  for (let i = 0; i < 16000; i++) {
+  for (let i = 0; i < map.w * map.h / 900; i++) {
     const x = rng.range(0, map.w), y = rng.range(0, map.h), d = sample(t, t.walk, x, y), h = sample(t, t.hard, x, y);
     if (h < 8) { if (h > -14 && sample(t, t.wet, x, y) < 0.1 && x > 40 && y > 40 && x < map.w - 40 && y < map.h - 40) map.decor.push({ kind: 'crag', x, y, r: rng.range(8, 19), a: rng.range(0, 6) }); continue; }
     // Thickest right along the edge, where it has to read as a barrier.
-    if (d < -4 && d > -170 && rng.chance(d > -34 ? 1 : 0.22)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
+    if (d < -4 && d > -170 && rng.chance(d > -34 ? 1 : 0.22) && !road(x, y)) map.decor.push({ kind: 'bush', x, y, r: rng.range(7, 15), a: rng.range(0, 6) });
   }
 }
 function drawGround(t: Terrain, wet: Float32Array, swift: Uint8Array, worn: Float32Array, rock: Float32Array) {
@@ -419,9 +423,10 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
     if (fy) o.y = map.h - o.y;
     if (o.a !== undefined) o.a = o.a * m + (facing && fy ? Math.PI : 0);
   };
-  for (const list of [map.blocks, map.stations, map.gates, map.decor, map.paint, map.lamps, map.places, [map.start]]) for (const o of list) turn(o);
+  for (const list of [map.blocks, map.stations, map.gates, map.decor, map.paint, map.lamps, map.places, map.road ?? [], [map.start]]) for (const o of list) turn(o);
   for (const g of map.gates) g.blocks.forEach((b) => turn(b));
-  if (fx) for (const d of map.decor) d.a += Math.PI;
+  // Whatever has a front has to be turned round too, or a mirrored truck faces backwards.
+  if (fx) for (const d of [...map.decor, ...map.blocks]) if (d.a !== undefined) d.a += Math.PI;
   for (const l of links) l.pts = l.pts.map((p) => ({ x: fx ? map.w - p.x : p.x, y: fy ? map.h - p.y : p.y }));
   for (const s of sites) turn(s);
   const t = map.terrain!, flip = <A extends Float32Array | Uint8Array>(f: A, wide: number) => {
