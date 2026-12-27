@@ -31,6 +31,8 @@ export interface Part {
   status?(): string | undefined;
   /** Hears everything that happens, for its own looks. */
   react?(e: Event): void;
+  /** Whether something of its own is about to hurt the player and has to be heard. The weather draws back for it, as it does for any attack. */
+  warns?(): boolean;
   /** Makes its own sounds, once a step. */
   sounds?(sound: Sound, dt: number): void;
   /** Drawn on the ground, before anyone stands on it. */

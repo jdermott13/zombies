@@ -49,6 +49,8 @@ export class Storm implements Part {
   private hush = 0;
   private indoors = 0;
   private look = 0;
+  /** The game's clock when last drawn, and the real time it last moved. */
+  private seen = { time: -1, at: 0 };
   private readonly on: boolean;
   private readonly roofs;
   constructor(private g: Game) {
@@ -75,7 +77,7 @@ export class Storm implements Part {
     g.deafened = this.thunder > HIDES;
   }
   /** Whether anyone is about to attack. */
-  private get warned() { return this.g.foes.some((f) => !f.prop && (f.windup > 0 || f.lunge > 0 || (f.haul?.coil ?? 0) > 0 || !!f.elite?.calling)); }
+  private get warned() { return this.g.parts.some((q) => q.warns?.()) || this.g.foes.some((f) => !f.prop && (f.windup > 0 || f.lunge > 0 || (f.haul?.coil ?? 0) > 0 || !!f.elite?.calling)); }
   private covered(x: number, y: number) {
     return this.roofs.some((p) => { const c = Math.cos(p.a), s = Math.sin(p.a), dx = x - p.x, dy = y - p.y; return Math.abs(dx * c + dy * s) < p.hw + 6 && Math.abs(dy * c - dx * s) < p.hh + 2; });
   }
@@ -89,7 +91,10 @@ export class Storm implements Part {
   }
   above({ gfx, yard, soft }: Canvas) {
     if (!this.on || this.g.below) return;
-    const s = this.strike;
-    gfx.storm = { x: yard.x, y: yard.y, rain: this.rain, slant: this.slant, flash: s ? flash(s.age, soft) : 0, from: s?.a ?? 0 };
+    const s = this.strike, now = performance.now();
+    if (this.g.time !== this.seen.time) this.seen = { time: this.g.time, at: now };
+    // A flash dies away behind a menu, too, or pausing would leave the lights on.
+    const still = clamp(1 - (now - this.seen.at - 150) / 300, 0, 1);
+    gfx.storm = { x: yard.x, y: yard.y, rain: this.rain, slant: this.slant, flash: s ? flash(s.age, soft) * still : 0, from: s?.a ?? 0 };
   }
 }

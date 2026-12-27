@@ -25,7 +25,7 @@ export interface Weather { x: number; y: number; rain: number; slant: number; fl
 export interface Flashlight { x: number; y: number; angle: number; /** Off only when this is false. The faint light round whoever holds it stays. */ on?: boolean }
 
 /** The size of one step of the map of roofs. */
-const EAVES = 10;
+const EAVES = 5;
 /** Added to how low the ground lies, so that it fits in a byte. */
 const UNDER = 100;
 const FLOATS = 24;
@@ -252,8 +252,8 @@ float roofed(vec2 w){ return smoothstep(.35,.65,texture(uRoof,w/uWorld).r); }
 /** Falling rain, near enough to pass in front of everything. Closer rain slides past faster as the view moves. */
 float fall(vec2 p,float near,float seed){
   vec2 q=p+uYard*near; q.x+=q.y*uSlant; float col=floor(q.x/5.), k=hash(vec2(col,seed)), y=q.y-uTime*(620.+260.*k)*near+k*900., row=floor(y/110.);
-  float drop=hash(vec2(col,row+seed)), long=(9.+15.*fract(drop*17.))*near, at=y-row*110.-fract(drop*7.)*70.;
-  return step(drop,.34*uRain)*step(abs(q.x-(col+.2+.6*fract(drop*31.))*5.),.55)*step(0.,at)*step(at,long)*(.35+.65*at/long);
+  float drop=hash(vec2(col,row+seed)), len=(9.+15.*fract(drop*17.))*near, at=y-row*110.-fract(drop*7.)*70.;
+  return step(drop,.62*uRain)*step(abs(q.x-(col+.2+.6*fract(drop*31.))*5.),.55)*step(0.,at)*step(at,len)*(.35+.65*at/len);
 }
 /** Rings where drops land. */
 float rings(vec2 w){
@@ -315,7 +315,7 @@ void main(){
   }
   if(wet>.01){
     lum+=(cone*air*.75*exp(-dist/330.)+spill*.12)*vec3(1.,.92,.78);
-    c+=min(lum,vec3(.6))*wet*((fall(p,1.12,1.)+fall(p,1.45,5.)*.8)*.42+(h<34.?rings(floor(w))*.4:0.));
+    c+=min(lum,vec3(.6))*wet*((fall(p,1.12,1.)+fall(p,1.45,5.)*.8)*.62+(h<34.?rings(floor(w))*.55:0.));
   }
 #endif
   float v=length((uv-.5)*vec2(1.,.8)), rim=1.-v*v*.9;
@@ -335,11 +335,12 @@ precision mediump float; in vec2 uv; out vec4 o; uniform sampler2D uSurf; unifor
 export function eaves(paint: Ground['paint'], cols: number, rows: number) {
   const out = new Uint8Array(cols * rows);
   for (const p of paint) if (p.roof) {
-    // A little over the edge, to take in the wall round it.
-    const c = Math.cos(p.a), s = Math.sin(p.a), hw = p.hw + 8, hh = p.hh + 6, rx = Math.abs(c) * hw + Math.abs(s) * hh, ry = Math.abs(s) * hw + Math.abs(c) * hh;
+    // Far enough over the edge to take in the wall round it, and fading there, so a slanting wall gets no teeth.
+    const c = Math.cos(p.a), s = Math.sin(p.a), hw = p.hw + 18, hh = p.hh + 18, rx = Math.abs(c) * hw + Math.abs(s) * hh, ry = Math.abs(s) * hw + Math.abs(c) * hh;
     for (let j = Math.max(0, Math.floor((p.y - ry) / EAVES)); j <= Math.min(rows - 1, (p.y + ry) / EAVES); j++) for (let i = Math.max(0, Math.floor((p.x - rx) / EAVES)); i <= Math.min(cols - 1, (p.x + rx) / EAVES); i++) {
       const dx = (i + 0.5) * EAVES - p.x, dy = (j + 0.5) * EAVES - p.y;
-      if (Math.abs(dx * c + dy * s) < hw && Math.abs(dy * c - dx * s) < hh) out[j * cols + i] = 255;
+      const inside = Math.min(hw - Math.abs(dx * c + dy * s), hh - Math.abs(dy * c - dx * s)), at = j * cols + i;
+      if (inside > 0) out[at] = Math.max(out[at], Math.min(255, inside * 22));
     }
   }
   return out;

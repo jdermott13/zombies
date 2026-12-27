@@ -134,11 +134,12 @@ export class Sound {
     if (!ctx || ctx.state !== 'running') return;
     const sky = this.sky?.ctx === ctx ? this.sky : this.sky = this.clouds(ctx), t = ctx.currentTime;
     const to = ({ gain }: GainNode, v: number, pace: number) => { gain.cancelScheduledValues(t); gain.setTargetAtTime(v, t, pace); gain.setTargetAtTime(0, t + 0.3, 0.15); };
-    const back = 1 - 0.72 * hush;
-    to(sky.rain, 0.085 * rain * (1 - 0.55 * indoors) * back, 0.05);
-    to(sky.roof, 0.3 * rain * indoors * back, 0.05);
-    to(sky.roll, 1.15 * thunder * back, 0.03);
-    to(sky.crack, 0.34 * crack * back, 0.008);
+    // Thunder is lower and fuller than rain, so it has further to go before a growl is clear of it.
+    const back = 1 - 0.85 * hush, low = 1 - 0.94 * hush;
+    to(sky.rain, 0.15 * rain * (1 - 0.55 * indoors) * back, 0.05);
+    to(sky.roof, 0.36 * rain * indoors * back, 0.05);
+    to(sky.roll, 1.15 * thunder * low, 0.03);
+    to(sky.crack, 0.34 * crack * low, 0.008);
     sky.tone.frequency.setTargetAtTime(indoors ? 1500 : 6500, t, 0.12);
     this.din = { k: Math.min(1, 0.55 * rain + 0.5 * thunder), until: t + 0.3 };
   }
@@ -163,8 +164,8 @@ export class Sound {
       roll: layer(0.31, filter('lowpass', 520), filter('highpass', 45)), crack: layer(1, filter('bandpass', 1900, 0.4)),
     };
   }
-  /** How far off something seems, once rain and thunder have hidden some of it. Never for a warning, which is heard whatever the weather. */
-  private far(distance: number) { return distance * (1 + 1.1 * this.dull); }
+  /** How far off something seems, once rain and thunder have hidden some of it. Pass the distance of anything quiet through this, but never a warning, which is heard whatever the weather. */
+  far(distance: number) { return distance * (1 + 1.1 * this.dull); }
   private get dull() { return this.ctx && this.ctx.currentTime < this.din.until ? this.din.k : 0; }
 
   shot(kick = 0) {
@@ -262,7 +263,7 @@ export class Sound {
     this.burst('bandpass', 1800, 1.4, 0.06, 0, 1500);
   }
   voice(kind: 'shambler' | 'runner' | 'hound' | 'listener', pan: number, distance: number) {
-    const near = Math.max(0, 1 - this.far(distance) / 620), gain = 0.05 * (1 - this.dull) + 0.22 * near, cut = 260 + 1100 * near, r = Math.random();
+    const near = Math.max(0, 1 - this.far(distance) / 620), gain = 0.05 * Math.max(0, 1 - 2.2 * this.dull) + 0.22 * near, cut = 260 + 1100 * near, r = Math.random();
     if (kind === 'hound') { this.tone('sawtooth', 210 + r * 60, 120, 0.22, gain, pan, cut * 1.4); this.burst('bandpass', 700, 0.2, gain, pan, 350); }
     else if (kind === 'runner') this.tone('sawtooth', 190 + r * 90, 330 + r * 60, 0.35, gain, pan, cut * 1.5);
     else if (kind === 'listener') for (let i = 0; i < 6; i++) this.burst('bandpass', 1300 + 500 * Math.random(), 0.035, gain * 2.4, pan, 900, i * (0.05 + r * 0.05));
