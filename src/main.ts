@@ -160,7 +160,7 @@ function pulse(id: string) {
 }
 /** Gold text over the player for anything gained. */
 function gain(text: string) {
-  const c = view.camera.corner(gfx.width, gfx.height, game.arena.w, game.arena.h);
+  const c = view.camera.corner(gfx.width, gfx.height, game.arena.w, game.floor.h, game.floor.y);
   $('gain').textContent = text;
   $('gain').style.left = `${(game.player.x - c.x) / gfx.width * 100}%`;
   $('gain').style.top = `${(game.player.y - c.y) / gfx.height * 100}%`;

@@ -8,6 +8,7 @@ import { INFECTED } from './infected';
 import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
 import { Effects, stuck } from './effects';
 import { Scenery } from './scenery';
+import { CLIMB } from './tunnels';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 
@@ -31,6 +32,8 @@ const FOLD = 0.13, LAND = 0.3;
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
 
+/** How thick the air hangs underground, where fog never reaches. */
+const BURIED = 0.35;
 /** How far down the road the view looks while driving out. */
 const AHEAD = 110;
 
@@ -87,7 +90,7 @@ export class View {
   /** Puts this run's ground on screen. Only one map is loaded at a time. */
   show() {
     const { map } = this.g.arena;
-    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain });
+    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y });
   }
 
   react(events: Event[]) {
@@ -167,6 +170,7 @@ export class View {
         }
         break;
       case 'death': sound.voice('listener', 0, 0); break;
+      case 'floor': camera.snap(p.x, p.y); this.fog = BURIED; break;
     }
   }
   private spray(x: number, y: number, a: number, n: number) {
@@ -231,7 +235,7 @@ export class View {
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
     }
     const g = this.g, here = g.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry) + 60);
-    this.fog += ((here?.fog ?? 1.1) - this.fog) * Math.min(1, dt * 0.7);
+    this.fog += ((g.below ? BURIED : here?.fog ?? 1.1) - this.fog) * Math.min(1, dt * 0.7);
     const close = Number(g.thick) - this.murk;
     this.murk += Math.sign(close) * Math.min(Math.abs(close), dt / 9);
     // Branches crack when something pushes through the woods nearby.
@@ -270,7 +274,7 @@ export class View {
     const { g, gfx } = this, p = g.player, time = g.time + this.drift;
     for (const d of this.drops.splice(0)) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
     for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 1, [0.55, 0.55, 0.55]));
-    const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.arena.h);
+    const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y);
     gfx.begin();
     this.scenery.floor(gfx, cam);
     gfx.marks();
@@ -317,7 +321,7 @@ export class View {
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, this.murk * this.murk * (3 - 2 * this.murk));
+    gfx.draw(cam.x, cam.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, g.below ? 0 : this.murk * this.murk * (3 - 2 * this.murk), g.below ? 0.42 : 1);
   }
 
   /** Everything the weapons have put into the world. */
@@ -371,8 +375,11 @@ export class View {
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.
     if (f.prop) { this.quills(f, f.x - cam.x, f.y - cam.y, 8); return; }
+    // Someone climbing out of a hatch comes up out of the dark.
+    const out = f.climb === undefined ? 1 : 1 - f.climb / CLIMB;
+    if (out < 0) return;
     // Rot yellows whatever it has touched.
-    const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
+    const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * out * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
     if (rig instanceof HaulRig) { if (!rig.walk.feet.length) rig.update(1 / 60, f); drawHaul(this.gfx, x, y, f, rig, tint); this.quills(f, x, y, 24); return; }
     if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
     if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);

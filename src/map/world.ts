@@ -16,6 +16,12 @@ export interface Decor extends Pt { kind: string; r: number; a: number }
 export interface Lamp extends Pt { radius: number; r: number; g: number; b: number; /** Sweeps in a circle this wide. */ sweep?: number }
 export interface Place extends Pt { id: string; name: string; rx: number; ry: number; fog: number }
 
+/** One end of a way between two floors: the thing itself, and where someone stands to use it. */
+export interface HatchEnd { block: Block; stand: Pt; lamp: Lamp }
+export interface Hatch { price: number; open: boolean; top: HatchEnd; foot: HatchEnd }
+/** A floor beneath the map. It is laid out past the bottom edge, from `y` down, and only hatches join the two. */
+export interface Below { y: number; hatches: Hatch[]; /** The middle line of every gallery. */ galleries: Pt[][] }
+
 export const FIELD = 10;
 /** The shape of the land, sampled every FIELD pixels. */
 export interface Terrain {
@@ -46,6 +52,7 @@ export interface WorldMap {
   /** The one road, from the start to the way out and past the edge of the world. */
   road?: Pt[];
   terrain?: Terrain;
+  below?: Below;
 }
 
 /** Distance from a point to a block's surface; negative inside. */
