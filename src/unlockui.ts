@@ -13,7 +13,6 @@ export class UnlockUi {
     back.addEventListener('click', () => { this.sheet.hidden = true; this.refresh(); });
     row.append(back);
     page.append(make('h1', { textContent: 'Unlocks' }), this.cards, row);
-    this.sheet.style.background = '#0a0d0c';
     this.sheet.append(page);
     document.getElementById('menu')!.after(this.sheet);
     document.getElementById('lab-note')!.before(this.open, ' ');

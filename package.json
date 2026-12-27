@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && node scripts/make-icons.mjs && vite build && node scripts/make-sw.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "art": "node art/bake.ts"
+    "art": "node art/bake.ts",
+    "signs": "node art/signs.ts"
   },
   "devDependencies": {
     "typescript": "^7.1.2",

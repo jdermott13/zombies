@@ -1,10 +1,9 @@
 import { deflateSync } from 'node:zlib';
 const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+export const crc = (data: Buffer) => { let c = 0xffffffff; for (const x of data) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 function chunk(type: string, data: Buffer) {
   const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
-  let c = 0xffffffff;
-  for (const x of body) c = table[(c ^ x) & 255] ^ (c >>> 8);
-  out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE((c ^ 0xffffffff) >>> 0, body.length + 4);
+  out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc(body), body.length + 4);
   return out;
 }
 /** Plain RGB, with each row stored as differences from the row above, which packs much smaller. */
