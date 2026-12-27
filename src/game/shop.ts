@@ -1,5 +1,5 @@
 import type { Game } from './game';
-import { has } from './unlocks';
+import { UNLOCKS, has } from './unlocks';
 import { UPGRADES, fusable, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from './upgrades';
 
 export type StationId = 'bench' | 'grindstone' | 'aid' | 'still';
@@ -22,8 +22,9 @@ export class Shop {
   constructor(private g: Game) {}
 
   price(id: StationId) { return id === 'aid' ? AID + AID_RISE * this.aided : id === 'still' ? FUSE + FUSE_RISE * this.fused : UPGRADE + UPGRADE_RISE * this.bought; }
-  /** Whether the still is lit. It stands cold on every map until the player has earned it, even partway through a run. */
-  get lit() { return has('still'); }
+  /** Whether the still is lit. It stands cold on every map until the player has earned it, even partway through a run.
+   *  Test runs earn nothing, so it also goes by the round this run has reached. */
+  get lit() { return has('still') || this.g.round >= UNLOCKS.still.round!; }
   /** What to say about a station on the button, and whether it can't be used now. */
   sign(id: StationId): { text: string; poor: boolean } {
     const { name } = STATIONS[id], price = this.price(id);
