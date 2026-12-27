@@ -36,7 +36,9 @@ export function bladeOnly(g: Game): Commands {
   const out = f.haul && flee(g, f), threat = g.foes.find((o) => !o.haul && ((o.windup > 0 && o.windup < 0.45) || o.lunge > 0) && Math.hypot(o.x - p.x, o.y - p.y) < 130);
   if (out) return { ...c, ax, ay, aim: 1, mx: out.x, my: out.y, move: 1 };
   if (threat) { const l = Math.hypot(p.x - threat.x, p.y - threat.y) || 1; return { ...c, ax, ay, aim: 1, mx: (p.x - threat.x) / l, my: (p.y - threat.y) / l, move: 1 }; }
-  const touch = aim.haul ? 62 : 44, open = !f.haul || f.haul.phase !== 'tell';
+  const touch = aim.haul ? 62 : 44, held = g.arsenal.bladeGear;
+  // A heavy blade is only raised when there is time for it to land.
+  const open = !f.haul || (held.wind ? f.haul.phase === 'rest' || f.haul.phase === 'reel' || (f.haul.phase === 'walk' && f.haul.cool > 0.3) : f.haul.phase !== 'tell');
   return { ...c, ax, ay, aim: 1, fire: d < touch + 26 && open, mx: ax, my: ay, move: d > touch ? 1 : 0 };
 }
 /** Rifle while it lasts and the hatchet after, reading the same warnings. */

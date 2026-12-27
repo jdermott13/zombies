@@ -152,12 +152,12 @@ describe('fighting it', () => {
       g.arsenal.ammo = 0;
       for (let swing = 1; swing <= 6; swing++) {
         // One press, then long enough for every echo of it to finish.
-        for (let i = 0; i < 60; i++) {
+        for (let i = 0; i < 100; i++) {
           Object.assign(p, { hp: 5 }); Object.assign(f, { x: p.x + (near ? 60 : 400), y: p.y, a: 0, hp: h.max }); Object.assign(h, { phase: 'rest', t: 0, move: 'maul' });
           for (const m of h.men) m.hp = h.max;
           g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i === 0 });
         }
-        expect(g.arsenal.ammo, `after ${swing}`).toBe(near ? swing : 0);
+        expect(g.arsenal.ammo, `after ${swing}`).toBe(near ? Math.min(swing, g.arsenal.gunGear.capacity) : 0);
       }
     }
   });
@@ -167,7 +167,7 @@ describe('fighting it', () => {
     g.arsenal.ammo = 0;
     Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0 }); Object.assign(h, { phase: 'rest', t: 0 });
     for (const m of h.men) m.hp = 0.1;
-    g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true });
+    for (let i = 0; i < 40; i++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i === 0 });
     expect(h.lost).toBe(1);
     expect(g.arsenal.ammo).toBe(1);
   });
@@ -176,7 +176,7 @@ describe('fighting it', () => {
     g.arsenal.add('chainsaw');
     g.weapon = 'hatchet';
     g.arsenal.ammo = 0;
-    for (let i = 0; i < 120; i++) { Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0, hp: h.max }); Object.assign(h, { phase: 'rest', t: 0, move: 'maul' }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); }
+    for (let i = 0; i < 30 * g.arsenal.bladeGear.bite; i++) { Object.assign(f, { x: g.player.x + 60, y: g.player.y, a: 0, hp: h.max }); Object.assign(h, { phase: 'rest', t: 0, move: 'maul' }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); }
     expect(g.arsenal.ammo).toBeGreaterThanOrEqual(3);
     expect(g.arsenal.ammo).toBeLessThanOrEqual(6);
   });

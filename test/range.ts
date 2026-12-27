@@ -1,3 +1,4 @@
+import { Arsenal } from '../src/game/arsenal';
 import { Game, MAX_HP, idle } from '../src/game/game';
 import { CROWD } from '../src/game/infected';
 import type { UpgradeId } from '../src/game/upgrades';
@@ -6,7 +7,7 @@ const STEP = 1 / 60;
 const KINDS = CROWD;
 
 /** Fires a build into the same crowd every time: rifle, swap, hatchet, swap. Reports what it did, in enough detail to compare. */
-export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4) {
+export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = Arsenal.first.blade === 'hatchet' ? 4 : 24) {
   const g = new Game(seed);
   while (!g.foes.length) g.update(STEP, idle());
   const base = g.foes[0], p = g.player;
@@ -32,7 +33,7 @@ export function range(owned: UpgradeId[], seed = 11, mortal = true, seconds = 4)
     g.update(STEP, { ...idle(), ax: 1, ay: Math.sin(i * 0.05) * 1.2, aim: 1, fire: true, swap });
     g.events.length = 0;
     // A beheading counts as an ordinary heavy blow here, or luck would drown out everything else.
-    crowd.forEach((f, k) => { dealt += (before[k] - f.hp > 50 ? 4 : Math.max(0, before[k] - Math.max(0, f.hp))); });
+    crowd.forEach((f, k) => { dealt += (before[k] - f.hp > 90 ? 4 : Math.max(0, before[k] - Math.max(0, f.hp))); });
     most = Math.max(most, g.arsenal.paths.length + g.arsenal.clouds.length + g.arsenal.patches.length);
     for (const f of crowd) if (!Number.isFinite(f.x + f.y + f.hp + f.vx)) throw new Error(`broken numbers with ${owned}`);
     if (i % 15 === 0) marks.push(...crowd.map((f) => Math.round(f.hp * 100) + Math.round(f.x) + Math.round(f.y) + Math.round(f.scorch * 10) + Math.round(f.barbs * 100) + Math.round(f.bleed * 10) + Math.round(f.burn * 10) + (f.crawling ? 1e6 : 0) + (f.arms[0] ? 0 : 2e6) + (f.arms[1] ? 0 : 4e6)));

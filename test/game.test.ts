@@ -38,7 +38,7 @@ function play(seed: number, seconds: number, immortal: boolean, start = 1, playe
     }
     expect(g.foes.length).toBeLessThanOrEqual(MAX_ALIVE);
     expect(g.arsenal.ammo).toBeGreaterThanOrEqual(0);
-    expect(g.arsenal.ammo).toBeLessThanOrEqual(RIFLE.capacity);
+    expect(g.arsenal.ammo).toBeLessThanOrEqual(g.arsenal.gunGear.capacity);
     log.push(...g.events.splice(0));
   }
   return { g, log };
@@ -75,13 +75,13 @@ describe('combat', () => {
   it('blade kills load the rifle and rifle kills do not', () => {
     const blade = duel('hatchet').g;
     blade.arsenal.ammo = 1;
-    blade.update(STEP, attack);
+    for (let i = 0; i < 40; i++) blade.update(STEP, { ...attack, fire: i === 0 });
     expect(blade.kills).toBe(1);
     expect(blade.arsenal.ammo).toBe(1 + RIFLE.refill);
     const rifle = duel('rifle').g;
     rifle.update(STEP, attack);
     expect(rifle.kills).toBe(1);
-    expect(rifle.arsenal.ammo).toBe(RIFLE.capacity - 1);
+    expect(rifle.arsenal.ammo).toBe(rifle.arsenal.gunGear.capacity - 1);
   });
   it('an empty rifle does nothing but click', () => {
     const { g } = duel('rifle');
@@ -192,7 +192,7 @@ describe('melee risk', () => {
   const sensible = (g: Game): Commands => {
     const f = nearest(g), c = careful(g), p = g.player;
     if (!f) return { ...c, swap: false };
-    const d = Math.hypot(f.x - p.x, f.y - p.y), want = g.arsenal.ammo === 0 || (d < 80 && g.arsenal.ammo < RIFLE.capacity - 2) ? 'hatchet' : 'rifle';
+    const d = Math.hypot(f.x - p.x, f.y - p.y), want = g.arsenal.ammo === 0 || (d < 80 && g.arsenal.ammo < g.arsenal.gunGear.capacity - 2) ? 'hatchet' : 'rifle';
     const threat = g.foes.some((o) => o.windup > 0 || o.lunge > 0);
     return { ...c, swap: g.weapon !== want, fire: want === 'rifle' ? d < 260 : c.fire, move: want === 'rifle' && !threat && d > 150 ? 0 : c.move };
   };

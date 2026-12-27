@@ -20,6 +20,9 @@ export type Event =
   | { t: 'fx'; name: 'beam' | 'breath' | 'grind' | 'saw' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
   | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'escape' }
   | { t: 'swing'; hit: boolean }
+  /** A heavy blade going up, how long before it falls, and the swing being thrown away in between. */
+  | { t: 'raise'; time: number }
+  | { t: 'fumble' }
   | { t: 'wound'; x: number; y: number; a: number; heavy: boolean }
   | { t: 'sever'; x: number; y: number; a: number; limb: Limb; kind: Kind }
   | { t: 'kill'; x: number; y: number; a: number; blade: boolean; head: boolean }
@@ -253,7 +256,7 @@ export class Game {
     let best = blade ? 0.6 : 0.2, out = a;
     for (const f of this.foes) {
       const d = Math.hypot(f.x - p.x, f.y - p.y), diff = angleTo(a, Math.atan2(f.y - p.y, f.x - p.x));
-      if (d < (blade ? (this.arsenal.blade.form === 'rush' ? 150 : 80) : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
+      if (d < (blade ? (this.arsenal.blade.form === 'rush' ? 150 : 34 + this.arsenal.bladeGear.reach) : 420) && Math.abs(diff) < best) { best = Math.abs(diff); out = a + diff * 0.7; }
     }
     return out;
   }
@@ -313,9 +316,10 @@ export class Game {
     this.arsenal.killed(f, blade);
     if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
     // The body goes down into the ones beside it, so a kill from the swing itself opens a gap. Attacks already under way still come.
+    const held = this.arsenal.bladeGear;
     if (gap) for (const o of this.foes) {
-      if (Math.hypot(o.x - f.x, o.y - f.y) > 62 || o.windup > 0 || o.lunge > 0) continue;
-      o.stagger = Math.max(o.stagger, 0.4);
+      if (Math.hypot(o.x - f.x, o.y - f.y) > held.gap || o.windup > 0 || o.lunge > 0) continue;
+      o.stagger = Math.max(o.stagger, held.daze);
       const out = Math.atan2(o.y - this.player.y, o.x - this.player.x);
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;

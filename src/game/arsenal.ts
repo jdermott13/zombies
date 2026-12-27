@@ -1,30 +1,26 @@
 import { TAU, angleTo, turn } from '../core/math';
 import type { Foe, Game, Limb } from './game';
 import { BEHEAD } from './boss';
+import { BLADES, FIRST, GUNS, type Kit } from './gear';
 import { girth } from './infected';
 import { UPGRADES, compile, type UpgradeId } from './upgrades';
 
-export const RIFLE = { capacity: 8, damage: 2, headDamage: 4, every: 0.62, range: 640, refill: 1, loud: 620 };
-export const HATCHET = { damage: 2.5, every: 0.42, reach: 46, arc: 1.05, drag: 0.32 };
+/** What a shot and a cut do before any weapon or upgrade changes them. */
+const SHOT = 2, CUT = 2.5;
+export const RIFLE = GUNS.rifle, HATCHET = BLADES.hatchet;
 /** Time between ticks of anything continuous: the beam, the saw and rot. */
 const TICK = 0.1;
 /** How long a full turn takes to draw. */
 const SPIN = 0.24;
-/** Seconds of beam one round buys. */
-const BURN_PER_ROUND = 0.55;
 const MAX_CLOUDS = 14, MAX_PATCHES = 12, MAX_BURSTS = 6;
-/** A headlong swing: how long it carries you and how fast, how long until the next one, and how long you stay planted after it. */
-const RUSH_TIME = 0.16, RUSH_SPEED = 480, RUSH_EVERY = 0.85, RUSH_DRAG = 0.69;
+/** A headlong swing: how long it carries you and how fast. You stay planted from then until the next one. */
+const RUSH_TIME = 0.16, RUSH_SPEED = 480;
 /** What a charge's cuts are worth, which makes up for how seldom it comes. */
 const RUSH_POWER = 1.7;
 /** How fast the saw hauls you with Headlong grown in. With the drag of the saw that is still no faster than walking. */
 const SAW_TOW = 60;
-/** What each tick of the saw is worth between one whole swing and the next. */
-const SAW_GRIND = 0.35;
-/** The chain catches in whatever it kills, and takes this long to run free. */
-const SAW_CATCH = 0.5;
-/** Time between a swing and each cut that repeats it: close enough that a swing still ends, and leaves an opening. */
-const ECHO = 0.1;
+/** How long after a swing is thrown away before another can begin. */
+const FUMBLE = 0.3;
 /** How long a kill keeps the next swing primed. */
 const PRIMED = 4;
 
@@ -34,14 +30,19 @@ export interface Path { kind: PathKind; pts: number[]; life: number }
 export interface Cloud { x: number; y: number; vx: number; vy: number; r: number; life: number; tick: number; zap: number; power: number; met: Set<Foe> }
 /** Burning pitch on the ground. */
 export interface Patch { x: number; y: number; r: number; life: number; tick: number }
-interface TraceOptions { kind: PathKind; range: number; damage: number; bend?: number; stop?: number; push?: number; body?: boolean }
+interface TraceOptions { kind: PathKind; range: number; damage: number; push?: number }
 
 /** Both weapons and everything they throw. It reads the compiled build only, so any mix of upgrades works. */
 export class Arsenal {
+  /** What a new run holds until `equip` says otherwise. Tests change it to put every weapon through the same checks. */
+  static first: Kit = FIRST;
   readonly owned: UpgradeId[] = [];
+  /** The weapons themselves. Upgrades never change these; they are added up in `gun` and `blade`. */
+  gunGear = GUNS[Arsenal.first.gun];
+  bladeGear = BLADES[Arsenal.first.blade];
   gun = compile([]).gun;
   blade = compile([]).blade;
-  ammo = RIFLE.capacity;
+  ammo = this.gunGear.capacity;
   cool = 0;
   swing = 0;
   swingSide = 1;
@@ -51,12 +52,16 @@ export class Arsenal {
   /** Time left in which the next swing lands harder, because the last one killed. */
   harvest = 0;
   sawing = 0;
+  /** A swing raised and not yet landed: how long is left, and how safe the player was when last seen. */
+  raised?: { t: number; safe: number };
+  /** Bodies nailed to the spot, and for how much longer. */
+  readonly pinned = new Map<Foe, number>();
   paths: Path[] = [];
   clouds: Cloud[] = [];
   patches: Patch[] = [];
   /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
   readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0 };
-  private dash?: { a: number; round: boolean; m: number; met: Map<Foe, number>; t: number };
+  private dash?: { a: number; round: boolean; m: number; met: Map<Foe, number>; t: number; kills: number };
   private echoes: { t: number; a: number; round: boolean; power: number }[] = [];
   private bursts: { x: number; y: number; depth: number }[] = [];
   private depth = 0;
@@ -65,8 +70,17 @@ export class Arsenal {
   private grind = 0;
   /** Whether the swing under way has touched the boss. */
   private bit = false;
+  /** Whether the last whole swing did. */
+  private fed = false;
 
   constructor(private g: Game) {}
+
+  /** Sets which weapons the run is played with. Only before it begins. */
+  equip(kit: Kit) {
+    this.gunGear = GUNS[kit.gun];
+    this.bladeGear = BLADES[kit.blade];
+    this.ammo = this.gunGear.capacity;
+  }
 
   add(id: UpgradeId) {
     this.owned.push(id);
@@ -76,9 +90,40 @@ export class Arsenal {
   attack() {
     if (this.g.weapon === 'rifle') this.fire();
     else if (this.blade.form === 'saw') this.saw();
-    else if (this.blade.form === 'rush') this.rush();
-    else this.chop();
+    else if (this.bladeGear.wind) this.raise();
+    else this.land();
   }
+  private land() { if (this.blade.form === 'rush') this.rush(); else this.chop(); }
+  /** A heavy blade goes up first. Your feet drag while it does, and the aim stays free until it falls. */
+  private raise() {
+    const p = this.g.player, t = this.bladeGear.wind / this.blade.rate;
+    this.raised = { t, safe: p.safe };
+    this.cool = this.every;
+    p.drag = t + 0.02;
+    this.g.emit({ t: 'raise', time: t });
+  }
+  private lift(dt: number) {
+    const { g, raised } = this, p = g.player;
+    if (!raised) return;
+    // A dodge only puts the swing off: it comes down as you come out of it. Being hit throws it away.
+    if (p.dodge > 0) { raised.safe = p.safe; return; }
+    if (g.weapon !== 'hatchet' || p.safe > raised.safe) {
+      this.raised = undefined;
+      this.cool = Math.min(this.cool, FUMBLE);
+      g.emit({ t: 'fumble' });
+      return;
+    }
+    raised.safe = p.safe;
+    if ((raised.t -= dt) > 0) return;
+    this.raised = undefined;
+    // Time spent dodging doesn't bring the next swing any closer to this one.
+    const cool = Math.max(this.cool, this.every - this.bladeGear.wind / this.blade.rate);
+    const { kills } = g;
+    this.land();
+    this.cool = this.blade.form === 'rush' ? cool : cool * this.rest(kills);
+  }
+  /** Time from the start of one swing to the start of the next, however it swings. */
+  private get every() { return (this.blade.form === 'rush' ? this.bladeGear.rush : this.bladeGear.every) / this.blade.rate; }
 
   update(dt: number) {
     this.cool = Math.max(0, this.cool - dt);
@@ -86,9 +131,11 @@ export class Arsenal {
     this.spinning = Math.max(0, this.spinning - dt);
     this.harvest = Math.max(0, this.harvest - dt);
     this.sawing = Math.max(0, this.sawing - dt);
+    this.lift(dt);
+    this.hold(dt);
     for (const p of this.paths) p.life -= dt;
     this.paths = this.paths.filter((p) => p.life > 0);
-    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, e.round, e.power, HATCHET.arc, true); this.bit = bit; if (e.round) this.spinning = SPIN; }
+    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, e.round, e.power, this.bladeGear.arc, true); this.bit = bit; if (e.round) this.spinning = SPIN; }
     this.echoes = this.echoes.filter((e) => e.t > 0);
     this.burst();
     this.moveClouds(dt);
@@ -99,31 +146,31 @@ export class Arsenal {
 
   // --- rifle ---
   private fire() {
-    const { g, gun } = this;
+    const { g, gun, gunGear: held } = this;
     if (this.ammo <= 0) { this.cool = 0.4; g.emit({ t: 'empty' }); return; }
     const p = g.player;
     this.tally.shots++;
     if (gun.form === 'lamp') {
       this.cool = TICK / gun.rate;
-      if ((this.spent += this.cool * gun.rate ** 0.5) >= BURN_PER_ROUND) { this.spent -= BURN_PER_ROUND; this.ammo--; }
-      g.makeNoise(RIFLE.loud * 0.6);
+      if ((this.spent += this.cool * gun.rate ** 0.5) >= held.burn) { this.spent -= held.burn; this.ammo--; }
+      g.makeNoise(held.loud * 0.6);
       this.fan((a) => {
-        const end = this.trace(p.x, p.y, a, { kind: 'beam', range: 330, damage: (0.62 + gun.add * 0.3) * gun.power, push: 14 });
-        if (gun.lung && this.pulse % 4 === 0) this.breathe(end.x, end.y, 0, 0, 0.6 * gun.lung);
+        const end = this.trace(p.x, p.y, a, { kind: 'beam', range: 330, damage: (0.62 + gun.add * 0.3) * gun.power * held.beam, push: 14 });
+        if (gun.lung && this.pulse % 4 === 0) this.breathe(end.x, end.y, 0, 0, 0.6 * gun.lung * held.beam);
       });
       if (this.pulse++ % 5 === 0) this.spit();
       g.emit({ t: 'fx', name: 'beam', x: p.x, y: p.y });
       return;
     }
     this.ammo--;
-    g.makeNoise(RIFLE.loud);
+    g.makeNoise(held.loud);
     if (gun.form === 'lung') {
-      this.cool = 0.5 / gun.rate;
-      this.fan((a) => this.breathe(p.x + Math.cos(a) * 26, p.y + Math.sin(a) * 26, a, 300 * (1 + 0.12 * gun.pierce), 1));
+      this.cool = held.breath / gun.rate;
+      this.fan((a) => this.breathe(p.x + Math.cos(a) * 26, p.y + Math.sin(a) * 26, a, 300 * (1 + 0.12 * gun.pierce), held.breathe));
       g.emit({ t: 'fx', name: 'breath', x: p.x, y: p.y });
     } else {
-      this.cool = RIFLE.every / gun.rate;
-      this.fan((a, main) => this.trace(p.x, p.y, a, { kind: 'bullet', range: RIFLE.range, damage: (RIFLE.damage + gun.add) * gun.power * (main ? 1 : 0.75) }));
+      this.cool = held.every / gun.rate;
+      this.fan((a, main) => this.trace(p.x, p.y, a, { kind: 'bullet', range: held.range, damage: (SHOT + gun.add) * held.heft * gun.power * (main ? 1 : 0.75) }));
       g.emit({ t: 'shot', a: p.a, kick: gun.kick });
     }
     this.spit();
@@ -135,7 +182,7 @@ export class Arsenal {
   }
   private spit() {
     const { g, gun } = this, p = g.player;
-    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power * gun.bite });
+    for (let i = 0; i < gun.teeth; i++, this.tally.teeth++) this.trace(p.x, p.y, p.a + (i % 2 ? -1 : 1) * (0.2 + 0.14 * i) + g.rng.range(-0.05, 0.05), { kind: 'tooth', range: 300, damage: (1 + gun.add * 0.4) * gun.power * gun.bite * this.gunGear.tooth });
   }
   private breathe(x: number, y: number, a: number, speed: number, power: number) {
     const { gun } = this;
@@ -171,7 +218,8 @@ export class Arsenal {
         // There is a great deal of the boss for a beam to play over, and for a cloud to eat into.
         if (h.f.haul && o.kind === 'beam') damage *= 1.4;
         const zone: Limb | 'body' = o.kind === 'bullet' && off < 0.36 ? 'head' : off > 0.8 && h.f.kind !== 'hound' ? 'arm' : 'body';
-        this.shot(h.f, damage * (zone === 'head' ? RIFLE.headDamage / RIFLE.damage : 1), a, zone, h.side, o.kind === 'beam', o.push);
+        this.shot(h.f, damage * (zone === 'head' ? this.gunGear.head : 1), a, zone, h.side, o.kind === 'beam', o.push);
+        if (o.kind === 'bullet') this.pin(h.f);
         // The boss is several bodies in one: a shot that goes through or glances off one of them finds another.
         if (h.f.haul && pierce + bounce > 0) this.shot(h.f, damage * (pierce > 0 && bounce > 0 ? 0.8 : 0.5), a, 'body', -h.side, o.kind === 'beam', 0);
         if (pierce-- > 0) { damage *= Math.min(1.1, 0.8 + 0.05 * gun.pierce); continue; }
@@ -207,6 +255,21 @@ export class Arsenal {
     let best = range, found: Foe | undefined;
     for (const f of this.g.foes) { const d = Math.hypot(f.x - x, f.y - y); if (d < best && ok(f)) { best = d; found = f; } }
     return found;
+  }
+
+  /** Holds a body to the spot. It can't walk or strike until the nail gives, and nothing but the hook pulls it off. */
+  private pin(f: Foe) {
+    const { pin } = this.gunGear;
+    if (!pin || f.hp <= 0 || f.haul) return;
+    this.pinned.set(f, pin);
+    f.stagger = Math.max(f.stagger, pin);
+  }
+  private hold(dt: number) {
+    for (const [f, t] of this.pinned) {
+      if (t <= dt || f.hp <= 0) { this.pinned.delete(f); continue; }
+      this.pinned.set(f, t - dt);
+      f.vx = f.vy = 0;
+    }
   }
 
   /** Anything from the rifle touching a body goes through here, so on-hit upgrades apply to every form. */
@@ -247,7 +310,7 @@ export class Arsenal {
       if (gun.lamp && gun.form === 'lung' && (c.zap -= dt) <= 0) {
         c.zap = 0.4;
         const t = this.nearest(c.x, c.y, 130, (f) => g.arena.clear(c.x, c.y, f.x, f.y));
-        if (t) this.trace(c.x, c.y, Math.atan2(t.y - c.y, t.x - c.x), { kind: 'beam', range: 140, damage: 0.8 * gun.lamp * gun.power, push: 14 });
+        if (t) this.trace(c.x, c.y, Math.atan2(t.y - c.y, t.x - c.x), { kind: 'beam', range: 140, damage: 0.8 * gun.lamp * gun.power * this.gunGear.beam, push: 14 });
       }
     }
     this.clouds = this.clouds.filter((c) => c.life > 0);
@@ -258,7 +321,7 @@ export class Arsenal {
   }
 
   // --- hatchet ---
-  private get reach() { return HATCHET.reach + this.blade.reach; }
+  private get reach() { return this.bladeGear.reach * (1 + this.blade.reach / BLADES.hatchet.reach); }
   /** One more whole swing: works out whether it is a full turn and sends off whatever each swing throws. */
   private count() {
     const { blade } = this;
@@ -269,7 +332,7 @@ export class Arsenal {
   }
   private follow(a: number, round: boolean, power: number) {
     const { blade } = this;
-    for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: ECHO * i, a, round, power: power * blade.echoPower });
+    for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: this.bladeGear.echo * i, a, round, power: power * blade.echoPower });
   }
   /** The strength of a whole swing. A kill just before it is spent here, once. */
   private might() {
@@ -278,12 +341,15 @@ export class Arsenal {
     return m;
   }
 
+  /** How much of the wait is left after a swing, given the kills before it. The boss takes too many to be counted by kills. */
+  private rest(kills: number) { return this.g.kills > kills || this.fed ? this.bladeGear.carry : 1; }
+
   private chop() {
     const { g } = this, p = g.player, round = this.count(), m = this.might();
-    this.cool = HATCHET.every / this.blade.rate;
+    this.cool = this.every;
     this.swing = 0.18;
     this.swingSide *= -1;
-    p.drag = HATCHET.drag;
+    p.drag = this.bladeGear.drag;
     p.vx += Math.cos(p.a) * 110;
     p.vy += Math.sin(p.a) * 110;
     const hit = this.cut(p.a, round, m);
@@ -292,18 +358,18 @@ export class Arsenal {
     g.emit({ t: 'swing', hit });
   }
   private saw() {
-    const { g, blade } = this, p = g.player;
+    const { g, blade, bladeGear: held } = this, p = g.player;
     this.cool = TICK / this.blade.rate;
     this.sawing = 0.16;
     this.tally.grinds++;
     // With Headlong grown in, the saw hauls you along behind it.
     if (blade.rush) { p.tow = 0.16; p.towSpeed = SAW_TOW; }
     p.drag = 0.2;
-    const whole = ++this.grind % 4 === 0, round = whole && this.count(), m = whole ? this.might() : 1;
+    const whole = ++this.grind % held.bite === 0, round = whole && this.count(), m = whole ? this.might() : 1;
     // Only the bite that ends a whole swing staggers. The rest just grind.
-    const { kills } = g, hit = this.cut(p.a, round, (whole ? 1 : SAW_GRIND * (1 + 0.15 * blade.rush)) * m, round ? undefined : 0.75, !whole);
+    const { kills } = g, hit = this.cut(p.a, round, (whole ? 1 : held.grind * (1 + 0.15 * blade.rush)) * m, round ? undefined : 0.75, !whole);
     // It comes free with a whole bite, so catching costs time but never a swing.
-    if (g.kills > kills) { this.cool = SAW_CATCH / blade.rate; this.grind = 3; }
+    if (g.kills > kills) { this.cool = held.caught / blade.rate; this.grind = held.bite - 1; }
     if (whole) {
       this.drink();
       this.follow(p.a, round, m);
@@ -313,13 +379,13 @@ export class Arsenal {
   /** Hurls you along the aim. Everything passed is cut once, and the swing itself lands where you stop. */
   private rush() {
     const { g } = this, p = g.player, round = this.count();
-    this.cool = RUSH_EVERY / this.blade.rate;
+    this.cool = this.every;
     this.swing = RUSH_TIME;
     this.swingSide *= -1;
     p.rush = RUSH_TIME;
     p.rushA = p.a;
     p.rushSpeed = RUSH_SPEED;
-    this.dash = { a: p.a, round, m: RUSH_POWER * this.might(), met: new Map(), t: 0 };
+    this.dash = { a: p.a, round, m: RUSH_POWER * this.might(), met: new Map(), t: 0, kills: g.kills };
     this.tally.rushes++;
     g.emit({ t: 'fx', name: 'rush', x: p.x, y: p.y });
   }
@@ -338,16 +404,18 @@ export class Arsenal {
     }
     if (p.rush > 0) return;
     this.dash = undefined;
-    p.drag = RUSH_DRAG;
     if (dash.round) this.spinning = SPIN;
     const hit = this.cut(dash.a, dash.round, dash.m * (dash.met.size ? 0.6 : 1));
     this.drink();
+    const rest = this.rest(dash.kills);
+    this.cool *= rest;
+    p.drag = (this.bladeGear.rush - this.bladeGear.wind - RUSH_TIME) * rest;
     this.follow(dash.a, dash.round, dash.m);
     g.emit({ t: 'swing', hit: hit || dash.met.size > 0 });
   }
 
   /** Everything inside a swing. Returns whether it touched anything. `light` is for whatever an upgrade adds to the swing itself. */
-  private cut(a: number, round: boolean, power: number, arc = HATCHET.arc, light = false) {
+  private cut(a: number, round: boolean, power: number, arc = this.bladeGear.arc, light = false) {
     const { g, blade } = this, p = g.player, reach = this.reach;
     let hit = false;
     const inside = (x: number, y: number, r: number) => {
@@ -376,6 +444,7 @@ export class Arsenal {
     const p = this.g.player, d = Math.hypot(p.x - f.x, p.y - f.y);
     this.tally.pulls++;
     f.hooked = 1;
+    this.pinned.delete(f);
     if (d < 34 || f.lunge > 0) return;
     const v = Math.min(d * 5, 120 + 70 * this.blade.hook) * k;
     f.vx = (p.x - f.x) / d * v;
@@ -390,8 +459,9 @@ export class Arsenal {
     if (!spray) this.tally.touches++;
     const { x, y } = f;
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
-    const n = (HATCHET.damage + blade.add) * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
-    g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power), light });
+    const n = (CUT + blade.add) * this.bladeGear.heft * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
+    g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light });
+    if (!light && f.stagger > 0 && !f.haul) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
     if (blade.hook && !spray) this.pull(f, 0.8);
     if (blade.spray && !spray) this.spurt(f, x, y, a, power);
   }
@@ -432,7 +502,8 @@ export class Arsenal {
     const { g, blade } = this;
     for (const f of [...g.foes]) {
       f.rot = Math.max(0, f.rot - dt);
-      f.hooked = Math.max(0, f.hooked - dt);
+      // The hook's hold outlasts a swing, however slow that is, or the next cut would never feel it.
+      f.hooked = Math.max(0, f.hooked - dt * Math.min(1, 0.8 / this.every));
       f.bleed = Math.max(0, f.bleed - dt * 0.7);
       f.burn = Math.max(0, f.burn - dt);
       f.scorch = Math.max(0, f.scorch - dt);
@@ -462,11 +533,11 @@ export class Arsenal {
 
   /** The hatchet drinks from the boss: one round for each swing that lands, however many times that swing cuts it. */
   private drink() {
-    if (this.bit) this.load();
+    if (this.fed = this.bit) this.load();
     this.bit = false;
   }
   private load() {
-    const n = Math.min(RIFLE.refill, RIFLE.capacity - this.ammo);
+    const n = Math.min(this.gunGear.refill, this.gunGear.capacity - this.ammo);
     if (n > 0) { this.ammo += n; this.g.emit({ t: 'ammo', n }); }
   }
   killed(f: Foe, blade: boolean) {

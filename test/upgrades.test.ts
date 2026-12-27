@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Arsenal } from '../src/game/arsenal';
 import { Game, MAX_HP, idle } from '../src/game/game';
 import { ALL, BLADE_LIMIT, upgradesFor, type UpgradeId, type WeaponId } from '../src/game/upgrades';
 import { range, strength } from './range';
@@ -51,11 +52,11 @@ const triples = (w: WeaponId) => upgradesFor(w).flatMap((a, i, all) => all.slice
 describe('behaviour stays the same whatever else is owned', () => {
   it('hatchet: every mix of three keeps its form, turns, echoes, spray and hook on every swing', () => {
     for (const set of triples('hatchet')) {
-      const { tally: t, blade } = hold(set, 'hatchet'), name = set.join('+');
+      const { g, tally: t, blade } = hold(set, 'hatchet', Arsenal.first.blade === 'hatchet' ? 2.5 : 6), name = set.join('+');
       expect(t.swings, name).toBeGreaterThan(2);
       expect(t.rushes, `${name}: every swing hurls you`).toBe(blade.form === 'rush' ? t.rushes : 0);
       if (blade.form === 'rush') expect(Math.abs(t.rushes - t.swings), `${name}: dashes`).toBe(0);
-      if (blade.form === 'saw') expect(Math.floor(t.grinds / 4), `${name}: grinds`).toBe(t.swings);
+      if (blade.form === 'saw') expect(Math.floor(t.grinds / g.arsenal.bladeGear.bite), `${name}: grinds`).toBe(t.swings);
       expect(t.rounds, `${name}: full turns`).toBe(blade.turn ? Math.floor(t.swings / blade.turn) : 0);
       // The last swing's repeats may still be on their way.
       expect(t.swings * blade.echo - t.echoes, `${name}: echoes`).toBeGreaterThanOrEqual(0);
@@ -92,7 +93,7 @@ describe('every upgrade is worth having alone', () => {
     g.weapon = 'hatchet';
     Object.assign(f, { kind: 'shambler', x: g.player.x + 40, y: g.player.y, hp: 1e5, stagger: 9 });
     g.arsenal.killed({} as never, true);
-    g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true });
+    for (let i = 0; i < 40 && f.hp === 1e5; i++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i === 0 });
     return 1e5 - f.hp;
   };
   /** What each one is for, measured with nothing else owned. */
@@ -104,7 +105,7 @@ describe('every upgrade is worth having alone', () => {
     butcher: () => { const limbs = (o: UpgradeId[]) => [1, 2, 3, 4, 5, 6].reduce((n, s) => n + severed(o, s), 0); return [limbs(['butcher']), limbs([])]; },
     redHarvest: () => [afterKill(['redHarvest']), afterKill([])],
   };
-  const severed = (o: UpgradeId[], seed: number) => { const g = new Game(seed); for (const id of o) g.arsenal.add(id); let n = 0; while (!g.foes.length) g.update(STEP, idle()); const base = g.foes[0]; for (let i = 0; i < 40; i++) { const f = { ...base, arms: [true, true] as [boolean, boolean] }; g.foes = [f]; g.toSpawn = 0; g.weapon = 'hatchet'; Object.assign(f, { x: g.player.x + 40, y: g.player.y, hp: 3, stagger: 9 }); g.arsenal.cool = 0; g.events.length = 0; g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); n += g.events.filter((e) => e.t === 'sever').length; g.foes = []; } return n; };
+  const severed = (o: UpgradeId[], seed: number) => { const g = new Game(seed); for (const id of o) g.arsenal.add(id); let n = 0; while (!g.foes.length) g.update(STEP, idle()); const base = g.foes[0]; for (let i = 0; i < 40; i++) { const f = { ...base, arms: [true, true] as [boolean, boolean] }; g.foes = [f]; g.toSpawn = 0; g.weapon = 'hatchet'; Object.assign(f, { x: g.player.x + 40, y: g.player.y, hp: 1e5, stagger: 9 }); g.arsenal.cool = 0; g.events.length = 0; for (let j = 0; j < 40 && f.hp === 1e5; j++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: j === 0 }); n += g.events.filter((e) => e.t === 'sever').length; g.foes = []; } return n; };
   it.each(ALL)('%s', (id) => {
     const [with_, without] = gain[id]?.() ?? [strength([id]), strength([])];
     expect(with_).toBeGreaterThan(without * 1.03);
