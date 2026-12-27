@@ -5,16 +5,18 @@ import { range, strength } from './range';
 
 const STEP = 1 / 60;
 const times = (id: UpgradeId, n: number) => Array.from({ length: n }, () => id);
-/** Swings made in the window after one kill. */
-const swingsAfterKill = (o: UpgradeId[]) => {
+/** What the first swing after a kill does. */
+const afterKill = (o: UpgradeId[]) => {
   const g = new Game(5);
+  while (!g.foes.length) g.update(STEP, idle());
+  const f = g.foes[0];
   for (const id of o) g.arsenal.add(id);
-  g.arsenal.killed({} as never, true);
+  g.toSpawn = 0;
   g.weapon = 'hatchet';
-  g.rest = 99;
-  let n = 0;
-  for (let i = 0; i < 360; i++) { g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true }); n = g.arsenal.tally.swings; }
-  return n;
+  Object.assign(f, { kind: 'shambler', x: g.player.x + 40, y: g.player.y, hp: 1e5, stagger: 9 });
+  g.arsenal.killed({} as never, true);
+  g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true });
+  return 1e5 - f.hp;
 };
 /** What bodies bursting does to the ones around them. */
 const burst = (o: UpgradeId[]) => [11, 12, 13].reduce((n, seed) => n + shards(o, seed), 0);
@@ -59,7 +61,7 @@ const wideOfAim = (o: UpgradeId[]) => {
   }
   return crowd.reduce((n, f) => n + 1e6 - f.hp, 0);
 };
-const measure: Partial<Record<UpgradeId, (o: UpgradeId[]) => number>> = { redHarvest: swingsAfterKill, boneShrapnel: burst, greasedBolt: shotsFired, homingSpores: wideOfAim };
+const measure: Partial<Record<UpgradeId, (o: UpgradeId[]) => number>> = { redHarvest: afterKill, boneShrapnel: burst, greasedBolt: shotsFired, homingSpores: wideOfAim };
 
 describe('stacking', () => {
   it.each(ALL)('%s: every one of six stacks makes it stronger', (id) => {

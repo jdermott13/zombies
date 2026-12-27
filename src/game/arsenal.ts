@@ -13,8 +13,20 @@ const SPIN = 0.24;
 /** Seconds of beam one round buys. */
 const BURN_PER_ROUND = 0.55;
 const MAX_CLOUDS = 14, MAX_PATCHES = 12, MAX_BURSTS = 6;
-/** A headlong swing: how long it carries you and how fast. */
-const RUSH_TIME = 0.16, RUSH_SPEED = 600;
+/** A headlong swing: how long it carries you and how fast, how long until the next one, and how long you stay planted after it. */
+const RUSH_TIME = 0.16, RUSH_SPEED = 480, RUSH_EVERY = 0.85, RUSH_DRAG = 0.69;
+/** What a charge's cuts are worth, which makes up for how seldom it comes. */
+const RUSH_POWER = 1.7;
+/** How fast the saw hauls you with Headlong grown in. With the drag of the saw that is still no faster than walking. */
+const SAW_TOW = 60;
+/** What each tick of the saw is worth between one whole swing and the next. */
+const SAW_GRIND = 0.35;
+/** The chain catches in whatever it kills, and takes this long to run free. */
+const SAW_CATCH = 0.5;
+/** Time between a swing and each cut that repeats it: close enough that a swing still ends, and leaves an opening. */
+const ECHO = 0.1;
+/** How long a kill keeps the next swing primed. */
+const PRIMED = 4;
 
 export type PathKind = 'bullet' | 'tooth' | 'shard' | 'beam';
 /** A line of travel, bends included, as x,y pairs. */
@@ -36,6 +48,7 @@ export class Arsenal {
   /** Counts whole swings, so patterns such as every third one carry across forms. */
   swings = 0;
   spinning = 0;
+  /** Time left in which the next swing lands harder, because the last one killed. */
   harvest = 0;
   sawing = 0;
   paths: Path[] = [];
@@ -43,7 +56,7 @@ export class Arsenal {
   patches: Patch[] = [];
   /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
   readonly tally = { swings: 0, rounds: 0, rushes: 0, grinds: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0 };
-  private dash?: { a: number; round: boolean; met: Map<Foe, number>; t: number };
+  private dash?: { a: number; round: boolean; m: number; met: Map<Foe, number>; t: number };
   private echoes: { t: number; a: number; round: boolean; power: number }[] = [];
   private bursts: { x: number; y: number; depth: number }[] = [];
   private depth = 0;
@@ -75,7 +88,7 @@ export class Arsenal {
     this.sawing = Math.max(0, this.sawing - dt);
     for (const p of this.paths) p.life -= dt;
     this.paths = this.paths.filter((p) => p.life > 0);
-    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, e.round, e.power); this.bit = bit; if (e.round) this.spinning = SPIN; }
+    for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, e.round, e.power, HATCHET.arc, true); this.bit = bit; if (e.round) this.spinning = SPIN; }
     this.echoes = this.echoes.filter((e) => e.t > 0);
     this.burst();
     this.moveClouds(dt);
@@ -245,7 +258,6 @@ export class Arsenal {
   }
 
   // --- hatchet ---
-  private get tempo() { return this.blade.rate * (this.harvest > 0 ? 1.45 + 0.2 * this.blade.harvest : 1); }
   private get reach() { return HATCHET.reach + this.blade.reach; }
   /** One more whole swing: works out whether it is a full turn and sends off whatever each swing throws. */
   private count() {
@@ -257,49 +269,57 @@ export class Arsenal {
   }
   private follow(a: number, round: boolean, power: number) {
     const { blade } = this;
-    for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: 0.15 * i, a, round, power: power * blade.echoPower });
+    for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: ECHO * i, a, round, power: power * blade.echoPower });
   }
-  private drag(t: number) { if (this.harvest <= 0) this.g.player.drag = t; }
+  /** The strength of a whole swing. A kill just before it is spent here, once. */
+  private might() {
+    const m = this.harvest > 0 ? 1 + 0.6 * this.blade.harvest : 1;
+    this.harvest = 0;
+    return m;
+  }
 
   private chop() {
-    const { g } = this, p = g.player, round = this.count();
-    this.cool = HATCHET.every / this.tempo;
+    const { g } = this, p = g.player, round = this.count(), m = this.might();
+    this.cool = HATCHET.every / this.blade.rate;
     this.swing = 0.18;
     this.swingSide *= -1;
-    this.drag(HATCHET.drag);
+    p.drag = HATCHET.drag;
     p.vx += Math.cos(p.a) * 110;
     p.vy += Math.sin(p.a) * 110;
-    const hit = this.cut(p.a, round, 1);
+    const hit = this.cut(p.a, round, m);
     this.drink();
-    this.follow(p.a, round, 1);
+    this.follow(p.a, round, m);
     g.emit({ t: 'swing', hit });
   }
   private saw() {
     const { g, blade } = this, p = g.player;
-    this.cool = TICK / this.tempo;
+    this.cool = TICK / this.blade.rate;
     this.sawing = 0.16;
     this.tally.grinds++;
     // With Headlong grown in, the saw hauls you along behind it.
-    if (blade.rush) { p.tow = 0.16; p.towSpeed = 60 + 40 * blade.rush; }
-    this.drag(0.2);
-    const whole = ++this.grind % 4 === 0, round = whole && this.count();
-    const hit = this.cut(p.a, round, round ? 1 : 0.5 * (1 + 0.15 * blade.rush), round ? undefined : 0.75);
+    if (blade.rush) { p.tow = 0.16; p.towSpeed = SAW_TOW; }
+    p.drag = 0.2;
+    const whole = ++this.grind % 4 === 0, round = whole && this.count(), m = whole ? this.might() : 1;
+    // Only the bite that ends a whole swing staggers. The rest just grind.
+    const { kills } = g, hit = this.cut(p.a, round, (whole ? 1 : SAW_GRIND * (1 + 0.15 * blade.rush)) * m, round ? undefined : 0.75, !whole);
+    // It comes free with a whole bite, so catching costs time but never a swing.
+    if (g.kills > kills) { this.cool = SAW_CATCH / blade.rate; this.grind = 3; }
     if (whole) {
       this.drink();
-      this.follow(p.a, round, 1);
+      this.follow(p.a, round, m);
     }
     g.emit({ t: 'fx', name: hit ? 'grind' : 'saw', x: p.x, y: p.y });
   }
   /** Hurls you along the aim. Everything passed is cut once, and the swing itself lands where you stop. */
   private rush() {
     const { g } = this, p = g.player, round = this.count();
-    this.cool = Math.max(RUSH_TIME + 0.06, HATCHET.every * 1.2 / this.tempo);
+    this.cool = RUSH_EVERY / this.blade.rate;
     this.swing = RUSH_TIME;
     this.swingSide *= -1;
     p.rush = RUSH_TIME;
     p.rushA = p.a;
     p.rushSpeed = RUSH_SPEED;
-    this.dash = { a: p.a, round, met: new Map(), t: 0 };
+    this.dash = { a: p.a, round, m: RUSH_POWER * this.might(), met: new Map(), t: 0 };
     this.tally.rushes++;
     g.emit({ t: 'fx', name: 'rush', x: p.x, y: p.y });
   }
@@ -308,27 +328,27 @@ export class Arsenal {
     if (!dash) return;
     dash.t += dt;
     for (const f of [...g.foes]) {
-      if (Math.hypot(f.x - p.x, f.y - p.y) > 24 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
+      if (Math.hypot(f.x - p.x, f.y - p.y) > 20 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
       const last = dash.met.get(f);
       // With the saw grown in, it keeps grinding for as long as you are passing.
       if (last !== undefined && !(blade.saw && dash.t - last > 0.045)) continue;
       dash.met.set(f, dash.t);
       if (f.haul) this.bit = true;
-      this.slash(f, last === undefined ? 1 : 0.25 * blade.saw, dash.a);
+      this.slash(f, dash.m * (last === undefined ? 1 : 0.25 * blade.saw), dash.a, false, true);
     }
     if (p.rush > 0) return;
     this.dash = undefined;
-    this.drag(HATCHET.drag);
+    p.drag = RUSH_DRAG;
     if (dash.round) this.spinning = SPIN;
-    const hit = this.cut(dash.a, dash.round, dash.met.size ? 0.6 : 1);
+    const hit = this.cut(dash.a, dash.round, dash.m * (dash.met.size ? 0.6 : 1));
     this.drink();
-    this.follow(dash.a, dash.round, 1);
+    this.follow(dash.a, dash.round, dash.m);
     g.emit({ t: 'swing', hit: hit || dash.met.size > 0 });
   }
 
-  /** Everything inside a swing. Returns whether it touched anything. */
-  private cut(a: number, round: boolean, power: number, arc = HATCHET.arc) {
-    const { g, blade } = this, p = g.player, reach = this.reach * (round ? 1.12 : 1);
+  /** Everything inside a swing. Returns whether it touched anything. `light` is for whatever an upgrade adds to the swing itself. */
+  private cut(a: number, round: boolean, power: number, arc = HATCHET.arc, light = false) {
+    const { g, blade } = this, p = g.player, reach = this.reach;
     let hit = false;
     const inside = (x: number, y: number, r: number) => {
       const d = Math.hypot(x - p.x, y - p.y);
@@ -343,7 +363,9 @@ export class Arsenal {
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
       if (f.haul) this.bit = true;
-      this.slash(f, power * (round ? blade.turnPower : 1), round ? Math.atan2(f.y - p.y, f.x - p.x) : a);
+      // What a full turn adds beyond an ordinary swing only wounds, like everything else an upgrade adds.
+      const out = Math.atan2(f.y - p.y, f.x - p.x), ahead = Math.abs(angleTo(a, out)) < arc;
+      this.slash(f, power * (round ? blade.turnPower : 1), round ? out : a, false, light || !ahead && round);
       // A full turn passes through more than one of the bodies the boss is made of.
       if (round && f.haul) this.slash(f, power * blade.turnPower * 0.5, a, true);
     }
@@ -355,13 +377,12 @@ export class Arsenal {
     this.tally.pulls++;
     f.hooked = 1;
     if (d < 34 || f.lunge > 0) return;
-    if (f.windup <= 0) f.stagger = Math.max(f.stagger, 0.2);
     const v = Math.min(d * 5, 120 + 70 * this.blade.hook) * k;
     f.vx = (p.x - f.x) / d * v;
     f.vy = (p.y - f.y) / d * v;
   }
   /** Anything from the hatchet touching a body goes through here, so on-hit upgrades apply to every form. */
-  private slash(f: Foe, power: number, a: number, spray = false) {
+  private slash(f: Foe, power: number, a: number, spray = false, light = spray) {
     const { g, blade } = this, roll = g.rng.next(), s = blade.sever * Math.min(1, power + 0.1);
     const zone: Limb | 'body' = roll > s ? 'body' : f.kind === 'hound' ? 'leg' : roll < s * (blade.maim ? 0.28 : 0.22) ? 'head' : roll < s * 0.65 ? 'arm' : 'leg';
     if (blade.bleed) f.bleed = Math.min(10 * blade.bleed, f.bleed + blade.bleed * Math.max(0.3, power));
@@ -370,7 +391,7 @@ export class Arsenal {
     const { x, y } = f;
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
     const n = (HATCHET.damage + blade.add) * blade.power * power * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
-    g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power) });
+    g.damage(f, { n: !heads ? n : f.haul ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: 110 * Math.min(1, power), light });
     if (blade.hook && !spray) this.pull(f, 0.8);
     if (blade.spray && !spray) this.spurt(f, x, y, a, power);
   }
@@ -381,7 +402,7 @@ export class Arsenal {
     g.emit({ t: 'fx', name: 'spray', x, y, a });
     for (const f of [...g.foes]) {
       const d = Math.hypot(f.x - x, f.y - y);
-      if ((f !== from || f.haul) && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.35 + 0.2 * blade.spray), a, true);
+      if ((f !== from || f.haul) && d < range && (d < 14 || Math.abs(angleTo(a, Math.atan2(f.y - y, f.x - x))) < 0.75)) this.slash(f, power * (0.25 + 0.15 * blade.spray), a, true);
     }
   }
 
@@ -450,7 +471,7 @@ export class Arsenal {
   }
   killed(f: Foe, blade: boolean) {
     if (blade) {
-      if (this.blade.harvest) this.harvest = 1.2 + 0.5 * this.blade.harvest;
+      if (this.blade.harvest) this.harvest = PRIMED;
       // The boss pays by the swing instead, so there is always a way to load the rifle once its crowd is dead.
       if (!f.haul) this.load();
     } else if (this.gun.shards && this.depth < 3 && this.bursts.length < MAX_BURSTS) this.bursts.push({ x: f.x, y: f.y, depth: this.depth + 1 });

@@ -214,6 +214,8 @@ export class Haul {
     if (!h.dot) {
       f.flash = 0.09;
       g.emit({ t: 'wound', x: at.x, y: at.y, a: h.a, heavy: h.zone === 'head' });
+    }
+    if (!h.dot && !h.light) {
       f.vx += Math.cos(h.a) * (h.push ?? 190) * 0.12;
       f.vy += Math.sin(h.a) * (h.push ?? 190) * 0.12;
       if (this.steady <= 0 && (this.poise += h.n) > this.max * POISE) {
