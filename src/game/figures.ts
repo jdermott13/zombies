@@ -263,7 +263,7 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
 }
 
 // --- people, and what each kind of infection has made of them ---
-export type Person = Exclude<Kind, 'hound' | 'haul'>;
+export type Person = Exclude<Kind, 'hound' | 'haul' | 'diver'>;
 interface Build {
   body: Art; chest: Art; head: Art; face: Art; arm: Art; thigh: Art; foot: Art; loose: Art; legs: readonly Art[]; oneLeg: readonly Art[]; noLegs: Art;
   size: number; /** How far each foot turns out. */ turnOut: readonly [number, number]; /** Half the width across its shoulders. */ broad: number;
