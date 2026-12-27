@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HoundRig, PlayerRig, ShamblerRig, type PlayerState } from '../src/game/figures';
+import { HoundRig, PersonRig, PlayerRig, type PlayerState } from '../src/game/figures';
 import type { Foe } from '../src/game/game';
 import { Walker, joint } from '../src/game/motion';
 
@@ -58,7 +58,7 @@ describe('the player', () => {
 
 describe('the infected', () => {
   it('never jerks a Shambler\'s hands or folds an elbow inward through an attack', () => {
-    const r = new ShamblerRig(), f = foe();
+    const r = new PersonRig('shambler'), f = foe();
     let was = r.hands.map((h) => ({ x: h.x, y: h.y }));
     for (let i = 0; i < 150; i++) {
       r.update(DT, f, { coil: i > 40 && i < 75 ? (i - 40) / 35 : 0, leap: i >= 75 && i < 90, reel: i > 120 ? Math.max(0, 1 - (i - 120) / 10) : 0 });

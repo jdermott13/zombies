@@ -2,13 +2,13 @@
 import { Clay, Dice, clamp, dim, fbm, hex, mix, noise, smooth, type Fill, type Rgb } from './clay.ts';
 
 const TAU = Math.PI * 2;
-const grain = (c: Rgb, seed: number, tight = 1): Fill => (x, y, t) => {
+export const grain = (c: Rgb, seed: number, tight = 1): Fill => (x, y, t) => {
   const g = Math.sin((y * 2.1 + fbm(x * 0.045 + seed, y * 0.35 + seed) * 13) * tight), fine = noise(x * 0.35 + seed, y * 5), k = fbm(x * 0.09 + seed, y * 0.4);
   return dim(mix(c, dim(c, 0.5), smooth(0.45, 1, g) * 0.6), 0.72 + fine * 0.28 + k * 0.25 + t.dome * 0.06);
 };
-const iron = (c: Rgb = hex('34383b')): Fill => (x, y, t) => dim(mix(c, hex('5e3a22'), smooth(0.52, 0.76, fbm(x * 0.35 + 4, y * 0.35)) * 0.75), 0.7 + t.dome * 0.5);
-const wool = (c: Rgb, stripe?: Rgb, at: number[] = []): Fill => (x, y, t) => { const s = stripe && at.some((v) => Math.abs(x - v) < 1.5), w = ((Math.floor(x * 4) + Math.floor(y * 4)) & 1) * 0.06; return dim(s ? stripe : c, 0.72 + fbm(x * 0.4, y * 0.4) * 0.5 + w + t.dome * 0.05); };
-const soak = (q: Clay, cx: number, cy: number, r: number, much = 0.85, seed = 0) => q.all((i, x, y) => {
+export const iron = (c: Rgb = hex('34383b')): Fill => (x, y, t) => dim(mix(c, hex('5e3a22'), smooth(0.52, 0.76, fbm(x * 0.35 + 4, y * 0.35)) * 0.75), 0.7 + t.dome * 0.5);
+export const wool = (c: Rgb, stripe?: Rgb, at: number[] = []): Fill => (x, y, t) => { const s = stripe && at.some((v) => Math.abs(x - v) < 1.5), w = ((Math.floor(x * 4) + Math.floor(y * 4)) & 1) * 0.06; return dim(s ? stripe : c, 0.72 + fbm(x * 0.4, y * 0.4) * 0.5 + w + t.dome * 0.05); };
+export const soak = (q: Clay, cx: number, cy: number, r: number, much = 0.85, seed = 0) => q.all((i, x, y) => {
   if (q.z[i] < 0) return;
   const d = Math.hypot(x - cx, y - cy) / r + (fbm(x * 0.35 + seed, y * 0.35 + seed) - 0.5) * 0.9, k = (1 - smooth(0.6, 0.95, d)) * much;
   if (k <= 0) return;

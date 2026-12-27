@@ -5,6 +5,7 @@ import { INFECTED } from '../src/game/infected';
 import { audit } from '../src/map/audit';
 import { generate, type Draft } from '../src/map/generate';
 import { camp } from '../src/maps/camp';
+import { drawn } from '../src/game/scenery';
 
 const STEP = 1 / 60;
 const made = new Map<number, Draft>();
@@ -121,4 +122,15 @@ describe('playing on the camp', () => {
     for (let i = 0; i < 60 * 240; i++) { p.hp = 5; g.update(STEP, flee(i)); }
     expect(g.round).toBeGreaterThanOrEqual(3);
   }, 30000);
+});
+
+describe('art', () => {
+  it('has a finished drawing for everything the maps contain', { timeout: 60000 }, () => {
+    const missing = new Set<string>();
+    for (let seed = 1; seed <= 24; seed++) {
+      const { map } = make(seed);
+      for (const o of [...map.blocks, ...map.decor, ...map.gates.flatMap((g) => g.blocks)]) if (!drawn(o.kind) && !map.stations.some((q) => q.id === o.kind)) missing.add(o.kind);
+    }
+    expect([...missing]).toEqual([]);
+  });
 });

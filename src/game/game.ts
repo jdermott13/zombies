@@ -402,7 +402,7 @@ export class Game {
     // One at a time, with a breather between.
     if (this.solo) {
       if (this.foes.length) this.rest = 2.5;
-      else if ((this.rest -= dt) <= 0) this.spawn(this.kills % 3 === 1 ? 'hound' : 'shambler');
+      else if ((this.rest -= dt) <= 0) this.spawn((['shambler', 'runner', 'hound', 'listener'] as const)[this.kills % 4]);
       return;
     }
     if (this.rest > 0) {

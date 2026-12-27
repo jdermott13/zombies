@@ -3,6 +3,7 @@ import { TAU, angleTo, clamp } from '../core/math';
 import { bend, place, type Art, type Look, type Tint } from './art';
 import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
 import type { Foe } from './game';
+import type { Kind } from './infected';
 
 /** Bodies are drawn a little smaller than they were sculpted. */
 export const SIZE = 0.88;
@@ -29,9 +30,9 @@ class Frame {
 const spin = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 
 /** Legs that show under a walking body: cloth from hip to ankle, then the boot, which points between the way it faces and the way it goes. */
-function legs(f: Frame, walk: Walker, x: number, y: number, a: number, leg: Art, boot: Art, turnOut: readonly [number, number], heading: number) {
+function legs(f: Frame, walk: Walker, x: number, y: number, a: number, leg: Art, boot: Art, turnOut: readonly [number, number], heading: number, size = SIZE) {
   for (const i of [0, 1] as const) {
-    const side = i ? 1 : -1, p = walk.local(i, x, y, a, SIZE), hip = { x: -1, y: side * 5.5 }, knee = { x: (hip.x + p.x) / 2 + 1, y: (hip.y + p.y) / 2 + side * 0.8 };
+    const side = i ? 1 : -1, p = walk.local(i, x, y, a, size), hip = { x: -1, y: side * 5.5 }, knee = { x: (hip.x + p.x) / 2 + 1, y: (hip.y + p.y) / 2 + side * 0.8 };
     f.limb(leg, hip, knee, { x: p.x - 3, y: p.y }, [-14, 14], 1 + p.lift * 3, side < 0);
     f.put(boot, p.x + 1, p.y, p.lift * 5, { rot: heading + side * turnOut[i], sx: 0.92 * (1 + p.lift * 0.07), sy: 0.92, flip: side > 0 });
   }
@@ -160,6 +161,29 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
   extra();
 }
 
+// --- people, and what each kind of infection has made of them ---
+export type Person = Exclude<Kind, 'hound'>;
+interface Build {
+  body: Art; chest: Art; head: Art; face: Art; arm: Art; thigh: Art; foot: Art; loose: Art; legs: readonly Art[]; oneLeg: readonly Art[]; noLegs: Art;
+  size: number; /** How far each foot turns out. */ turnOut: readonly [number, number]; /** Half the width across its shoulders. */ broad: number;
+  /** Where the growth splits open before a blow, measured from the middle of the body or of the head, and how wide. */
+  bloom: { on: 'body' | 'head'; x: number; y: number; size: number };
+}
+export const BUILDS: Record<Person, Build> = {
+  shambler: {
+    body: 'shBody', chest: 'shChest', head: 'shHead', face: 'shFace', arm: 'shArm', thigh: 'shThigh', foot: 'shBoot', loose: 'shLeg', legs: ['legs0', 'legs1', 'legs2'], oneLeg: ['oneLeg0', 'oneLeg1'], noLegs: 'noLegs',
+    size: SIZE, turnOut: [0.42, 0.14], broad: 14, bloom: { on: 'body', x: -3, y: 5, size: 0.92 },
+  },
+  runner: {
+    body: 'rnBody', chest: 'rnChest', head: 'rnHead', face: 'rnFace', arm: 'rnArm', thigh: 'rnThigh', foot: 'rnFoot', loose: 'rnLeg', legs: ['rnLegs0', 'rnLegs1'], oneLeg: ['rnOneLeg'], noLegs: 'rnNoLegs',
+    size: SIZE * 0.95, turnOut: [0.08, 0.12], broad: 12.5, bloom: { on: 'head', x: 7, y: 0, size: 0.62 },
+  },
+  listener: {
+    body: 'lsBody', chest: 'lsChest', head: 'lsHead', face: 'lsFace', arm: 'lsArm', thigh: 'lsThigh', foot: 'lsFoot', loose: 'lsLeg', legs: ['lsLegs0', 'lsLegs1'], oneLeg: ['lsOneLeg'], noLegs: 'lsNoLegs',
+    size: SIZE * 1.1, turnOut: [0.2, 0.3], broad: 14.5, bloom: { on: 'head', x: 2, y: 0, size: 0.86 },
+  },
+};
+
 // --- the dead, however they fall ---
 /** How a body came to rest: which way its head points, whether it is on its back, and which of the poses it took. */
 export interface Lay { a: number; up: boolean; pose: number }
@@ -174,37 +198,69 @@ const POSES: readonly { hands: readonly [Pt, Pt]; nod: number }[] = [
 /** Bends a joint away from the middle of the body, which is the only way it can lie. */
 const outward = (s: Pt, h: Pt, bones: readonly [number, number], side: number) => { const p = joint(s, h, ...bones, 1), q = joint(s, h, ...bones, -1); return p.y * side > q.y * side ? p : q; };
 /** Hips and legs lying on the ground, one drawing so no joint shows. `left` and `right` say which legs are still there, seen from above with the head forward. */
-function lower(f: Frame, x: number, y: number, z: number, left: boolean, right: boolean, pose: number, sx: number, sy: number, rot = 0) {
+function lower(f: Frame, b: Build, x: number, y: number, z: number, left: boolean, right: boolean, pose: number, sx: number, sy: number, rot = 0) {
   const both = left && right, bent = pose % 2 as 0 | 1;
-  f.put(both ? (['legs0', 'legs1', 'legs2'] as const)[pose % 3] : left || right ? (['oneLeg0', 'oneLeg1'] as const)[bent] : 'noLegs', x, y, z, { sx, sy, rot, flip: both ? pose % 5 > 2 : left });
+  f.put(both ? b.legs[pose % b.legs.length] : left || right ? b.oneLeg[bent % b.oneLeg.length] : b.noLegs, x, y, z, { sx, sy, rot, flip: both ? pose % 5 > 2 : left });
 }
 export interface Parts { arms: readonly [boolean, boolean]; legs: readonly [boolean, boolean]; head: boolean }
 /** `flat` runs from 0, still folding up, to 1, at rest. */
-export function drawLying(gfx: Renderer, x: number, y: number, lay: Lay, flat: number, has: Parts, tint: Tint) {
-  const k = mix(0.5, 1, ease(flat)), late = ease(flat * 1.15 - 0.15), z = (1 - ease(flat)) * 9, pose = POSES[lay.pose % POSES.length];
+export function drawLying(gfx: Renderer, x: number, y: number, kind: Person, lay: Lay, flat: number, has: Parts, tint: Tint) {
+  const k = mix(0.5, 1, ease(flat)), late = ease(flat * 1.15 - 0.15), z = (1 - ease(flat)) * 9, pose = POSES[lay.pose % POSES.length], b = BUILDS[kind];
   // Feet stay about where they stood, and the body lengthens away from them.
-  const f = new Frame(gfx, x + Math.cos(lay.a) * 13, y + Math.sin(lay.a) * 13, lay.a, tint), px = (v: number) => (v + 48) * k - 48;
+  const f = new Frame(gfx, x + Math.cos(lay.a) * 13, y + Math.sin(lay.a) * 13, lay.a, tint, b.size), px = (v: number) => (v + 48) * k - 48;
   // Someone on their back has their left hand where their right would be face down.
   const own = (side: number) => (side > 0) !== lay.up ? 1 : 0;
-  lower(f, px(-42), 0, 0.6 + z * 0.4, has.legs[own(-1)], has.legs[own(1)], lay.pose, k, mix(0.65, 1, late));
+  lower(f, b, px(-42), 0, 0.6 + z * 0.4, has.legs[own(-1)], has.legs[own(1)], lay.pose, k, mix(0.65, 1, late));
   for (const i of [0, 1] as const) {
-    const side = i ? -1 : 1, s = { x: px(6), y: side * 12.5 }, to = pose.hands[i], h = { x: mix(px(4), to.x, late), y: mix(side * 24, to.y, late) };
+    const side = i ? -1 : 1, s = { x: px(6), y: side * (b.broad - 1.5) }, to = pose.hands[i], h = { x: mix(px(4), to.x, late), y: mix(side * 24, to.y, late) };
     if (!has.arms[own(side)]) { f.put('stub', s.x, side * 17, 2, { rot: side * 1.3, sx: 1.15 }); continue; }
-    f.limb('shArm', s, outward(s, h, ARM, side), h, [-21, 15], 0.8 + z, side < 0 !== lay.up);
+    f.limb(b.arm, s, outward(s, h, ARM, side), h, [-21, 15], 0.8 + z, side < 0 !== lay.up);
   }
-  if (lay.up) f.put('shChest', px(0), 0, 1.5 + z, { sx: k, sy: 1 }); else f.put('shBody', px(2), 0, 1 + z, { sx: k, sy: 1, tall: 0.8 });
+  if (lay.up) f.put(b.chest, px(0), 0, 1.5 + z, { sx: k, sy: 1 }); else f.put(b.body, px(2), 0, 1 + z, { sx: k, sy: 1, tall: 0.8 });
   const head = lay.up ? 20 : 15;
   if (!has.head) f.put('stub', px(head - 4), 0, 4 + z, { sx: 1.1 });
-  else f.put(lay.up ? 'shFace' : 'shHead', px(head) , pose.nod * 4, 2.5 + z, { rot: pose.nod * late });
+  else f.put(lay.up ? b.face : b.head, px(head) , pose.nod * 4, 2.5 + z, { rot: pose.nod * late });
 }
 
 // --- infected ---
 /** What a body is doing, worked out from the rules, before it is smoothed. */
 export interface Doing { coil: number; leap: boolean; reel: number }
 export const DEAD: Tint = [0.74, 0.74, 0.74];
-/** The smooth body of one Shambler. */
-export class ShamblerRig {
-  readonly walk = new Walker([{ x: 0, y: -9, group: 0, drag: 1.45 }, { x: 3, y: 8, group: 1 }]);
+/** Where someone's hands want to be, and how their weight sits, while they are not attacking. `i` is 0 for the left. */
+interface Carriage { hands: [Pt, Pt]; sway: Pt; twist: number; nod: number }
+type Gait = (r: PersonRig, f: Foe, l: { x: number; lift: number }, g: { x: number; lift: number }) => Carriage;
+const GAITS: Record<Person, Gait> = {
+  // Falls onto the good leg and hauls the bad one after it, like someone very drunk. The arms just hang and swing.
+  shambler: ({ time }, { trait }, l, r) => ({
+    hands: [{ x: 21 + trait * 5 + clamp(l.x * 0.22, -5, 5), y: -14 - trait * 3 }, { x: 17 + trait * 5 + clamp(r.x * 0.22, -5, 5), y: 16 + trait * 3 }],
+    sway: { x: (r.lift - l.lift) * 1.2, y: l.lift * 3.4 - r.lift * 2 },
+    twist: (r.x - l.x) * -0.007 + Math.sin(time * 0.9 + trait * 40) * 0.06,
+    nod: Math.sin(time * 1.1 + trait * 25) * 0.28,
+  }),
+  // Flat out, thrown forward over its feet with its arms sawing. Between bursts it stands shaking, head jerking from side to side.
+  runner: ({ time, rush }, { trait }, l, r) => {
+    const s = clamp((l.x - r.x) / 26, -1, 1) * rush, idle = 1 - rush, jerk = Math.round(Math.sin(time * 2.7 + trait * 30) * 1.4 + Math.sin(time * 4.3 + trait * 11));
+    return {
+      hands: [{ x: 13 - s * 17 + idle * 4, y: -15 + Math.max(0, -s) * 6 - idle * 2 }, { x: 13 + s * 17 + idle * 1, y: 15 - Math.max(0, s) * 6 + idle * 4 }],
+      sway: { x: 7 * rush + idle * (2 + jerk * 0.6), y: (l.lift - r.lift) * 1.4 * rush + idle * jerk * 1.1 },
+      twist: s * 0.2 + idle * jerk * 0.1, nod: s * -0.12 + idle * jerk * 0.42,
+    };
+  },
+  // Feels its way with long slow sweeps of its hands and cocks its head to listen. Once it has heard you both arms go straight out.
+  listener: ({ time }, { trait, mode }, l, r) => {
+    const t = time * 1.25 + trait * 30, cock = Math.sin(t * 0.7) + Math.sin(t * 1.9) * 0.5, sure = mode === 1 ? 1 : 0;
+    return {
+      hands: [
+        { x: mix(24 + Math.sin(t) * 9, 32 + l.lift * 3, sure), y: mix(-13 + Math.sin(t * 0.8 + 1) * 9, -11, sure) },
+        { x: mix(24 + Math.sin(t + 2.6) * 9, 32 + r.lift * 3, sure), y: mix(13 + Math.sin(t * 0.7 + 3) * 9, 11, sure) },
+      ],
+      sway: { x: sure * 7 + (r.lift + l.lift) * 0.8, y: (l.lift - r.lift) * 1.8 }, twist: (r.x - l.x) * -0.006 + cock * 0.05 * (1 - sure), nod: cock * 0.42 * (1 - sure),
+    };
+  },
+};
+/** The smooth body of one infected person. */
+export class PersonRig {
+  readonly walk: Walker;
   readonly hands = [new Spring2(20, -15), new Spring2(17, 17)] as const;
   readonly coil = new Spring(0);
   readonly leap = new Spring(0);
@@ -212,50 +268,55 @@ export class ShamblerRig {
   readonly nod = new Spring(0);
   readonly sway = new Spring2(0, 0);
   readonly twist = new Spring(0);
-  private time = 0;
+  private haste = new Spring(0);
+  time = 0;
   private facing: number | undefined;
+  constructor(readonly kind: Person) { this.walk = new Walker([{ x: 0, y: -9, group: 0, drag: kind === 'shambler' ? 1.45 : 1 }, { x: kind === 'shambler' ? 3 : 0, y: kind === 'runner' ? 7 : 8, group: 1 }]); }
+  /** 0 standing about, 1 running flat out. */
+  get rush() { return clamp(this.haste.x, 0, 1); }
   update(dt: number, f: Foe, now: Doing) {
     this.time += dt;
-    const { trait } = f, turned = angleTo(this.facing ?? f.a, f.a) / dt;
+    const { trait } = f, turned = angleTo(this.facing ?? f.a, f.a) / dt, { size, broad } = BUILDS[this.kind], quick = this.kind === 'runner' ? 1.7 : 1;
     this.facing = f.a;
-    this.walk.update(dt, f.x, f.y, f.a, f.vx, f.vy, SIZE);
+    this.walk.update(dt, f.x, f.y, f.a, f.vx, f.vy, size);
+    this.haste.to(clamp((Math.hypot(f.vx, f.vy) - 50) / 90, 0, 1), dt, 14);
     const w = this.coil.to(now.leap ? 0 : now.coil, dt, now.leap ? 40 : 22), up = this.leap.to(now.leap ? 1 : 0, dt, now.leap ? 42 : 13), hurt = this.reel.to(now.reel, dt, now.reel > this.reel.x ? 45 : 14);
-    const l = this.walk.local(0, f.x, f.y, f.a, SIZE), r = this.walk.local(1, f.x, f.y, f.a, SIZE), calm = 1 - Math.min(1, w + up);
-    // Falls onto the good leg and hauls the bad one after it, like someone very drunk.
-    this.sway.to({ x: -9 * w + 8 * up - 6 * hurt + (r.lift - l.lift) * 1.2 * calm, y: (l.lift * 3.4 - r.lift * 2) * calm }, dt, up > 0.4 ? 30 : 10, 0.8);
-    this.twist.to((r.x - l.x) * -0.007 * calm + Math.sin(this.time * 0.9 + trait * 40) * 0.06 + hurt * (trait > 0.5 ? 0.5 : -0.5), dt, 11, 0.7);
-    this.nod.to(Math.sin(this.time * 1.1 + trait * 25) * 0.28 * calm - clamp(turned * 0.06, -0.4, 0.4) + hurt * (trait > 0.5 ? -0.9 : 0.9), dt, 8, 0.55);
+    const l = this.walk.local(0, f.x, f.y, f.a, size), r = this.walk.local(1, f.x, f.y, f.a, size), calm = 1 - Math.min(1, w + up), at = GAITS[this.kind](this, f, l, r);
+    this.sway.to({ x: -9 * w + 8 * up - 6 * hurt + at.sway.x * calm, y: at.sway.y * calm }, dt, up > 0.4 ? 30 : 10 * quick, 0.8);
+    this.twist.to(at.twist * calm + hurt * (trait > 0.5 ? 0.5 : -0.5), dt, 11 * quick, 0.7);
+    this.nod.to(at.nod * calm - clamp(turned * 0.06, -0.4, 0.4) + hurt * (trait > 0.5 ? -0.9 : 0.9), dt, 8 * quick, 0.55);
     for (const i of [0, 1] as const) {
-      const side = i ? 1 : -1, foot = i ? l : r, crawl = f.crawling ? Math.sin(f.step * 1.6 + i * Math.PI) * 9 : 0, tremble = Math.sin(this.time * 41 + i * 2) * w * 0.9;
-      // At rest the arms just hang and swing. They draw back like a cat's before it springs, then reach out together.
-      let x = (i ? 17 : 21) + trait * 5 + clamp(foot.x * 0.22, -5, 5) + crawl, y = side * ((i ? 16 : 14) + trait * 3);
-      x = mix(x, 5, w) + tremble; y = mix(y, side * 27, w);
+      const side = i ? 1 : -1, crawl = f.crawling ? Math.sin(f.step * 1.6 + i * Math.PI) * 9 : 0, tremble = Math.sin(this.time * 41 + i * 2) * w * 0.9;
+      // On the ground only the arms pull. They draw back like a cat's before a spring, then reach out together.
+      let x = f.crawling ? 22 + crawl : at.hands[i].x, y = f.crawling ? side * 16 : at.hands[i].y;
+      x = mix(x, 5, w) + tremble; y = mix(y, side * (broad + 13), w);
       x = mix(x, 37, up); y = mix(y, side * 7, up);
       x = mix(x, 3, hurt * 0.8); y = mix(y, side * 30, hurt * 0.8);
-      this.hands[i].to({ x, y }, dt, now.leap ? 40 : w > 0.1 ? 18 : 10, 0.72);
+      this.hands[i].to({ x, y }, dt, now.leap ? 40 : w > 0.1 ? 18 : this.kind === 'shambler' ? 10 : mix(9, 26, this.rush), 0.72);
     }
   }
 }
 /** `sink` runs from 0, standing, to 1, knees gone and about to hit the ground, toward `toward` in the body's own frame. */
-export function drawShambler(gfx: Renderer, x: number, y: number, f: Foe, rig: ShamblerRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
-  const crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1);
-  if (!crawl) legs(root, rig.walk, f.x, f.y, f.a, 'shThigh', 'shBoot', [0.42, 0.14], 0);
-  else { const drag = Math.sin(f.step * 1.6) * 0.05; lower(root, -38, drag * 38, 1, has.legs[0], has.legs[1], Math.floor(f.trait * 997), 0.95, 1, drag); }
+export function drawPerson(gfx: Renderer, x: number, y: number, f: Foe, rig: PersonRig, has: Parts, tint: Tint, sink = 0, toward = 0) {
+  const b = BUILDS[rig.kind], crawl = !has.legs[0] || !has.legs[1], root = new Frame(gfx, x, y, f.a, tint, b.size), low = Math.max(sink * 0.6, crawl ? 0.8 : 0), base = mix(12, 1, low), up = clamp(rig.leap.x, 0, 1), w = clamp(rig.coil.x, 0, 1);
+  if (!crawl) legs(root, rig.walk, f.x, f.y, f.a, b.thigh, b.foot, b.turnOut, 0, b.size);
+  else { const drag = Math.sin(f.step * 1.6) * 0.05; lower(root, b, -38, drag * 38, 1, has.legs[0], has.legs[1], Math.floor(f.trait * 997), 0.95, 1, drag); }
   const g = root.turned(rig.twist.x, rig.sway.x + Math.cos(toward) * sink * 9, rig.sway.y + Math.sin(toward) * sink * 9, 1 - 0.05 * w - 0.08 * sink);
   for (const i of [0, 1] as const) {
-    const side = i ? 1 : -1, s = { x: 3 - w * 2 + up * 4, y: side * 14 };
-    if (!has.arms[i]) { g.put('stub', s.x + 1, side * 17.5, base + 3, { rot: side * 1.1, sx: 1.15 }); continue; }
+    const side = i ? 1 : -1, s = { x: 3 - w * 2 + up * 4, y: side * b.broad };
+    if (!has.arms[i]) { g.put('stub', s.x + 1, side * (b.broad + 3.5), base + 3, { rot: side * 1.1, sx: 1.15 }); continue; }
     const h = { x: rig.hands[i].x, y: rig.hands[i].y };
     // Hanging arms look short from above, and lengthen as they lift to grab.
-    const seen = mix(0.76, 1, Math.max(up, w * 0.8, crawl ? 1 : 0));
-    g.limb('shArm', s, joint(s, h, ARM[0] * seen, ARM[1] * seen, side), h, [-21, 15], base - 2, side < 0);
+    const seen = mix(0.76, 1, Math.max(up, w * 0.8, crawl || rig.kind === 'listener' ? 1 : 0));
+    g.limb(b.arm, s, joint(s, h, ARM[0] * seen, ARM[1] * seen, side), h, [-21, 15], base - 2, side < 0);
   }
-  g.put('shBody', 0, 0, base + 1, { tall: mix(1, 0.8, low) });
-  if (has.head) g.put('shHead', 11 - w * 5 + up * 4, rig.nod.x * 3.4, mix(18, 5, low), { rot: rig.nod.x });
+  g.put(b.body, 0, 0, base + 1, { tall: mix(1, 0.8, low) });
+  const nose = { x: 11 - w * 5 + up * 4, y: rig.nod.x * 3.4 };
+  if (has.head) g.put(b.head, nose.x, nose.y, mix(18, 5, low), { rot: rig.nod.x });
   else g.put('stub', 8, 0, base + 7, { sx: 1.1 });
   // The growth splits open, wider and paler as the blow comes.
-  const open = Math.max(w, up);
-  if (open > 0.04 && !sink) g.put('bloom', -3, 5, base + 14, { rot: f.trait * 6 + open * 0.5, sx: 0.3 + 0.62 * ease(open * 1.2) });
+  const open = Math.max(w, up), at = b.bloom.on === 'head' ? nose : { x: 0, y: 0 };
+  if (open > 0.04 && !sink && (has.head || b.bloom.on === 'body')) g.put('bloom', at.x + b.bloom.x, at.y + b.bloom.y, base + 14, { rot: f.trait * 6 + open * 0.5, sx: b.bloom.size * (0.33 + 0.67 * ease(open * 1.2)) });
 }
 
 /** Where a dog's paws belong: fore left, fore right, hind left, hind right. */

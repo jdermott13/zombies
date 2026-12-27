@@ -1,72 +1,114 @@
 import type { Renderer } from '../core/renderer';
-import type { Block, Decor, Paint, WorldMap } from '../map/world';
-import { cut, half, place, type Art, type Tint } from './art';
-
-type Rgb = readonly [number, number, number];
-type Put = (kind: 0 | 1, fx: number, fy: number, hw: number, hh: number, z: number, c: Rgb, turn?: number, gloss?: number) => void;
-const WOOD: Rgb = [0.32, 0.22, 0.14], DARK: Rgb = [0.2, 0.14, 0.1], PALE: Rgb = [0.46, 0.34, 0.2], IRON: Rgb = [0.3, 0.3, 0.32], STONE: Rgb = [0.3, 0.3, 0.29], GROWTH: Rgb = [0.4, 0.13, 0.1], CLOTH: Rgb = [0.28, 0.28, 0.24];
-const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
-
-/** How each solid thing is drawn, along its own length. Placeholder shapes until the art stage. */
-const LOOKS: Record<string, (put: Put, b: Block, t: number) => void> = {
-  fence: (put, b) => { put(1, 0, 0, b.hw, 1.6, 26, IRON, 0, 0.5); for (let x = -b.hw; x <= b.hw; x += 13) put(1, x, 0, 1.4, 4, 40, IRON, 0, 0.5); },
-  bars: (put, b) => { put(1, 0, 0, b.hw, 2, 26, IRON, 0, 0.6); for (let x = -b.hw; x <= b.hw; x += 9) put(1, x, 0, 1.5, 5, 44, IRON, 0, 0.6); put(1, 0, 0, 7, 8, 46, [0.5, 0.4, 0.2], 0, 0.8); },
-  logs: (put, b) => { const n = Math.max(1, Math.round((b.hh + b.r) / 9)); for (let i = 0; i < n; i++) { const y = (i + 0.5) / n * 2 * (b.hh + b.r) - (b.hh + b.r); put(1, (i % 2) * 5 - 2, y, b.hw + b.r - 5, (b.hh + b.r) / n * 0.92, 54 + (i % 2) * 8, shade(WOOD, 0.9 + (i % 3) * 0.12)); put(0, b.hw + b.r - 6 + (i % 2) * 5, y, 3, (b.hh + b.r) / n * 0.8, 62, PALE); } },
-  planks: (put, b) => { for (let i = -1; i <= 1; i++) put(1, i * 2, i * b.hh * 0.6, b.hw, b.hh * 0.28, 24, shade(PALE, 0.85 + 0.1 * i)); },
-  stove: (put, b) => { b.r ? put(0, 0, 0, b.r, b.r, 40, IRON, 0, 0.5) : put(1, 0, 0, b.hw, b.hh, 40, IRON, 0, 0.5); put(0, 0, 0, 5, 5, 42, [1.5, 0.5, 0.15]); },
-  firepit: (put, b, t) => { put(0, 0, 0, b.r, b.r, 6, STONE); put(0, 0, 0, b.r - 5, b.r - 5, 0, [0.06, 0.05, 0.05]); for (let i = 0; i < 5; i++) put(0, Math.cos(i * 1.3) * 5, Math.sin(i * 1.3) * 5, 3.5 + Math.sin(t * 9 + i * 2), 3.5, 0, [2.2, 0.7 + 0.2 * Math.sin(t * 7 + i), 0.15]); },
-  barrel: (put, b) => { put(0, 0, 0, b.r, b.r, 34, shade(IRON, 0.9), 0, 0.5); put(0, 0, 0, b.r * 0.72, b.r * 0.72, 32, DARK); },
-  crate: (put, b) => { put(1, 0, 0, b.hw, b.hh, 36, PALE); put(1, 0, 0, b.hw - 4, b.hh - 4, 35, WOOD); },
-  woodpile: (put, b) => { for (let x = -b.hw + 6; x < b.hw; x += 12) for (let y = -b.hh + 6; y < b.hh; y += 12) put(0, x, y, 5.6, 5.6, 34, shade(PALE, 0.8 + 0.3 * Math.abs(Math.sin(x * 7 + y)))); },
-  machine: (put, b) => { put(1, 0, 0, b.hw, b.hh, 50, IRON, 0, 0.4); put(1, -b.hw * 0.3, 0, b.hw * 0.4, b.hh * 0.7, 58, [0.34, 0.22, 0.12], 0, 0.3); put(0, b.hw * 0.55, 0, 6, 6, 62, DARK); },
-  wreckage: (put, b) => { for (let i = 0; i < 7; i++) put(1, Math.sin(i * 2.4) * b.hw * 0.5, Math.cos(i * 1.7) * b.hh * 0.5, b.hw * 0.55, 6, 44 + i * 2, shade(WOOD, 0.7 + (i % 3) * 0.2), i * 1.1); },
-  rock: (put, b) => { put(0, 0, 0, b.r, b.r * 0.94, 46, STONE, b.x); put(0, -b.r * 0.15, -b.r * 0.12, b.r * 0.66, b.r * 0.55, 58, shade(STONE, 1.15), b.y); },
-  stone: (put, b) => { put(1, 0, 0, b.hw, b.hh, b.low ? 14 : 96, STONE); if (!b.low) put(1, 0, 0, b.hw - 9, b.hh - 9, 104, shade(STONE, 0.75)); },
-  post: (put, b) => put(0, 0, 0, b.r, b.r, 74, WOOD),
-  leg: (put, b) => put(1, 0, 0, b.hw, b.hh, 88, WOOD),
-  concrete: (put, b) => put(1, 0, 0, b.hw, b.hh, 34, [0.42, 0.42, 0.4]),
-  stump: (put, b) => { put(0, 0, 0, b.r, b.r, 13, DARK); put(0, 0, 0, b.r * 0.78, b.r * 0.78, 15, PALE); put(0, 1, 0, b.r * 0.4, b.r * 0.4, 15, shade(PALE, 0.8)); },
-  well: (put, b) => { put(0, 0, 0, b.r, b.r, 24, STONE); put(0, 0, 0, b.r - 6, b.r - 6, 0, [0.02, 0.02, 0.025]); },
-  sawtable: (put, b) => { put(1, 0, 0, b.hw, b.hh, 24, WOOD); put(1, 0, -b.hh * 0.8, b.hw, 3, 28, IRON, 0, 0.6); },
-  trailer: (put, b) => { put(1, 0, 0, b.hw, b.hh, 34, IRON, 0, 0.4); for (let i = -2; i <= 2; i++) put(1, 0, i * 9, b.hw - 4 + (i % 2) * 4, 4.6, 70 - Math.abs(i) * 6, shade(WOOD, 1 + (i % 2) * 0.12)); },
-  cab: (put, b) => { put(1, 0, 0, b.hw, b.hh, 64, [0.33, 0.12, 0.09], 0, 0.7); put(1, b.hw * 0.25, 0, 5, b.hh - 4, 66, [0.12, 0.16, 0.18], 0, 1); },
-  cart: (put, b) => { put(1, 0, 0, b.hw, b.hh, 26, WOOD); put(1, 0, 0, b.hw - 5, b.hh - 5, 20, DARK); put(1, -b.hw - 10, 0, 14, 1.8, 16, WOOD); },
-  wheel: (put, b) => { put(0, 0, 0, b.r, b.r, 8, WOOD); put(0, 0, 0, b.r - 3, b.r - 3, 5, DARK); put(1, 0, 0, b.r, 1.2, 8, WOOD); },
-  tent: (put, b) => { put(1, 0, -b.hh * 0.5, b.hw, b.hh * 0.5, 40, CLOTH); put(1, 0, b.hh * 0.5, b.hw, b.hh * 0.5, 34, shade(CLOTH, 0.75)); put(1, 0, 0, b.hw, 1.4, 46, DARK); },
-  crane: (put, b) => { put(0, 0, 0, b.r, b.r, 80, IRON, 0, 0.5); put(0, 0, 0, b.r * 0.5, b.r * 0.5, 90, [0.4, 0.3, 0.12], 0, 0.5); },
-  growth: (put, b, t) => { const s = 1 + 0.04 * Math.sin(t * 1.7 + b.x); put(0, 0, 0, b.r * 1.15 * s, b.r * s, 60, GROWTH, b.x, 0.7); for (let i = 0; i < 5; i++) put(0, Math.cos(i * 1.26 + b.y) * b.r * 0.7, Math.sin(i * 1.26 + b.y) * b.r * 0.7, b.r * 0.34 * s, b.r * 0.26, 66, i % 2 ? [0.5, 0.38, 0.2] : shade(GROWTH, 1.3), i * 1.26, 0.7); },
-  boulder: (put, b) => { put(0, 0, 0, b.r, b.r * 0.9, 34, STONE, b.x); put(0, 2, -2, b.r * 0.6, b.r * 0.5, 40, shade(STONE, 1.2), b.y); },
-  washout: (put, b) => { put(0, 0, 0, b.r, b.r * 0.9, 0, [0.05, 0.05, 0.045], b.x, 0.9); put(0, 0, 0, b.r * 0.7, b.r * 0.6, 0, [0.02, 0.025, 0.028], b.y, 1); },
-};
-const trunk = (c: Rgb, z: number) => (put: Put, b: Block) => {
-  put(1, 0, 0, b.hw, b.r, z, c);
-  for (let i = -1; i <= 1; i += 2) { put(0, i * b.hw, 0, 4, b.r * 0.95, z, PALE); put(1, 0, i * b.r * 0.4, b.hw * 0.9, 1.2, z + 1, shade(c, 0.7)); }
-};
-Object.assign(LOOKS, {
-  float: trunk(DARK, 6), jam: trunk(WOOD, 26), beam: trunk(WOOD, 34), seat: trunk(WOOD, 12), belt: LOOKS.planks, ramp: LOOKS.stone, trough: (put: Put, b: Block) => put(1, 0, 0, b.hw, b.hh, 20, WOOD),
-  // A fallen tree keeps its broken branches.
-  fallen: (put: Put, b: Block) => {
-    trunk(shade(WOOD, 0.8), 32)(put, b);
-    for (let i = 0; i < 6; i++) { const x = (i / 5 - 0.5) * b.hw * 1.6, side = i % 2 ? 1 : -1; put(1, x, side * (b.r + 9), 13, 2, 24, WOOD, side * 1.1); put(0, x + 6, side * (b.r + 19), 13, 8, 28, [0.09, 0.15, 0.09], i); }
-  },
-});
+import { FIELD, type Block, type Decor, type Paint, type WorldMap } from '../map/world';
+import { cut, half, place, type Art, type Look, type Tint } from './art';
 
 /** A number from 0 to 1 that is always the same for the same spot. */
 const pick = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
-/** Things already drawn as finished art. Sizes follow the solid shape, so what you see is what you bump into. */
-type Draw = (put: (art: Art, fx: number, fy: number, z: number, size?: number, turn?: number, sy?: number) => void, b: Block) => void;
-const FINISHED: Record<string, Draw> = {
+const oneOf = <T extends Art>(of: readonly T[], k: number): Art => of[Math.min(of.length - 1, Math.floor(k * of.length))];
+/** Places a piece from the middle of a thing, along its own length. */
+type Put = (art: Art, fx: number, fy: number, z: number, look?: Look) => void;
+type Draw = (put: Put, b: Block, t: number) => void;
+const ROCKS = ['rock0', 'rock1', 'rock2'] as const, BOARDS = ['board0', 'board1', 'board2', 'board3'] as const, HALF = Math.PI / 2;
+
+/** One log, beam or drift, end to end, however long it is. */
+const timber = (put: Put, half: number, r: number, y: number, z: number, seed: number, art: 'bark' | 'beam', x = 0, tone = 1) => {
+  const n = Math.max(1, Math.round(half / 40)), l = half * 2 / n, tint: Tint = [tone, tone, tone];
+  for (let i = 0; i < n; i++) put(art === 'beam' ? 'beam' : pick(seed + i, r) < 0.5 ? 'trunk0' : 'trunk1', x - half + (i + 0.5) * l, y, z, { sx: l / 75.4, sy: r / 10, rot: pick(seed, i) < 0.5 ? 0 : Math.PI, tint });
+  if (art === 'bark') for (const s of [-1, 1]) put('logEnd', x + s * half, y, z + r * 0.2, { sx: r / 12.5, sy: r / 11, rot: s < 0 ? Math.PI : 0, tint });
+};
+/** Something round, sized to the circle it blocks. */
+const round = (of: readonly Art[], size: number, z = 0, tall = 1): Draw => (put, b) => put(oneOf(of, pick(b.x, b.y)), 0, 0, z, { sx: b.r / size, rot: pick(b.y, b.x) * 6.28, tall });
+/** Something boxy, stretched to fit the box it blocks. */
+const boxed = (art: Art, hw: number, hh: number, z = 0, tall = 1): Draw => (put, b) => put(art, 0, 0, z, { sx: b.hw / hw, sy: b.hh / hh, tall });
+/** Boards laid side by side, a little ragged at the ends. */
+const stacked = (put: Put, b: Block, z: number, layers: number) => {
+  const n = Math.max(2, Math.round(b.hh / 5)), w = b.hh / n;
+  for (let k = 0; k < layers; k++) for (let i = 0; i < n; i++) { const q = pick(b.x + i, b.y + k); put(oneOf(BOARDS, q), (q - 0.5) * 5, (i * 2 + 1 - n) * w * (1 - k * 0.12), z + k * 5, { sx: b.hw / 36.2 * (1 - k * 0.05), sy: w / half('board0').h * 1.19, rot: (q - 0.5) * 0.05 * (k + 1), tint: [0.75 + 0.25 * k, 0.75 + 0.25 * k, 0.75 + 0.25 * k] }); }
+};
+/** How each solid thing is drawn. Sizes follow the solid shape, so what you see is what you bump into. */
+const SOLID: Record<string, Draw> = {
   wall: (put, b) => {
     const n = Math.max(1, Math.round(b.hw * 2 / 66)), l = b.hw * 2 / n;
-    for (let i = 0; i < n; i++) put(`log${Math.floor(pick(b.x + i * 7, b.y) * 3)}` as Art, -b.hw + (i + 0.5) * l, 0, 58, l / 67, pick(b.x, b.y + i) < 0.5 ? 0 : Math.PI, 0.86);
-    for (const s of [-1, 1]) put('logEnd', s * b.hw, 0, 60, 0.78, pick(b.x + s, b.y) * 6);
+    for (let i = 0; i < n; i++) put(oneOf(['log0', 'log1', 'log2'], pick(b.x + i * 7, b.y)), -b.hw + (i + 0.5) * l, 0, 58, { sx: l / 67, sy: 0.86, rot: pick(b.x, b.y + i) < 0.5 ? 0 : Math.PI });
+    for (const s of [-1, 1]) put('logEnd', s * b.hw, 0, 60, { sx: 0.78, rot: pick(b.x + s, b.y) * 6 });
   },
-  bunk: (put, b) => put(`bunk${Math.floor(pick(b.x, b.y) * 3)}` as Art, 0, 0, 0, b.hw / 28.5),
-  table: (put, b) => { const n = Math.max(1, Math.round(b.hw / 30)); for (let i = 0; i < n; i++) put('table', (i + 0.5) * b.hw * 2 / n - b.hw, 0, 5, b.hw / n / 30.5, pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI, b.hh / 14); },
-  chest: (put, b) => put('chest', 0, 0, 0, b.hw / 18),
+  fence: (put, b) => { const n = Math.max(1, Math.round(b.hw / 20)); for (let i = 0; i < n; i++) put('mesh', (i * 2 + 1 - n) * b.hw / n, 0, 6, { sx: b.hw / n / 20, rot: pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI, tall: 1.7 }); },
+  bars: (put, b) => put('gate', 0, 0, 4, { sx: b.hw / 57, sy: 1, tall: 1.8 }),
+  bunk: (put, b) => put(oneOf(['bunk0', 'bunk1', 'bunk2'], pick(b.x, b.y)), 0, 0, 0, { sx: b.hw / 28.5 }),
+  table: (put, b) => { const n = Math.max(1, Math.round(b.hw / 30)); for (let i = 0; i < n; i++) put('table', (i + 0.5) * b.hw * 2 / n - b.hw, 0, 5, { sx: b.hw / n / 30.5, sy: b.hh / 14, rot: pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI }); },
+  chest: (put, b) => put('chest', 0, 0, 0, { sx: b.hw / 18 }),
+  stove: (put, b) => { if (b.r) put('stove', 0, 0, 0, { sx: b.r / 14.6, rot: pick(b.x, b.y) * 6 }); else if (b.hh > b.hw) put('range', 0, 0, 10, { sx: b.hh / 34, sy: b.hw / 13, rot: HALF }); else put('range', 0, 0, 10, { sx: b.hw / 34, sy: b.hh / 13 }); },
+  logs: (put, b) => {
+    const hh = b.hh + b.r, n = Math.max(1, Math.round(hh / 9)), r = hh / n, hw = b.hw + b.r - r * 0.5;
+    for (let i = 0; i < n; i++) timber(put, hw - 4, r * 1.04, (i * 2 + 1 - n) * r, 36, b.x + i, 'bark', (i % 2) * 6 - 3, 0.8);
+    for (let i = 0; i < n - 1; i++) timber(put, hw - 7, r, (i * 2 + 2 - n) * r, 46, b.y + i, 'bark', (i % 2) * -7 + 3, 1);
+  },
+  planks: (put, b) => stacked(put, b, 14, 3),
+  ramp: (put, b) => stacked(put, b, 26, 1),
+  float: (put, b) => timber(put, b.hw, b.r, 0, 0, b.x, 'bark', 0, 0.62),
+  jam: (put, b) => timber(put, b.hw, b.r, 0, 14, b.x, 'bark'),
+  seat: (put, b) => timber(put, b.hw, b.r, 0, 2, b.x, 'bark'),
+  beam: (put, b) => timber(put, b.hw + b.r * 0.6, b.r, 0, 22, b.x, 'beam', 0, 0.85),
+  // A fallen tree keeps its broken branches.
+  fallen: (put, b) => {
+    for (let i = 0, n = Math.max(3, Math.round(b.hw / 18)); i < n; i++) { const side = i % 2 ? 1 : -1, k = pick(b.x + i, b.y), size = 0.62 + k * 0.4, a = side * (0.7 + k * 0.6); put(oneOf(['branch0', 'branch1'], k), (i / (n - 1) - 0.5) * b.hw * 1.7 + Math.cos(a) * 26 * size, side * b.r * 0.7 + Math.sin(a) * 26 * size, 10, { rot: a, sx: size }); }
+    timber(put, b.hw - 6, b.r, 0, 14, b.x, 'bark', 0, 0.9);
+    put('splinter', b.hw, 0, 15, { sx: b.r / 10 });
+  },
+  firepit: (put, b) => put('firepit', 0, 0, 0, { sx: b.r / 19.5, rot: pick(b.x, b.y) * 6 }),
+  barrel: round(['barrel'], 11, 4, 1.3),
+  crate: (put, b) => put('crate', 0, 0, 6, { sx: b.hw / 17, sy: b.hh / 17, rot: pick(b.x, b.y) < 0.5 ? 0 : Math.PI }),
+  woodpile: (put, b) => { const long = b.hw >= b.hh, l = Math.max(b.hw, b.hh), w = Math.min(b.hw, b.hh), n = Math.max(1, Math.round(l / 31)); for (let i = 0; i < n; i++) { const o = (i * 2 + 1 - n) * l / n; put('woodpile', long ? o : 0, long ? 0 : o, 10, { sx: l / n / 30, sy: w / 14, rot: (long ? 0 : HALF) + (pick(b.x + i, b.y) < 0.5 ? 0 : Math.PI) }); } },
+  machine: boxed('engine', 37, 22.5, 6, 1.3),
+  wreckage: boxed('wreck', 40, 34, 10, 1.2),
+  rock: round(ROCKS, 28, 0, 1.5),
+  boulder: round(ROCKS, 28, 0, 1.2),
+  stone: (put, b) => { const unit = Math.min(30, b.hw, b.hh), nx = Math.round(b.hw / unit), ny = Math.round(b.hh / unit); for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) put('masonry', (i * 2 + 1 - nx) * b.hw / nx, (j * 2 + 1 - ny) * b.hh / ny, b.low ? 0 : 74, { sx: b.hw / nx / 32, sy: b.hh / ny / 32 }); },
+  post: round(['post'], 9, 50),
+  leg: (put, b) => put('post', 0, 0, 62, { sx: b.hw / 8 }),
+  concrete: (put, b) => put('concrete', 0, 0, 14, { sx: b.hh / 41, sy: b.hw / 9.6, rot: HALF }),
+  stump: round(['stump'], 20),
+  well: round(['well'], 23.5, 4),
+  sawtable: boxed('sawbench', 60, 25, 4),
+  trailer: boxed('bed', 92, 27, 8, 1.5),
+  cab: boxed('cab', 31, 28, 8, 1.3),
+  cart: (put, b) => put('cart', 0, 0, 6, { sx: b.hw / 29, sy: b.hh / 17.6 }),
+  wheel: round(['wheel'], 10.4, 1),
+  tent: boxed('tent', 34, 23, 4),
+  crane: round(['crane'], 27, 34, 1.2),
+  growth: (put, b, t) => { const s = 1 + 0.03 * Math.sin(t * 1.7 + b.x), k = pick(b.x, b.y); put(k < 0.5 ? 'growth0' : 'growth1', 0, 0, 8, { sx: b.r / 24 * s, sy: b.r / 24 * (2 - s), rot: k * 6.28, tall: 1.6, tint: [0.78, 0.78, 0.78] }); },
+  washout: round(['washout'], 31),
+  belt: boxed('belt', 63, 11.6, 6),
+  trough: boxed('trough', 34, 9.6),
+  // Tree tops reach well past the trunks that block the way.
+  tree: (put, b) => { const k = pick(b.x, b.y), dead = k < 0.07; put(dead ? 'snag' : oneOf(['pine0', 'pine1', 'pine2'], pick(b.y, b.x)), 0, 0, dead ? 74 : 84, { sx: b.r * 3.3 / 33 * (dead ? 1.05 : 1), rot: k * 90, tint: [0.75 + k * 0.35, 0.78 + k * 0.3, 0.75 + k * 0.3] }); },
+  // Giants are too tall for their tops to be seen: only the trunk and its roots.
+  giant: round(['giant'], 41, 62),
 };
+/** Things dropped on the floor, and how wide each piece really is. */
 const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken' };
-const STANDING: Record<string, [Art, number]> = { lantern: ['lantern', 16] };
+/** Everything else that stands or grows without being solid. `over` goes above people's heads. */
+const LOOSE: Record<string, { over?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
+  lantern: { draw: (put) => put('lantern', 0, 0, 16) },
+  bush: { draw(put, d) { const k = pick(d.x, d.y), fern = k < 0.34, art = fern ? oneOf(['fern0', 'fern1', 'fern2'], k / 0.34) : oneOf(['bush0', 'bush1', 'bush2'], (k - 0.34) / 0.66), v = 0.72 + 0.3 * pick(d.y, d.x); put(art, 0, 0, fern ? 2 : 4, { sx: d.r * (fern ? 1.25 / 17 : 1.12 / 20), tint: [v, v, v] }); } },
+  crag: { draw: (put, d) => put(oneOf(ROCKS, pick(d.x, d.y)), 0, 0, 0, { sx: d.r * 1.12 / 28, tall: 1.8, tint: [0.9, 0.9, 0.9] }) },
+  bank: { draw: (put, d) => put(oneOf(ROCKS, pick(d.x, d.y)), 0, 0, 0, { sx: d.r * 1.1 / 28, tall: 1.6, tint: [1.25, 1.27, 1.3], gloss: 1 }) },
+  // Foam sliding downstream, brightest in the middle of its run.
+  rapid: { draw(put, d, t) { const run = (t * 1.7 + d.x * 0.013) % 1, k = Math.sin(run * Math.PI); for (const [x, y, s] of [[0, 0, 1], [-9, 6, 0.7]] as const) put('foam', (run - 0.5) * 42 + x, y, 0, { sx: d.r * (0.6 + 0.6 * k) * s / 24, sy: 0.25 + 0.55 * k * s, tint: [0.35 + 0.65 * k, 0.35 + 0.65 * k, 0.35 + 0.65 * k] }); } },
+  straw: { draw: (put, d) => put('straw', 0, 0, 0, { sx: d.r * 1.25 / 21 }) },
+  saw: { over: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
+  tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
+  boom: { over: true, draw: (put, d) => put('boom', d.r * 0.5, 0, 80, { sx: d.r * 0.55 / 66, sy: 1 }) },
+};
+
+/** What lies about on the ground, by what the ground is. Each spot always gets the same thing. */
+const LITTER: Record<'woods' | 'open' | 'trail' | 'stony', readonly (readonly [Art, number])[]> = {
+  woods: [['leaves0', 5], ['leaves1', 5], ['twigs0', 3], ['twigs1', 2], ['fern0', 2], ['fern2', 2], ['shrooms', 1.4], ['grass1', 2]],
+  open: [['grass0', 5], ['grass1', 5], ['leaves0', 3], ['leaves1', 2], ['twigs0', 2], ['pebbles', 1.5], ['fern1', 0.7], ['shrooms', 0.5]],
+  trail: [['pebbles', 4], ['leaves1', 2], ['twigs0', 1], ['grass0', 1]],
+  stony: [['pebbles', 6], ['grass0', 1.5], ['twigs0', 1]],
+};
+const CELL = 36;
 
 /** Draws the scenery in view. Things on the ground go under whoever walks past, and treetops go over them. */
 export class Scenery {
@@ -82,6 +124,7 @@ export class Scenery {
   }
   /** What lies flat: boards, then whatever has been dropped on them. Blood goes over all of it. */
   floor(gfx: Renderer, cam: { x: number; y: number }) {
+    this.scatter(gfx, cam);
     for (const p of this.boards) {
       const c = Math.cos(p.a), s = Math.sin(p.a), L = 72.4, reach = p.hw + p.hh;
       if (p.x < cam.x - reach || p.y < cam.y - reach || p.x > cam.x + gfx.width + reach || p.y > cam.y + gfx.height + reach) continue;
@@ -96,60 +139,43 @@ export class Scenery {
     }
     this.near(cam, gfx.width, gfx.height, (d) => { const art = LYING[d.kind]; if (art) place(gfx, art, d.x - cam.x, d.y - cam.y, d.a, 0, { sx: d.r / half(art).w }); });
   }
+  /** Leaves, stones and small growth. Worked out as it comes into view, so a map of any size costs nothing extra. */
+  private scatter(gfx: Renderer, cam: { x: number; y: number }) {
+    const land = this.map.terrain;
+    if (!land) return;
+    for (let j = Math.floor(cam.y / CELL) - 1; j <= (cam.y + gfx.height) / CELL + 1; j++) for (let i = Math.floor(cam.x / CELL) - 1; i <= (cam.x + gfx.width) / CELL + 1; i++) {
+      const k = pick(i, j), x = (i + pick(j, i)) * CELL, y = (j + pick(i + 0.5, j)) * CELL, at = (Math.floor(y / FIELD) * land.cols + Math.floor(x / FIELD)) * 4;
+      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) continue;
+      const worn = land.pixels[at] / 255, wet = land.pixels[at + 1] / 255, wild = land.pixels[at + 2] / 255, rock = land.pixels[at + 3] / 255;
+      if (wet > 0.02) continue;
+      const of = rock > 0.4 ? 'stony' : wild > 0.5 ? 'woods' : worn > 0.45 ? 'trail' : 'open';
+      if (k > (of === 'trail' ? 0.3 : 0.62)) continue;
+      const list = LITTER[of];
+      let n = pick(i * 1.7, j * 2.3) * list.reduce((sum, q) => sum + q[1], 0), art = list[0][0];
+      for (const [a, w] of list) { art = a; if ((n -= w) < 0) break; }
+      const v = 0.62 + 0.3 * pick(j * 3.1, i);
+      place(gfx, art, x - cam.x, y - cam.y, k * 90, 0, { sx: 0.6 + 0.45 * pick(i, j * 1.9), tint: [v, v, v], tall: 0.7 });
+    }
+  }
   draw(gfx: Renderer, cam: { x: number; y: number }, t: number, over: boolean) {
     const putter = (x: number, y: number, a: number): Put => {
       const c = Math.cos(a), s = Math.sin(a), px = x - cam.x, py = y - cam.y;
-      return (kind, fx, fy, hw, hh, z, col, turn = 0, gloss = 0) => gfx.shape(kind, px + fx * c - fy * s, py + fx * s + fy * c, hw, hh, a + turn, z, col[0], col[1], col[2], gloss);
+      return (art, fx, fy, z, look = {}) => place(gfx, art, px + fx * c - fy * s, py + fx * s + fy * c, a + (look.rot ?? 0), z, look);
     };
-    if (!over) this.near(cam, gfx.width, gfx.height, (d) => {
-      const put = putter(d.x, d.y, d.a);
-      const up = STANDING[d.kind];
-      if (up) place(gfx, up[0], d.x - cam.x, d.y - cam.y, d.a, up[1]);
-      else if (d.kind === 'bush') {
-        const k = 0.8 + 0.4 * Math.abs(Math.sin(d.x * 3));
-        put(0, 0, 0, d.r, d.r * 0.72, 17, [0.085 * k, 0.12 * k, 0.07 * k]);
-        put(0, d.r * 0.4, d.r * 0.2, d.r * 0.62, d.r * 0.42, 21, [0.12 * k, 0.16 * k, 0.085 * k], 1);
-      } else if (d.kind === 'crag') { put(0, 0, 0, d.r, d.r * 0.8, 40, STONE); put(0, 2, 2, d.r * 0.6, d.r * 0.5, 46, shade(STONE, 1.2), 1); }
-      else if (d.kind === 'bank') { put(0, 0, 0, d.r, d.r * 0.76, 20, shade(STONE, 0.95)); put(0, -1, -1, d.r * 0.55, d.r * 0.42, 25, shade(STONE, 1.45), 1); }
-      else if (d.kind === 'rapid') {
-        // Foam sliding downstream, brightest in the middle of its run.
-        const run = (t * 1.7 + d.x * 0.013) % 1, k = Math.sin(run * Math.PI);
-        put(0, (run - 0.5) * 44, 0, d.r * (0.6 + 0.6 * k), 1.5 * k + 0.2, 0, [0.5 * k + 0.05, 0.56 * k + 0.05, 0.58 * k + 0.05]);
-        put(0, (run - 0.5) * 38 - 9, 6, d.r * 0.5 * k, 1 * k + 0.2, 0, [0.34 * k + 0.04, 0.39 * k + 0.04, 0.41 * k + 0.04]);
-      }
-      else if (d.kind === 'straw') for (let i = 0; i < 9; i++) put(1, Math.cos(i * 2.4) * d.r * 0.8, Math.sin(i * 2.4) * d.r * 0.6, 8, 0.8, 1, [0.4, 0.34, 0.18], i * 1.9);
-    });
+    const loose = () => this.near(cam, gfx.width, gfx.height, (d) => { const it = LOOSE[d.kind]; if (it && (it.over ?? false) === over) it.draw(putter(d.x, d.y, d.a), d, t); });
+    if (!over) loose();
     for (const b of this.map.blocks) {
       const r = b.hw + b.hh + b.r + 46;
       if (b.x < cam.x - r || b.y < cam.y - r || b.x > cam.x + gfx.width + r || b.y > cam.y + gfx.height + r) continue;
-      if (b.kind === 'tree' || b.kind === 'giant') {
-        if (!over) continue;
-        const put = putter(b.x, b.y, b.a ?? b.x), big = b.kind === 'giant', size = big ? b.r : b.r * 1.7;
-        put(0, 0, 0, b.r, b.r, big ? 118 : 100, [0.2, 0.14, 0.1]);
-        // Giants are too tall for their tops to be seen: only the ribbed trunk and its roots.
-        if (big) for (let i = 0; i < 8; i++) { const q = i * 0.785 + 0.3; put(0, Math.cos(q) * b.r, Math.sin(q) * b.r, b.r * 0.42, b.r * 0.16, 30, DARK, q); put(0, Math.cos(q) * b.r * 0.72, Math.sin(q) * b.r * 0.72, b.r * 0.26, b.r * 0.12, 124, [0.26, 0.18, 0.12], q); }
-        else for (let i = 0; i < 7; i++) { const q = i * 0.9; put(0, Math.cos(q) * size * 0.8, Math.sin(q) * size * 0.8, size * 0.72, size * 0.36, 112 + (i % 3) * 5, [0.065 + (i % 2) * 0.02, 0.125 + (i % 3) * 0.02, 0.08], q); }
-        continue;
-      }
       // Whatever is taller than a person hides someone standing behind its edge.
       if ((b.low ?? false) === over) continue;
-      const done = b.kind === 'stove' && b.r ? (put: Parameters<Draw>[0]) => put('stove', 0, 0, 0, b.r / 14.6, pick(b.x, b.y) * 6) : FINISHED[b.kind];
-      if (done) {
-        const a = b.a ?? 0, c = Math.cos(a), s = Math.sin(a);
-        done((art, fx, fy, z, size = 1, turn = 0, sy = size) => place(gfx, art, b.x - cam.x + fx * c - fy * s, b.y - cam.y + fx * s + fy * c, a + turn, z, { sx: size, sy }), b);
-        continue;
-      }
-      LOOKS[b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
+      SOLID[b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
+      if (b.kind === 'firepit') for (let i = 0; i < 5; i++) gfx.shape(0, b.x - cam.x + Math.cos(i * 1.3) * 5, b.y - cam.y + Math.sin(i * 1.3) * 5, 2 + Math.sin(t * 9 + i * 2), 2.4 + Math.sin(t * 13 + i), 0, 8, 2.2, 0.8 + 0.3 * Math.sin(t * 7 + i), 0.15);
     }
-    if (over) this.near(cam, gfx.width, gfx.height, (d) => {
-      const put = putter(d.x, d.y, d.a);
-      if (d.kind === 'saw') {
-        put(0, 0, 0, d.r, 3.4, 40, [0.62, 0.63, 0.66], 0, 1);
-        for (let i = 0; i < 9; i++) put(1, ((i * d.r * 0.24 + t * 260) % (d.r * 2)) - d.r, 0, 1.2, 4.6, 42, [0.9, 0.9, 0.92], 0, 1);
-      } else if (d.kind === 'tower') { for (const s of [-1, 1]) { put(1, 0, s * d.r * 0.7, d.r * 0.76, 3, 120, WOOD); put(1, s * d.r * 0.7, 0, 3, d.r * 0.76, 120, WOOD); } put(1, 0, 0, d.r * 0.5, 2.4, 116, DARK, 0.785); put(1, 0, 0, d.r * 0.5, 2.4, 116, DARK, -0.785); }
-      else if (d.kind === 'boom') put(1, d.r * 0.5, 0, d.r * 0.55, 4, 110, IRON, 0, 0.5);
-    });
+    // The pits of a washout run together into one gully of black water.
+    if (!over) for (const b of this.map.blocks) if (b.kind === 'washout' && Math.abs(b.x - cam.x - gfx.width / 2) < gfx.width && Math.abs(b.y - cam.y - gfx.height / 2) < gfx.height) gfx.shape(0, b.x - cam.x, b.y - cam.y, b.r * 1.02, b.r * (0.62 + 0.14 * pick(b.x, b.y)), (b.gate?.a ?? 0) + HALF, 0, 0.014, 0.018, 0.022, 0.95);
+    if (over) loose();
   }
 }
-/** Whether something is drawn by the scenery and not by the view itself. */
-export const drawn = (kind: string) => kind in LOOKS || kind in FINISHED || kind === 'tree' || kind === 'giant';
+/** Whether something on a map has art of its own. */
+export const drawn = (kind: string) => kind in SOLID || kind in LOOSE || kind in LYING;

@@ -3,10 +3,10 @@ import { MAX_LIGHTS, type Light, type Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
 import { angleTo, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
-import { INFECTED, type Kind } from './infected';
+import { INFECTED } from './infected';
 import { Scenery } from './scenery';
-import { place, print, type Art, type Tint } from './art';
-import { DEAD, HoundRig, PlayerRig, SIZE, ShamblerRig, drawDeadHound, drawHound, drawLying, drawPlayer, drawShambler, type Doing, type Lay, type PlayerState } from './figures';
+import { place, print, type Art, type Look, type Tint } from './art';
+import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 
 type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
@@ -16,12 +16,6 @@ type Remains = { x: number; y: number; body: Corpse; age: number } | { x: number
 
 const BLOOD: Rgb = [0.15, 0.012, 0.012];
 const FLESH: Rgb = [0.36, 0.05, 0.05];
-const LOOK: Record<Kind, { coat: Rgb; skin: Rgb; growth: Rgb }> = {
-  shambler: { coat: [0.27, 0.15, 0.12], skin: [0.36, 0.36, 0.28], growth: [0.5, 0.38, 0.18] },
-  runner: { coat: [0.34, 0.31, 0.2], skin: [0.46, 0.38, 0.31], growth: [0.4, 0.09, 0.08] },
-  hound: { coat: [0.2, 0.17, 0.14], skin: [0.3, 0.24, 0.2], growth: [0.45, 0.06, 0.07] },
-  listener: { coat: [0.18, 0.2, 0.23], skin: [0.52, 0.5, 0.42], growth: [0.68, 0.56, 0.34] },
-};
 /** Boards laid across a gap in the road. */
 const plank = (drops: Drop[], x: number, y: number, a: number) => { drops.push({ x, y, hw: 5.6, hh: 28, a, c: [0.24, 0.18, 0.12], box: true }); };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -30,8 +24,6 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const KEEP = 90;
 /** How long a body takes to fold, and then to hit the ground and settle. */
 const FOLD = 0.13, LAND = 0.3;
-/** Kinds whose finished art exists. */
-const DRAWN = new Set<Kind>(['shambler', 'hound']);
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
 
 /** Turns the game's state and events into pictures and sound. */
@@ -54,7 +46,7 @@ export class View {
   private lays = new WeakMap<Corpse, Lay>();
   /** Bodies that got up again, and how they had been lying. */
   private risen = new Map<number, Lay>();
-  private rigs = new WeakMap<Foe, ShamblerRig | HoundRig>();
+  private rigs = new WeakMap<Foe, PersonRig | HoundRig>();
   private me = new PlayerRig();
   /** A freeze that waits until the blade is seen to land. */
   private bite = 0;
@@ -117,11 +109,8 @@ export class View {
       case 'wound': this.spray(e.x, e.y, e.a, e.heavy ? 14 : 8); break;
       case 'sever': {
         this.spray(e.x, e.y, e.a, 12);
-        const c = e.limb === 'arm' ? LOOK[e.kind].coat : e.limb === 'leg' ? [0.1, 0.1, 0.13] as const : LOOK[e.kind].skin;
-        const [hw, hh] = e.limb === 'head' ? [6, 5.5] : e.limb === 'arm' ? [9, 3.2] : [10, 4];
-        if (e.kind === 'shambler') this.fling(e.x, e.y, e.a, e.limb === 'arm' ? 'shArm' : e.limb === 'leg' ? 'shLeg' : 'shHead', SIZE);
-        else if (e.kind === 'hound') this.fling(e.x, e.y, e.a, e.limb === 'head' ? 'hdHead' : 'hdLeg', SIZE);
-        else this.throw(e.x, e.y, e.a, hw, hh, c);
+        if (e.kind === 'hound') this.fling(e.x, e.y, e.a, e.limb === 'head' ? 'hdHead' : 'hdLeg', SIZE);
+        else { const b = BUILDS[e.kind]; this.fling(e.x, e.y, e.a, e.limb === 'arm' ? b.arm : e.limb === 'leg' ? b.loose : b.head, b.size); }
         for (let i = 0; i < 4; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.45, 1));
         sound.gore();
         break;
@@ -181,7 +170,7 @@ export class View {
     this.sinceShot += dt;
     if (this.bite > 0 && (this.bite -= dt) <= 0) this.freeze = 0.05;
     this.me.update(dt, this.stance(), (this.sinceShot - 0.17) / 0.33);
-    for (const f of this.g.foes) if (DRAWN.has(f.kind)) this.rig(f).update(dt, f, this.doing(f));
+    for (const f of this.g.foes) this.rig(f).update(dt, f, this.doing(f));
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
@@ -217,7 +206,7 @@ export class View {
     // Bodies that can no longer rise are the view's to keep.
     const spent = this.g.corpses.filter((k) => !k.whole || k.rise <= 0);
     if (spent.length) {
-      for (const k of spent) { if (DRAWN.has(k.foe.kind)) this.remains.push({ x: k.x, y: k.y, body: k, age: this.fell.get(k) ?? 0 }); else this.settle(k); }
+      for (const k of spent) this.remains.push({ x: k.x, y: k.y, body: k, age: this.fell.get(k) ?? 0 });
       this.g.corpses = this.g.corpses.filter((k) => k.whole && k.rise > 0);
     }
     for (const k of this.g.corpses) this.risen.set(k.foe.trait, this.lay(k));
@@ -228,20 +217,8 @@ export class View {
     }
   }
   private settle(k: Corpse) {
-    if (DRAWN.has(k.foe.kind)) {
-      this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.kind === 'hound' ? 0.6 : 0.95 });
-      this.pressed.push(k);
-      return;
-    }
-    const look = LOOK[k.foe.kind], put = (fx: number, fy: number, hw: number, hh: number, c: Rgb, r = 0) =>
-      this.drops.push({ x: k.x + Math.cos(k.a) * fx - Math.sin(k.a) * fy, y: k.y + Math.sin(k.a) * fx + Math.cos(k.a) * fy, hw, hh, a: k.a + r, c });
-    if (k.foe.legs[0]) put(-16, -5, 10, 4, [0.1, 0.1, 0.13], 0.2);
-    if (k.foe.legs[1]) put(-16, 6, 10, 4, [0.1, 0.1, 0.13], -0.2);
-    if (k.foe.arms[0]) put(5, -16, 9, 3, look.skin, -0.9);
-    if (k.foe.arms[1]) put(5, 16, 9, 3, look.skin, 0.9);
-    put(0, 0, 11, 13, look.coat);
-    put(-1, 2, 5, 7, FLESH);
-    if (k.head) put(13, 0, 6.5, 6, look.skin);
+    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.kind === 'hound' ? 0.6 : 0.95 });
+    this.pressed.push(k);
   }
 
   draw() {
@@ -261,10 +238,10 @@ export class View {
     }
     // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
     for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
-    for (const k of g.corpses) if (DRAWN.has(k.foe.kind)) this.bleed(cam, k, this.fell.get(k) ?? 0);
+    for (const k of g.corpses) this.bleed(cam, k, this.fell.get(k) ?? 0);
     for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
     for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
-    for (const k of g.corpses) if (DRAWN.has(k.foe.kind)) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0); else this.body(cam, k.foe, k.x, k.y, k.a, k.rise < 1.4 ? Math.sin(g.time * 40) * 1.2 : 0);
+    for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
     for (const f of g.foes) this.foe(cam, f);
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.over) this.playerShape(cam);
@@ -344,42 +321,12 @@ export class View {
       glow(f.x, f.y, hot ? 80 : 45, hot ? 1.2 : 0.6, hot ? 0.55 : 0.28, 0.13);
     }
     for (const b of g.bandages) {
-      gfx.shape(1, b.x - cam.x, b.y - cam.y, 6, 4.5, 0.3, 5, 0.75, 0.72, 0.62);
-      gfx.shape(1, b.x - cam.x, b.y - cam.y, 1.2, 4.5, 0.3, 6, 0.6, 0.08, 0.06);
+      place(gfx, 'bandage', b.x - cam.x, b.y - cam.y, 0.3 + b.x, 1, { sx: 1.05, tint: [1.2, 1.2, 1.2] });
       glow(b.x, b.y, 38, 0.3, 0.27, 0.18);
     }
   }
   private station(kind: string, x: number, y: number, a: number) {
-    const { g } = this, put = this.parts({ x: 0, y: 0 }, x, y, a);
-    if (kind === 'bench') {
-      put(1, 0, 0, 34, 13, 24, [0.34, 0.23, 0.13]);
-      put(1, -6, 0, 18, 1.8, 27, [0.36, 0.36, 0.38], 0.15, 0.8);
-      for (let i = 0; i < 3; i++) put(0, 14 + i * 7, -4 + (i % 2) * 7, 3 + Math.sin(g.time * 2 + i) * 0.6, 3, 30, [0.6, 0.42, 0.2], 0, 0.5);
-    } else if (kind === 'grindstone') {
-      put(1, 0, 0, 18, 7, 18, [0.3, 0.2, 0.12]);
-      put(0, 0, 0, 14, 14, 24, [0.42, 0.42, 0.4]);
-      put(1, 0, 0, 12, 1.2, 25, [0.3, 0.3, 0.29], g.time * 0.8);
-      put(0, 0, 0, 3, 3, 27, [0.6, 0.42, 0.2], 0, 0.5);
-    } else {
-      put(1, 0, 0, 18, 12, 25, [0.68, 0.66, 0.58]);
-      put(1, 0, 0, 7, 2, 27, [0.62, 0.08, 0.06]);
-      put(1, 0, 0, 2, 7, 27, [0.62, 0.08, 0.06]);
-    }
-  }
-
-  private parts(cam: { x: number; y: number }, x: number, y: number, a: number) {
-    return (kind: 0 | 1, fx: number, fy: number, hw: number, hh: number, z: number, c: Rgb, rot = 0, gloss = 0) => this.gfx.shape(
-      kind, x - cam.x + Math.cos(a) * fx - Math.sin(a) * fy, y - cam.y + Math.sin(a) * fx + Math.cos(a) * fy, hw, hh, a + rot, z, c[0], c[1], c[2], gloss);
-  }
-  private body(cam: { x: number; y: number }, f: Foe, x: number, y: number, a: number, twitch: number) {
-    const look = LOOK[f.kind], put = this.parts(cam, x + twitch, y, a);
-    put(0, -16, -5, 10, 4, 4, [0.1, 0.1, 0.13], 0.2);
-    put(0, -16, 6, 10, 4, 4, [0.1, 0.1, 0.13], -0.2);
-    put(0, 5, -16, 9, 3, 5, look.skin, -0.9 + twitch * 0.1);
-    put(0, 5, 16, 9, 3, 5, look.skin, 0.9);
-    put(0, 0, 0, 11, 13, 9, look.coat);
-    put(0, 13, 0, 6.5, 6, 9, look.skin);
-    put(0, 12, -2, 4, 4, 10, look.growth);
+    place(this.gfx, kind === 'bench' ? 'workbench' : kind === 'grindstone' ? 'grindstone' : 'aidbox', x, y, a, 0);
   }
   /** 0 to 1 as an attack gets closer. The body tells it: it coils back, shudders, and the growth splits open. */
   private coil(f: Foe) { return f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / INFECTED[f.kind].windup : 0; }
@@ -391,11 +338,12 @@ export class View {
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
     const f = k.foe, rig = this.rigs.get(f), x = k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, y = k.y - cam.y;
     // Knees go first, then the body lands.
-    if (rig instanceof ShamblerRig && age < FOLD) drawShambler(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: f.legs, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
-    else this.resting(x, y, k, Math.min(1, (age - (rig instanceof ShamblerRig ? FOLD : 0)) / LAND), DEAD);
+    if (rig instanceof PersonRig && age < FOLD) drawPerson(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: f.legs, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
+    else this.resting(x, y, k, Math.min(1, (age - (rig instanceof PersonRig ? FOLD : 0)) / LAND), DEAD);
   }
   private resting(x: number, y: number, k: Corpse, flat: number, tint: Tint) {
-    (k.foe.kind === 'hound' ? drawDeadHound : drawLying)(this.gfx, x, y, this.lay(k), flat, { arms: k.foe.arms, legs: k.foe.legs, head: k.head }, tint);
+    const has = { arms: k.foe.arms, legs: k.foe.legs, head: k.head };
+    if (k.foe.kind === 'hound') drawDeadHound(this.gfx, x, y, this.lay(k), flat, has, tint); else drawLying(this.gfx, x, y, k.foe.kind, this.lay(k), flat, has, tint);
   }
   private lay(k: Corpse): Lay {
     let lay = this.lays.get(k);
@@ -404,7 +352,7 @@ export class View {
   }
   private rig(f: Foe) {
     let rig = this.rigs.get(f);
-    if (!rig) this.rigs.set(f, rig = f.kind === 'hound' ? new HoundRig() : new ShamblerRig());
+    if (!rig) this.rigs.set(f, rig = f.kind === 'hound' ? new HoundRig() : new PersonRig(f.kind));
     return rig;
   }
   private doing(f: Foe): Doing { return { coil: f.lunge > 0 ? 0 : this.coil(f), leap: f.lunge > 0 || f.swipe > 0, reel: this.waking(f) ? 0 : Math.min(1, f.stagger / 0.16) }; }
@@ -414,51 +362,17 @@ export class View {
     const { player: p, arsenal: w, weapon } = this.g;
     return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', sawing: w.sawing > 0, rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
   }
-  private barbs(cam: { x: number; y: number }, f: Foe) {
-    const put = this.parts(cam, f.x, f.y, f.a);
-    for (let i = 0; i < Math.min(5, f.barbs); i++) put(1, Math.cos(i * 2.2 + f.trait * 6) * 8, Math.sin(i * 2.2 + f.trait * 6) * 9, 5, 0.9, 38, [0.7, 0.62, 0.5], i * 2.2 + f.trait * 6, 0.8);
-  }
   private foe(cam: { x: number; y: number }, f: Foe) {
-    const lit = f.flash > 0 ? 2.6 : 1, look = LOOK[f.kind], w = this.coil(f), leap = f.lunge > 0 || f.swipe > 0;
     // Rot yellows whatever it has touched.
-    const rot = f.rot > 0 ? 0.6 : 0;
-    const c = (q: Rgb): Rgb => [(q[0] + rot * (0.36 - q[0])) * lit, (q[1] + rot * (0.38 - q[1])) * lit, (q[2] + rot * (0.12 - q[2])) * lit];
-    // The growth pales toward the cold light that rotting wood gives off, and opens like a wound.
-    const pale = (q: Rgb): Rgb => [q[0] + (0.75 - q[0]) * w, q[1] + (1 - q[1]) * w, q[2] + (0.72 - q[2]) * w], open = 1 + w * 0.8;
-    if (DRAWN.has(f.kind)) {
-      const tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
-      if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
-      if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
-      else {
-        const has = { arms: f.arms, legs: f.legs, head: true }, lay = this.risen.get(f.trait);
-        if (wake > 0.45 && lay) drawLying(this.gfx, x, y, lay, (wake - 0.45) / 0.4, has, tint);
-        else drawShambler(this.gfx, x, y, f, rig, has, tint, wake / 0.45, lay ? lay.a - f.a : 0);
-      }
-      this.barbs(cam, f);
-      return;
+    const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * DEAD[i] * (f.flash > 0 ? 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
+    if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
+    if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
+    else {
+      const has = { arms: f.arms, legs: f.legs, head: true }, lay = this.risen.get(f.trait);
+      if (wake > 0.45 && lay) drawLying(this.gfx, x, y, rig.kind, lay, (wake - 0.45) / 0.4, has, tint);
+      else drawPerson(this.gfx, x, y, f, rig, has, tint, wake / 0.45, lay ? lay.a - f.a : 0);
     }
-    const back = leap ? 5 : -8 * Math.min(1, w * 2.2), shake = leap ? 0 : w * 1.5;
-    const jx = rand(-shake, shake), jy = rand(-shake, shake), cos = Math.cos(f.a), sin = Math.sin(f.a);
-    // Feet stay planted while everything above them draws back.
-    const feet = this.parts(cam, f.x, f.y, f.a), put = this.parts(cam, f.x + cos * back + jx, f.y + sin * back + jy, f.a), s = Math.sin(f.step * 1.6);
-    this.barbs(cam, f);
-    const low = f.crawling ? 0.45 : 1;
-    if (!f.crawling) { feet(0, s * 7, -5, 8, 4, 6, [0.1, 0.1, 0.13]); feet(0, -s * 7, 5, 8, 4, 6, [0.1, 0.1, 0.13]); }
-    else feet(0, -12, 0, 8, 5, 5, c(FLESH), 0, 1);
-    put(0, 0, 0, 8, 14, 22 * low, c(look.coat));
-    for (const i of [0, 1]) {
-      const side = i ? 1 : -1;
-      // Arms drag wide and back while coiling, then snap together out in front.
-      if (!f.arms[i]) put(0, 1, side * 13, 3.4, 3.4, 24 * low, c(FLESH), 0, 1);
-      else if (leap) put(0, 17, side * 6, 13, 3.4, 26 * low, c(look.skin), side * -0.3);
-      else put(0, 13 - w * 15 + s * side * 2 * (1 - w), side * (10 + w * 9), 11, 3.4, 24 * low, c(look.skin), side * (-0.12 + w * 1.5));
-    }
-    put(0, -3, 3, 4 * open, 5 * open, 25 * low, pale(FLESH), 0, 1);
-    put(0, 2 - w * 3, 0, 7, 6.5, 32 * low, c(look.skin));
-    if (f.kind === 'listener') {
-      for (let i = 0; i < 5; i++) put(0, 3 + Math.cos(i * 1.26) * 6 * open, Math.sin(i * 1.26) * 7 * open, 6, 3, 36 * low, pale(look.growth), i * 1.26 + 1.57);
-    } else if (f.kind === 'runner') put(0, 6, 0, 4 * open, 2.4 * open, 34 * low, pale(look.growth), 0, 1);
-    else { put(0, 0, -3 * open, 4 * open, 5, 34 * low, pale(look.growth)); put(0, -3, 2 * open, 4 * open, 4, 34 * low, pale(look.growth)); }
+    for (let i = 0; i < Math.min(5, f.barbs); i++) { const a = i * 2.2 + f.trait * 6; place(this.gfx, 'quill', x + Math.cos(f.a + a) * 8, y + Math.sin(f.a + a) * 8, f.a + a, 34, { sx: 0.8 }); }
   }
   private playerShape(cam: { x: number; y: number }) {
     const { g, gfx } = this, p = g.player, now = this.stance(), blink = p.safe > 0 && p.dodge <= 0 && Math.sin(g.time * 50) > 0 ? 1.7 : 1;
@@ -466,28 +380,28 @@ export class View {
     drawPlayer(gfx, p.x - cam.x, p.y - cam.y, now, this.me, [blink, blink, blink], () => this.growths(cam, now.long));
     if (this.muzzle > 0.02 && now.rifle) place(gfx, 'flash', p.x - cam.x + Math.cos(p.a) * 74, p.y - cam.y + Math.sin(p.a) * 74, p.a, 24, { sx: 0.75 + Math.random() * 0.3, flip: Math.random() < 0.5 });
   }
-  /** What the upgrades have grown on the weapon. Plain shapes until the full set of art is drawn. */
+  /** What the upgrades have grown on the weapon. */
   private growths(cam: { x: number; y: number }, long: number) {
     const { g, me } = this, p = g.player, w = g.arsenal, tints = w.tints(g.weapon), rifle = g.weapon === 'rifle';
     // Everything here is measured along the weapon: from the middle of the rifle, or from the hand on the hatchet.
     const at = rifle ? me.gun : me.hand, a = p.a + me.whirl, x = p.x + (Math.cos(a) * at.x - Math.sin(a) * at.y) * SIZE, y = p.y + (Math.sin(a) * at.x + Math.cos(a) * at.y) * SIZE;
-    const put = this.parts(cam, x, y, a + (rifle ? me.gun.turn : me.axe.x));
-    const grow = (from: number, to: number, side: number) => tints.forEach((t, i) => put(0, from + (to - from) * ((i * 0.618) % 1), (i % 2 ? 1 : -1) * side, 2.6, 2.1, 30, t, i, 0.6));
+    const turn = a + (rifle ? me.gun.turn : me.axe.x), c = Math.cos(turn), s = Math.sin(turn);
+    const put = (art: Art, fx: number, fy: number, z: number, look: Look = {}) => place(this.gfx, art, x - cam.x + c * fx - s * fy, y - cam.y + s * fx + c * fy, turn + (look.rot ?? 0), z, look);
+    // Every upgrade leaves its own swelling on the weapon, in its own colour.
+    const grow = (from: number, to: number, side: number) => tints.forEach((t, i) => put((['bud0', 'bud1', 'bud2'] as const)[i % 3], from + (to - from) * ((i * 0.618) % 1), (i % 2 ? 1 : -1) * side, 27, { rot: i * 1.7, sx: 0.72 + 0.06 * Math.sin(g.time * 2.4 + i * 2), tint: [t[0] * 1.15, t[1] * 1.15, t[2] * 1.15] }));
     if (rifle) {
       const n = w.gun.pellets, lung = w.gun.form === 'lung', lamp = w.gun.form === 'lamp';
-      if (n > 1 || lung || lamp) for (let i = 0; i < n; i++) put(1, 13, (i - (n - 1) / 2) * 3.2, 12, lung ? 2.6 : 1.3, 28, lamp ? [0.75, 0.55, 0.25] : [0.3, 0.3, 0.32], (i - (n - 1) / 2) * 0.05, 0.8);
-      if (lung) put(0, -3, 0, 8 + Math.sin(g.time * 3) * 1.2, 6 + Math.sin(g.time * 3), 29, [0.45, 0.4, 0.24], 0, 0.6);
-      if (lamp) put(0, 25, 0, 3.5, 3.5, 30, [1.6, 1.2, 0.6]);
-      for (let i = 0; i < w.gun.teeth; i++) { put(0, 6 + i * 4, i % 2 ? -6 : 6, 4, 3, 30, [0.5, 0.1, 0.1], 0, 1); put(1, 9 + i * 4, i % 2 ? -6 : 6, 1.4, 2.4, 31, [0.8, 0.76, 0.62]); }
+      if (n > 1 || lung) for (let i = 0; i < n; i++) put('sidearm', 14, (i - (n - 1) / 2) * 3.1, 25, { rot: (i - (n - 1) / 2) * 0.05, sx: 0.85, sy: lung ? 1.3 : 0.9, tint: lung ? [1, 0.75, 0.55] : undefined });
+      if (lung) put('lung', -4, 0, 24, { sx: 0.8 + Math.sin(g.time * 3) * 0.08, sy: 0.72 + Math.sin(g.time * 3) * 0.1 });
+      if (lamp) put('lens', 24, 0, 26, { sx: 0.8 });
+      for (let i = 0; i < w.gun.teeth; i++) { const side = i % 2 ? -1 : 1; put('mouth', 5 + i * 5, side * 5.5, 25, { rot: side * 0.35, sx: 0.72, sy: 0.72 + 0.12 * Math.sin(g.time * 5 + i) }); }
       grow(-14, 16, 3);
     } else {
-      const head = (24 + long) * SIZE;
-      if (w.blade.form === 'saw') {
-        put(1, head, 0, 11, 3.4, 30, [0.55, 0.56, 0.58], 0, 1);
-        for (let i = 0; i < 7; i++) put(1, head - 11 + ((i * 3.2 + g.time * (w.sawing > 0 ? 90 : 0)) % 22), 3.8, 1, 1.4, 31, [0.8, 0.8, 0.82], 0, 1);
-      } else {
-        if (w.harvest > 0) put(0, head, 0, 4, 6, 30, [0.8, 0.12, 0.1], 0, 1);
-        if (w.blade.echo) put(1, head - 7, 0, 2.5, 5, 30, [0.5, 0.52, 0.55], 0, 1);
+      const head = (24 + long) * SIZE, saw = w.blade.form === 'saw';
+      if (saw) put('sawbar', head, w.sawing > 0 ? Math.sin(g.time * 120) * 0.4 : 0, 27, { sx: 0.8 });
+      else {
+        if (w.harvest > 0) put('veins', head, 0, 27, { sx: 0.75 + 0.1 * Math.sin(g.time * 9), tint: [1.5, 1.2, 1.2] });
+        if (w.blade.echo) put('backblade', head, me.edge.x < 0 ? -6 : 6, 26, { sx: 0.8, flip: me.edge.x > 0 });
       }
       grow(4, head - 4, 2.5);
     }

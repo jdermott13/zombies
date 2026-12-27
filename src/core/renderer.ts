@@ -45,7 +45,10 @@ void main(){
   float z=0., amp=2.2, wetness=0.;
   float brush=smoothstep(.44,.6,g.b);
   if(brush>0.){ float q=noise(w*.11+3.)*.55+noise(w*.23)*.45; c=mix(c,mix(vec3(.05,.065,.045),vec3(.13,.165,.09),q*q*1.5),brush*.92); z=brush*(5.+15.*q)/128.; amp=mix(amp,4.,brush); }
-  vec2 n=vec2(h(w+vec2(1,0))-a,h(w+vec2(0,1))-a)*-amp;
+  // Close up: crumbs of soil, needles and grit, down to single pixels.
+  float grit=noise(w*.62+7.), bit=hash(w), strand=noise(vec2(w.x*.9+w.y*.35,w.y*.16-w.x*.05)+20.);
+  c*=.84+.2*grit+.14*bit; c=mix(c,vec3(.25,.17,.09),smoothstep(.74,.82,strand)*(1.-g.r*.7)*.45); c=mix(c,vec3(.3,.29,.26),step(.988,bit)*(.3+.7*g.r));
+  vec2 n=vec2(h(w+vec2(1,0))-a,h(w+vec2(0,1))-a)*-amp+vec2(noise((w+vec2(1,0))*.62+7.)-grit,noise((w+vec2(0,1))*.62+7.)-grit)*-.45;
   float water=smoothstep(.05,.15,g.g);
   if(water>0.){
     // Shallow: silty and still, with the bottom showing. Swift: black, broken and shining.
@@ -73,7 +76,7 @@ const SHEET = `
 uniform sampler2D uColor,uForm,uExtra;
 float art4(vec2 q,vec4 r,out vec3 c,out vec3 f,out vec3 e){
   vec2 u=mix(r.xy,r.zw,q*.5+.5),dx=dFdx(u)*.25,dy=dFdy(u)*.25; c=f=e=vec3(0.); float n=0.;
-  for(int i=0;i<4;i++){ vec2 p=u+dx*(i<2?-1.:1.)+dy*((i&1)==0?-1.:1.); vec3 x=textureLod(uExtra,p,1.).rgb; n+=x.b; c+=textureLod(uColor,p,1.).rgb*x.b; f+=textureLod(uForm,p,1.).rgb*x.b; e+=x*x.b; }
+  for(int i=0;i<4;i++){ vec2 p=u+dx*(i<2?-1.:1.)+dy*((i&1)==0?-1.:1.); vec3 x=textureLod(uExtra,p,0.).rgb; n+=x.b; c+=textureLod(uColor,p,0.).rgb*x.b; f+=textureLod(uForm,p,0.).rgb*x.b; e+=x*x.b; }
   if(n>0.){ c/=n; f/=n; e/=n; } return n*.25; }
 /** Where a point lies along a limb: how far from its root, how far to one side, and which way the limb runs there.
  *  A limb is two straight bones with the joint between them rounded off, so one drawing bends without a seam. */
@@ -91,7 +94,7 @@ float bent(vec2 p,vec4 b,vec4 end,vec2 span,vec4 r,out vec3 c,out vec3 f,out vec
   c=f=e=vec3(0.); way=vec2(0.); float n=0.;
   for(int i=0;i<4;i++){
     vec4 g=limb(p+vec2(i<2?-.25:.25,(i&1)==0?-.25:.25),b.xy,b.zw,end.xy); vec2 q=vec2(mix(span.x,span.y,g.x),g.y/end.z*.5+.5); if(q.x<0.||q.x>1.||q.y<0.||q.y>1.) continue;
-    q=mix(r.xy,r.zw,q); vec3 x=textureLod(uExtra,q,1.).rgb; n+=x.b; c+=textureLod(uColor,q,1.).rgb*x.b; f+=textureLod(uForm,q,1.).rgb*x.b; e+=x*x.b; way+=g.zw*x.b; }
+    q=mix(r.xy,r.zw,q); vec3 x=textureLod(uExtra,q,0.).rgb; n+=x.b; c+=textureLod(uColor,q,0.).rgb*x.b; f+=textureLod(uForm,q,0.).rgb*x.b; e+=x*x.b; way+=g.zw*x.b; }
   if(n>0.){ c/=n; f/=n; e/=n; way=normalize(way+1e-4); } return n*.25; }`;
 
 const FS_SHAPE = `#version 300 es
@@ -281,11 +284,8 @@ export class Renderer {
     const gl = this.gl;
     for (const t of this.art) gl.deleteTexture(t);
     this.art = (this.sheet.length ? this.sheet : [null, null, null]).map((img) => {
-      const t = this.texture(img?.width ?? 1, img?.height ?? 1, gl.LINEAR, img ? 3 : 1);
-      if (!img) return t;
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+      const t = this.texture(img?.width ?? 1, img?.height ?? 1, gl.LINEAR);
+      if (img) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, img);
       return t;
     });
   }

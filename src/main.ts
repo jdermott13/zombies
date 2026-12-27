@@ -35,7 +35,7 @@ let game: Game, view: View;
 let playing = false;
 let wantSwap = false, wantDodge = false;
 let seed = 0;
-/** The art sample: one room, and one Shambler or Hound at a time. */
+/** The viewing room: one room, and one infected at a time, each kind in turn. */
 let sampling = false;
 /** Makes a run ready to play. The same seed gives the same map. */
 const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
@@ -183,7 +183,7 @@ function ended() {
     save.bestKills = Math.max(save.bestKills, game.kills);
     writeSave(save);
   }
-  if (sampling) menu('You died', 'See the art sample again, or go back to the camp.', 'Back to the camp', false);
+  if (sampling) menu('You died', 'Go again, or go back to the camp.', 'Back to the camp', false);
   else menu('You died', `Round ${game.round}, ${game.kills} kills, ${game.scrip} scrip. ${best()}`, 'Try again', false);
   game.over = true;
 }
@@ -222,6 +222,6 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-menu('Art sample', `One room, the player, a Shambler and a Hound at final quality. The camp still uses stand-in shapes for everything else. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
+menu('Logging camp', `Everything is now drawn at final quality. Meet the infected shows each kind one at a time, in one room. ${best()}${standalone ? '' : ' For full screen, add this page to your Home Screen.'}`, 'Start', false);
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
 void gfx.load(artFiles).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));
