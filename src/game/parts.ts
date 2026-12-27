@@ -1,3 +1,4 @@
+import type { Sound } from '../core/audio';
 import type { Light, Renderer } from '../core/renderer';
 import type { Event, Game } from './game';
 
@@ -7,7 +8,7 @@ export interface Use { label: string; /** Shown greyed out, and does nothing. */
 export interface Canvas { gfx: Renderer; cam: { x: number; y: number }; time: number; lights: Light[] }
 /**
  * A piece of the game that lives in its own file and plugs into a run. The rules half (`update`, `use`) must not touch
- * sound or pictures; the picture half (`react`, `below`, `above`) must not change the rules.
+ * sound or pictures; the other half (`react`, `sounds`, `below`, `above`) must not change the rules.
  */
 export interface Part {
   update?(dt: number): void;
@@ -15,6 +16,8 @@ export interface Part {
   use?(): Use | undefined;
   /** Hears everything that happens, for its own looks. */
   react?(e: Event): void;
+  /** Makes its own sounds, once a step. */
+  sounds?(sound: Sound, dt: number): void;
   /** Drawn on the ground, before anyone stands on it. */
   below?(c: Canvas): void;
   /** Drawn over people's heads. Lights can be added in either. */

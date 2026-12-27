@@ -198,6 +198,7 @@ export class View {
       if (Math.hypot(p.vx, p.vy) > 40 && g.arena.field('wet', p.x, p.y) > 0.15) this.sound.wade();
       for (const d of this.g.arena.map.decor) if (d.kind === 'saw') this.sound.blade(pan(d.x), Math.hypot(d.x - p.x, d.y - p.y));
     }
+    for (const q of g.parts) q.sounds?.(this.sound, dt);
     this.sprayQuiet = Math.max(0, this.sprayQuiet - dt);
     for (const q of this.jets) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt * 7; }
     this.jets = this.jets.filter((q) => q.life > 0);
