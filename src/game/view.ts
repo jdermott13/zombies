@@ -29,9 +29,14 @@ const FOLD = 0.13, LAND = 0.3;
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
 
+/** How far down the road the view looks while driving out. */
+const AHEAD = 110;
+
 /** Turns the game's state and events into pictures and sound. */
 export class View {
   readonly camera = new Camera();
+  /** Where the player last stood before climbing into the truck. */
+  private door = { x: 0, y: 0 };
   /** Brief freeze on heavy hits, in seconds. */
   freeze = 0;
   /** Keeps a grinding saw from stacking dozens of the same sound. */
@@ -179,7 +184,15 @@ export class View {
 
   update(dt: number, aiming: boolean) {
     const p = this.g.player;
-    this.camera.update(dt, p.x, p.y, p.a, aiming);
+    if (this.g.aboard) {
+      // On the way out it glides from the door to the truck, then stays with it, looking a little ahead down the road.
+      this.camera.roam = Math.min(1, this.camera.roam + dt / 2.2);
+      const k = this.camera.roam ** 2 * (3 - 2 * this.camera.roam), { x, y } = this.door;
+      this.camera.update(dt, x + (p.x + Math.cos(p.a) * AHEAD - x) * k, y + (p.y + Math.sin(p.a) * AHEAD - y) * k, p.a, false);
+    } else {
+      this.door = { x: p.x, y: p.y };
+      this.camera.update(dt, p.x, p.y, p.a, aiming);
+    }
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
     this.sinceShot += dt;

@@ -6,6 +6,8 @@ const LEAD_SPEED = 34;   // the drift never moves faster than this, so flicking 
 export class Camera {
   x = 0;
   y = 0;
+  /** From 0 to 1, how far the view may follow someone out of the world. */
+  roam = 0;
   private lx = 0;
   private ly = 0;
   private kx = 0;
@@ -26,9 +28,9 @@ export class Camera {
     this.kx *= k;
     this.ky *= k;
   }
-  /** Top-left corner of the view, kept inside the world. */
+  /** Top-left corner of the view, kept inside the world unless it is roaming. */
   corner(viewW: number, viewH: number, worldW: number, worldH: number) {
-    const clamp = (v: number, max: number) => max < 0 ? max / 2 : Math.max(0, Math.min(max, v));
+    const clamp = (v: number, max: number) => { const kept = max < 0 ? max / 2 : Math.max(0, Math.min(max, v)); return kept + (v - kept) * this.roam; };
     return {
       x: Math.round(clamp(this.x + this.lx - viewW / 2, worldW - viewW) + this.kx),
       y: Math.round(clamp(this.y + this.ly - viewH / 2, worldH - viewH) + this.ky),

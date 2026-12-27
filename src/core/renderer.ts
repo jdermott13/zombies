@@ -165,7 +165,7 @@ const FS_MARKS = `#version 300 es
 precision highp float; in vec2 uv; layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
 uniform vec2 uRes,uCam,uWorld; uniform sampler2D uDecals,uLand;
 void main(){
-  vec2 w=floor(uCam+vec2(uv.x,1.-uv.y)*uRes)+.5; vec4 d=texture(uDecals,w/uWorld); if(d.a<.02) discard;
+  vec2 w=floor(uCam+vec2(uv.x,1.-uv.y)*uRes)+.5; vec4 d=texture(uDecals,w/uWorld); if(d.a<.02||w!=clamp(w,vec2(0.),uWorld)) discard;
   float g=texture(uLand,w/uWorld).g, a=d.a*(1.-.35*smoothstep(.05,.15,g))*(1.-.9*smoothstep(.55,.75,g)); vec3 c=d.rgb/d.a;
   surf=vec4(c,a); norm=vec4(.5,.5,c.r>c.g*2.2?.85:.15,a*.75);
 }`;

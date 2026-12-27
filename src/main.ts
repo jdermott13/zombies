@@ -46,9 +46,10 @@ const newRun = (from = (Math.random() * 2 ** 31) | 0) => {
   game = sampling ? new Game(seed, 2, sample) : new Game(seed, startRound, (rng) => generate(camp, rng).map);
   game.solo = sampling;
   view = new View(game, gfx, sound);
-  place = '';
+  named.clear();
 };
-let place = '';
+/** Places already named this run. Each is named once. */
+const named = new Set<string>();
 newRun();
 
 
@@ -68,6 +69,7 @@ let shown = '';
 function hud() {
   const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard].join();
   $('pain').style.opacity = String(Math.max(view.pain, g.player.hp === 1 ? 0.35 : 0));
+  $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
   shown = key;
   [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= g.player.hp));
@@ -116,11 +118,11 @@ function banner(text: string) {
 // --- loop: fixed 60 Hz simulation, drawn once per screen refresh ---
 const STEP = 1 / 60;
 let last = 0, owed = 0;
-/** Names each place quietly as you walk into it. */
+/** Names each place quietly, the first time you walk into it. */
 function arrive() {
   const p = game.player, here = game.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry));
-  if (!here || here.id === place) return;
-  place = here.id;
+  if (!here || game.aboard || named.has(here.id)) return;
+  named.add(here.id);
   $('place').textContent = here.name;
   pulse('place');
 }
