@@ -20,11 +20,18 @@ export const masher = (g: Game): Commands => {
   const x = (f.x - p.x) / d, y = (f.y - p.y) / d;
   return { ...c, ax: x, ay: y, aim: 1, fire: d < 190, mx: x, my: y, move: d > 30 ? 1 : 0 };
 };
+/** The same, but with a heavy blade it keeps its distance: in to swing, and back while there is nothing to swing with. */
+const patient = (g: Game): Commands => {
+  const c = masher(g), { d } = near(g), w = g.arsenal;
+  if (!w.bladeGear.wind || w.blade.form === 'saw') return c;
+  const ready = w.cool < 0.15 || w.raised;
+  return d < 66 ? ready ? { ...c, move: d > 46 ? 1 : 0 } : { ...c, mx: -c.mx, my: -c.my } : c;
+};
 /** Whether a player who misses some warnings notices this one. The same every time for the same infected and moment. */
 const notices = (g: Game, trait: number, share: number) => Math.abs(Math.sin((trait * 997 + Math.floor(g.time / 1.5)) * 12.9898) * 43758.5453) % 1 < share;
 /** Presses in and swings, but steps out of the warnings it notices, `late` seconds after they start. */
 const evader = (late: number, share: number) => (g: Game): Commands => {
-  const c = masher(g), p = g.player, seen = g.foes.filter((o) => (o.lunge > 0 || (o.windup > 0 && o.windup < INFECTED[o.kind].windup - late && Math.hypot(o.x - p.x, o.y - p.y) < 110)) && (share === 1 || notices(g, o.trait, share)));
+  const c = patient(g), p = g.player, seen = g.foes.filter((o) => (o.lunge > 0 || (o.windup > 0 && o.windup < INFECTED[o.kind].windup - late && Math.hypot(o.x - p.x, o.y - p.y) < 110)) && (share === 1 || notices(g, o.trait, share)));
   if (!seen.length) return c;
   let mx = 0, my = 0;
   for (const o of seen) { const d = Math.hypot(p.x - o.x, p.y - o.y) || 1; mx += (p.x - o.x) / d; my += (p.y - o.y) / d; }

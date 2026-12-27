@@ -270,7 +270,7 @@ export class View {
     const lights: Light[] = [], canvas = { gfx, cam, time: g.time, lights };
     for (const q of g.parts) q.below?.(canvas);
     this.effects.ground(gfx, cam);
-    for (const q of g.arena.stations) this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
+    for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
     // Rings spread from anyone wading, stronger the faster they go, so shallow water reads as something to walk through.
     gfx.wades = [p, ...g.foes].filter((q) => Math.abs(q.x - cam.x - gfx.width / 2) < gfx.width / 2 + 60 && Math.abs(q.y - cam.y - gfx.height / 2) < gfx.height / 2 + 60 && g.arena.field('wet', q.x, q.y) > 0.15)
       .map((q) => [q.x, q.y, 0.35 + 0.65 * Math.min(1, Math.hypot(q.vx, q.vy) / 60)]);
@@ -296,6 +296,8 @@ export class View {
     }
     // A lamp burns at each station, so they can be found in the fog.
     for (const q of g.arena.stations) {
+      // The still has a fire of its own, or none.
+      if (q.id === 'still') continue;
       const x = q.x - cam.x, y = q.y - cam.y;
       if (x > -80 && y > -80 && x < gfx.width + 80 && y < gfx.height + 80) lights.push({ x, y, radius: 95, r: 0.75, g: 0.5, b: 0.24 });
     }

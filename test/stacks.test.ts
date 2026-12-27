@@ -15,7 +15,8 @@ const afterKill = (o: UpgradeId[]) => {
   g.weapon = 'hatchet';
   Object.assign(f, { kind: 'shambler', x: g.player.x + 40, y: g.player.y, hp: 1e5, stagger: 9 });
   g.arsenal.killed({} as never, true);
-  g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: true });
+  // A heavy blade takes a moment to come down.
+  for (let i = 0; i < 40 && f.hp === 1e5; i++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i === 0 });
   return 1e5 - f.hp;
 };
 /** What bodies bursting does to the ones around them. */

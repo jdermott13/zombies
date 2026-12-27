@@ -10,9 +10,10 @@ import * as B from './boss.ts';
 import { pieces as clues } from './clues.ts';
 import { pieces as escape } from './escape.ts';
 import { pieces as effects } from './effects.ts';
+import { pieces as still } from './still.ts';
 
 /** Art from parts of the game that keep their own files. Each exports `pieces`. */
-const more: Record<string, Clay>[] = [clues, B.pieces, escape, effects];
+const more: Record<string, Clay>[] = [clues, B.pieces, escape, effects, still];
 const pieces: Record<string, Clay> = {
   coat: F.playerTorso(), cap: F.playerHead(), arm: F.playerArm(), fist: F.fist(), boot: F.boot(hex('282821'), hex('402917'), 8), rifle: F.rifle(), hatchet: F.hatchet(),
   shBody: F.shamblerTorso(), shHead: F.shamblerHead(), shArm: F.shamblerArm(), shLeg: F.looseLeg(), legs0: F.lyingLegs(0), legs1: F.lyingLegs(1), legs2: F.lyingLegs(2), oneLeg0: F.lyingLegs(0, 1), oneLeg1: F.lyingLegs(2, 1), noLegs: F.lyingLegs(0, 2), shChest: F.shamblerChest(), shFace: F.shamblerFace(), shBoot: F.boot(hex('1e2024'), hex('332417'), 3, true), leg: F.trouser(hex('282821'), 12), shThigh: F.trouser(hex('1e2024'), 13),
