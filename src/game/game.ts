@@ -9,7 +9,7 @@ import { Arsenal } from './arsenal';
 import { Shop } from './shop';
 import { terms, type ContractId } from './contracts';
 import { PARTS, type Part, type Use } from './parts';
-import { INFECTED, bossRound, canStart, connects, type Kind } from './infected';
+import { CROWD, INFECTED, bossRound, canStart, connects, type Kind } from './infected';
 import type { Haul, HaulSign, Job, Move } from './boss';
 import { ELITE_PAY, HASTENED, promote, type Elite } from './elites';
 
@@ -335,6 +335,8 @@ export class Game {
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.haul) { f.haul.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
+    const { limb } = INFECTED[f.kind];
+    if (limb && zone !== 'head') zone = zone === 'body' ? zone : limb;
     f.hp -= spare && (f.windup > 0 || f.lunge > 0) ? Math.min(n, f.hp - 0.1) : n;
     if (!dot) {
       f.flash = 0.09;
@@ -370,9 +372,10 @@ export class Game {
   kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
     this.kills++;
-    if (!f.risen) this.scrip += SCRIP.kill * this.terms.pay + (f.elite ? ELITE_PAY : 0);
+    const def = INFECTED[f.kind];
+    if (!f.risen) this.scrip += SCRIP.kill * (def.worth ?? 1) * this.terms.pay + (f.elite ? ELITE_PAY : 0);
     this.arsenal.killed(f, blade);
-    if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
+    if (this.rng.chance(BANDAGE * (def.worth ?? 1))) this.bandages.push({ x: f.x, y: f.y });
     // The body goes down into the ones beside it, so a kill from the swing itself opens a gap. Attacks already under way still come.
     const held = this.arsenal.bladeGear;
     if (gap) for (const o of this.foes) {
@@ -382,9 +385,10 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.haul && !f.risen && f.burn + f.scorch <= 0;
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !def.stays && !f.haul && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
+    def.fallen?.(f, this);
   }
   private raise(k: Corpse) {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
@@ -419,8 +423,10 @@ export class Game {
     if (f.haul) { f.haul.update(f, this, dt); return; }
     if (f.haste) f.haste = Math.max(0, f.haste - dt);
     if (f.elite?.update(f, this, dt)) return;
-    let want = { a: f.a, speed: 0 };
+    const own = def.act?.(f, this, dt);
+    let want = own ?? { a: f.a, speed: 0 };
     if (f.stagger > 0) f.stagger -= dt;
+    else if (own) { /* Its own mind has seen to everything. */ }
     else if (f.windup > 0) {
       if ((f.windup -= dt) <= 0) {
         f.cool = 0.8;
@@ -438,7 +444,7 @@ export class Game {
       }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
-    if (f.lunge > 0) {
+    if (f.lunge > 0 && !own) {
       f.vx = Math.cos(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.vy = Math.sin(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.x += f.vx * dt;
@@ -470,7 +476,7 @@ export class Game {
     f.x += f.vx * dt * footing;
     f.y += f.vy * dt * footing;
     if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
-    else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
+    else if (f.windup > 0 && !own) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
     // Going nowhere for a while means it is wedged behind something, so it clambers over.
     if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || Math.hypot(f.x - p.x, f.y - p.y) < 90) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
@@ -538,19 +544,23 @@ export class Game {
   }
   spawn(only?: Kind) {
     const { rng } = this;
-    const kinds = (Object.keys(INFECTED) as Kind[])
-      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round))
+    const kinds = (this.arena.map.cast?.crowd ?? CROWD)
+      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round) && (!INFECTED[k].pack || this.foes.length + INFECTED[k].pack!.size <= MAX_ALIVE))
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
-    const at = this.hidden(def.radius);
+    const at = def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
-      this.foes.push({
-        kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
-      });
-      promote(this.foes[this.foes.length - 1], this);
-      this.toSpawn--;
+      for (let i = 0; i < size; i++) this.add(kind, i ? { x: at.x + rng.range(-20, 20), y: at.y + rng.range(-20, 20) } : at);
+      this.toSpawn = Math.max(0, this.toSpawn - cost);
     }
+  }
+  private add(kind: Kind, at: Pt) {
+    const { rng } = this, def = INFECTED[kind];
+    this.foes.push({
+      kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
+      arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
+    });
+    if (!def.plain) promote(this.foes[this.foes.length - 1], this);
   }
   /** Whether the player is under the map rather than on it. */
   get below() { const { below } = this.arena.map; return !!below && this.player.y > below.y; }

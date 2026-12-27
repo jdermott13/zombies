@@ -1,3 +1,4 @@
+import type { Kind } from '../game/infected';
 import type { StationId } from '../game/shop';
 
 export interface Pt { x: number; y: number }
@@ -57,6 +58,7 @@ export interface Terrain {
 export const SURGE = 170;
 /** The most `flood` ever holds, so nothing at all is under water when the tide is out. */
 export const SWELL = SURGE - 40;
+export interface Cast { crowd: readonly Kind[]; boss: Kind }
 export interface WorldMap {
   w: number;
   h: number;
@@ -71,6 +73,8 @@ export interface WorldMap {
   /** The one road, from the start to the way out and past the edge of the world. */
   road?: Pt[];
   terrain?: Terrain;
+  /** Who comes here. Without one it is the camp's crowd and its boss. */
+  cast?: Cast;
   below?: Below;
   over?: Over;
   /** The middle line of each string of logs that floats up in a flood. */

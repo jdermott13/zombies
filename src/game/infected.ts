@@ -23,8 +23,29 @@ export interface InfectedDef {
   /** How likely this kind is in a given round; 0 keeps it out. */
   weight(round: number): number;
   /** Returns the direction and speed it wants. New infected are added by writing one of these. */
-  move(f: Foe, g: Game, dt: number): { a: number; speed: number };
+  move(f: Foe, g: Game, dt: number): Want;
+  /**
+   * A mind of its own, for attacks that aren't a plain spring forward. Asked every step, even while it is staggered.
+   * Whatever it returns replaces `move` and the ordinary attack for that step; nothing leaves it to the ordinary rules.
+   * It keeps `windup` and `lunge` set through its warnings and blows, since everything else reads those.
+   */
+  act?(f: Foe, g: Game, dt: number): Want | undefined;
+  /** Somewhere out of view for it to begin. Nothing sends it wherever the others come from. */
+  place?(g: Game): { x: number; y: number } | undefined;
+  /** Runs as it dies. */
+  fallen?(f: Foe, g: Game): void;
+  /** Comes this many at a time, and together they count as `cost` of the round. */
+  pack?: { size: number; cost: number };
+  /** What one is worth next to an ordinary kill, in scrip and in the chance of a bandage. */
+  worth?: number;
+  /** Whose arms and legs aren't a person's: what comes off when one would. */
+  limb?: 'arm' | 'body';
+  /** Never gets up again once it is dead. */
+  stays?: boolean;
+  /** Never comes changed, with an extra move. */
+  plain?: boolean;
 }
+export interface Want { a: number; speed: number }
 
 const chase = (f: Foe, g: Game) => {
   const p = g.player;
@@ -96,8 +117,8 @@ export const INFECTED: Record<Kind, InfectedDef> = {
     move: (f) => ({ a: f.a, speed: 0 }),
   },
 };
-/** Kinds that make up an ordinary crowd. */
-export const CROWD = (Object.keys(INFECTED) as Kind[]).filter((k) => k !== 'haul');
+/** The camp's crowd, and that of any map without a cast of its own. */
+export const CROWD: readonly Kind[] = ['shambler', 'runner', 'hound', 'listener'];
 /** How far the Haul's body runs ahead of and behind its middle, on top of its radius. */
 const LONG = 30;
 /** Half the size of a body, measured along direction `a`. Everyone is round but the Haul, which is long. */
