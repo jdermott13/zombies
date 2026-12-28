@@ -59,7 +59,7 @@ export const landing: MapPack = {
     return rng.chance(0.5) ? 'tree' : rng.chance(0.5) ? 'growth' : 'locked';
   },
   finds: L.finds,
-  cast: { crowd: ['shambler', 'runner', 'listener', 'drowned', 'heron', 'hooker', 'rat', 'bloat'], boss: 'haul' },
+  cast: { crowd: ['shambler', 'runner', 'listener', 'drowned', 'heron', 'hooker', 'rat', 'bloat'], boss: 'diver' },
   low: ({ river, place, noise }) => place === 'barge' || place === 'dock' ? river < 60 : place === 'street' || place === 'warehouse' || (place !== 'chapel' && river < 210 + noise * 150),
   // The street never quite drains.
   pools: ({ place, noise }) => place === 'street' ? Math.min(0.42, Math.max(0, (noise - 0.4) * 3.4)) : 0,

@@ -1,5 +1,6 @@
 import { angleTo, clamp, turn } from '../core/math';
 import type { Boss, Event, Foe, Game, Hit } from './game';
+import { surface } from './diver';
 import { INFECTED, bossRound, girth } from './infected';
 
 /** The three men on its back. Each one swings the tool he died holding, and takes it with him when he is torn out. */
@@ -279,9 +280,10 @@ export function arrive(g: Game) {
   g.emit({ t: 'haul', what: 'come', move: 'maul', x: f.x, y: f.y, a: f.a });
   return true;
 }
-/** Watches the rounds, and brings it in on every tenth. */
+/** Watches the rounds, and brings in the map's own boss on every tenth. */
 export function watch(g: Game) {
   let came = g.round;
-  return () => { if (g.round > came && !g.solo && (!bossRound(g.round) || arrive(g))) came = g.round; };
+  const bring = g.arena.map.cast?.boss === 'diver' ? surface : arrive;
+  return () => { if (g.round > came && !g.solo && (!bossRound(g.round) || bring(g))) came = g.round; };
 }
 export type HaulEvent = Extract<Event, { t: 'haul' }>;

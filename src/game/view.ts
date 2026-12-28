@@ -174,6 +174,10 @@ export class View {
           for (let i = 0; i < 9; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.6, 1.5));
         }
         break;
+      case 'diver':
+        if (e.what === 'cut' || e.what === 'fall') { camera.kick(e.a, 6); this.freeze = 0.07; this.spray(e.x, e.y, e.a, 20); for (let i = 0; i < 7; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.5, 1.3)); }
+        else if (e.what === 'miss' && e.move === 'boot') camera.kick(e.a, 4);
+        break;
       case 'burst':
         camera.kick(Math.atan2(p.y - e.y, p.x - e.x), Math.max(0, 9 - dist(e) / 45));
         if (dist(e) < 260) this.freeze = Math.max(this.freeze, 0.05);

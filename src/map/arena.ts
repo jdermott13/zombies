@@ -29,6 +29,8 @@ export class Arena {
   private rising = false;
   /** Whether loose logs are up and can be walked on. */
   private afloat = false;
+  /** From 0 to 1. Above 0 the river can't be relied on to be deep water. */
+  ebb = 0;
 
   constructor(readonly map: WorldMap) {
     this.w = map.w;
@@ -98,6 +100,8 @@ export class Arena {
       this.cost[i] = c;
     }
   }
+  /** Works out these cells again, after the land under them has changed. */
+  rechart(cells: readonly number[]) { this.chart(cells); }
   private around(x: number, y: number) {
     return this.buckets[clamp(Math.floor(y / BUCKET), 0, Math.ceil(this.h / BUCKET) - 1) * this.bw + clamp(Math.floor(x / BUCKET), 0, this.bw - 1)];
   }
@@ -156,10 +160,10 @@ export class Arena {
     if (d < (this.rising ? 0 : -14) && low) this.caught.add(o); else if (d >= r) this.caught.delete(o);
     return this.caught.has(o) ? (x: number, y: number) => this.read(this.map.terrain!.walk, x, y) : (x: number, y: number) => this.field('walk', x, y);
   }
-  /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low. */
-  push(o: { x: number; y: number }, r: number, foe = false, climbing = false) {
+  /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low, and one that wades walks along the bottom of deep water. */
+  push(o: { x: number; y: number }, r: number, foe = false, climbing = false, wades = false) {
     const x = o.x, y = o.y, tidal = !foe && this.level > 0;
-    const held = this.press(o, r, foe, climbing, tidal);
+    const held = this.press(o, r, foe, climbing, tidal, wades);
     if (!tidal || !this.rising || this.caught.has(o)) return;
     // Squeezed against something by the water: better to stand in it than to be forced through a wall, or shut in behind one.
     if (held && this.field('walk', o.x, o.y) < r - 0.5) this.caught.add(o);
@@ -170,7 +174,7 @@ export class Arena {
     }
   }
   /** Says whether a block stood in the way. */
-  private press(o: { x: number; y: number }, r: number, foe: boolean, climbing: boolean, tidal: boolean) {
+  private press(o: { x: number; y: number }, r: number, foe: boolean, climbing: boolean, tidal: boolean, wades = false) {
     const x = o.x, y = o.y;
     if (this.map.terrain) {
       const at = foe ? (x: number, y: number) => this.field('hard', x, y) : this.land(o, r);
@@ -179,6 +183,8 @@ export class Arena {
         if (d >= r) break;
         const gx = at(o.x + 6, o.y) - at(o.x - 6, o.y), gy = at(o.x, o.y + 6) - at(o.x, o.y - 6), g = Math.hypot(gx, gy);
         if (g < 0.01) break;
+        // Solid here, but it is only the river's edge.
+        if (wades && (this.deep(o.x, o.y) || this.deep(o.x - gx / g * (d + 26), o.y - gy / g * (d + 26)))) break;
         o.x += gx / g * (r - d);
         o.y += gy / g * (r - d);
       }
@@ -264,6 +270,14 @@ export class Arena {
     }
     return true;
   }
+  /** Whether a spot is deep water, and not rock or the edge of the world. */
+  deep(x: number, y: number) { return this.field('hard', x, y) < 0 && this.field('wet', x, y) > 0.5; }
+  /** The same as `path`, for something that can walk along the bottom of the river. */
+  ford(x: number, y: number, tx: number, ty: number) {
+    const n = Math.ceil(Math.hypot(tx - x, ty - y) / 10);
+    for (let i = 1; i < n; i++) if (this.blocked(x + (tx - x) * i / n, y + (ty - y) * i / n, true)) return false;
+    return true;
+  }
   /** Whether something too tall to climb stands between two nearby points. */
   private walled(x: number, y: number, tx: number, ty: number) {
     const n = Math.ceil(Math.hypot(tx - x, ty - y) / 6);
@@ -273,8 +287,8 @@ export class Arena {
     }
     return false;
   }
-  private blocked(x: number, y: number) {
-    return this.field('hard', x, y) < 0 || this.around(x, y).some((b) => (!b.gate || b.gate.shut) && blockDistance(b, x, y) < 0);
+  private blocked(x: number, y: number, wades = false) {
+    return (this.field('hard', x, y) < 0 && !(wades && this.deep(x, y))) || this.around(x, y).some((b) => (!b.gate || b.gate.shut) && blockDistance(b, x, y) < 0);
   }
 
   private cell(x: number, y: number) {

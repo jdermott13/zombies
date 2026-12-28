@@ -8,6 +8,7 @@ import { compile, type UpgradeId } from '../game/upgrades';
 import { station } from '../maps/station';
 import { Lamps, Spots, type Hooks, type Home } from './home';
 import { Leaving } from './leaving';
+import { Pinned } from './bill';
 import { Range } from './range';
 import { Scale } from './scale';
 import { Small } from './small';
@@ -45,7 +46,7 @@ export class Base {
       { at: [-34, 14].map((o) => ({ x: shelf.x + o, y: shelf.y + 38 })), label: () => desk.known().length ? 'Look through your finds' : undefined, act: () => hooks.open('journal') },
     );
     const toys = new Toys(h), range = new Range(h, words.upgrades), small = new Small(h, scale);
-    g.parts.push(new Yard(h), new Trophies(g), scale, toys, range, small, this.leaving, h.spots);
+    g.parts.push(new Yard(h), new Trophies(g), scale, toys, range, small, new Pinned(h), this.leaving, h.spots);
   }
   /** Takes up other weapons. */
   arm(kit: Kit) { this.game.arsenal.equip(kit); }

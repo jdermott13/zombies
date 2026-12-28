@@ -462,7 +462,7 @@ export class Arsenal {
       if (Math.hypot(f.x - p.x, f.y - p.y) > 20 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
       if (dash.met.has(f)) continue;
       dash.met.add(f);
-      if (f.boss) this.bit = true;
+      if (f.boss || f.prop?.boss) this.bit = true;
       this.slash(f, dash.m, dash.a, false, true);
     }
     if (p.rush > 0) return;
@@ -494,7 +494,7 @@ export class Arsenal {
       }
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
-      if (f.boss) this.bit = true;
+      if (f.boss || f.prop?.boss) this.bit = true;
       // Whoever a full turn adds is only wounded, and less than those ahead, like everything else an upgrade adds.
       const out = Math.atan2(f.y - p.y, f.x - p.x), ahead = Math.hypot(f.x - p.x, f.y - p.y) < 16 || Math.abs(angleTo(a, out)) < arc;
       this.slash(f, power * (ahead ? 1 : blade.turnPower), round ? out : a, false, light || !ahead, !ahead);
@@ -540,7 +540,7 @@ export class Arsenal {
     const { x, y } = f;
     // A beheading kills outright. The boss has heads to spare, so there it is a terrible wound instead.
     const n = (CUT + blade.add) * this.bladeGear.heft * blade.power * power * edge * (1 + (zone === 'body' ? 0 : blade.maim)) * (f.hooked > 0 ? 1 + 0.2 * blade.hook : 1), heads = zone === 'head' && power >= 0.5;
-    g.damage(f, { n: !heads ? n : f.boss ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light, spare });
+    g.damage(f, { n: !heads ? n : f.boss || f.prop?.boss ? n * BEHEAD : 99, a, zone, side: g.rng.range(-1, 1), blade: true, push: this.bladeGear.shove * Math.min(1, power), light, spare });
     if (!light && blade.sawyer && f.hp > 0) { const was = this.prey?.f === f ? this.prey : undefined; this.prey = { f, t: SAWYER.time, tick: was?.tick ?? SAWYER.tick, fury: this.waited || !!was?.fury }; }
     if (!light && f.stagger > 0 && !f.boss) f.stagger = Math.max(f.stagger, this.bladeGear.reel);
     this.fusions.cut(f, x, y, n, stood && (f.boss ? zone !== 'body' : f.arms !== arms || f.legs !== legs || (heads && f.hp <= 0)));

@@ -2,10 +2,12 @@ import type { Sound } from '../core/audio';
 import type { Light, Renderer } from '../core/renderer';
 import { After } from './after';
 import { Clues } from './clues';
+import { Ebb } from './ebb';
 import { truck } from './escape';
 import type { Frame } from './figures';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
+import { diverPart } from './diverview';
 import { Still } from './still';
 import { Storm } from './storm';
 import { Growth } from './growth';
@@ -48,8 +50,10 @@ export interface Part {
 export const PARTS: ((g: Game) => Part)[] = [
   (g) => new Clues(g),
   (g) => new After(g),
+  (g) => new Ebb(g),
   truck,
   haulPart,
+  diverPart,
   (g) => new Tunnels(g),
   (g) => new Still(g),
   (g) => new Trophies(g),

@@ -4,10 +4,12 @@ import { blockDistance, type Block, type Place } from '../map/world';
 import { place, type Art, type Look } from './art';
 import type { Event, Game } from './game';
 import { within } from './after';
+import { ashore, bankside } from './landing';
 import type { Canvas, Part, Use } from './parts';
 
 /** Something that can be held up close, named after its drawing. */
-export type Find = 'survey0' | 'survey1' | 'survey2' | 'thimbleBig' | 'palm' | 'slips' | 'tag' | 'below';
+export type Find = 'survey0' | 'survey1' | 'survey2' | 'thimbleBig' | 'palm' | 'slips' | 'tag' | 'below'
+  | 'bill0' | 'bill1' | 'bill2' | 'roll' | 'pairs' | 'docket' | 'marks' | 'cloth' | 'chart' | 'berth';
 export const SHEETS = ['survey0', 'survey1', 'survey2'] as const;
 
 /** What carries over from one run to the next. */
@@ -17,20 +19,20 @@ export const freshStory = (): Story => ({ ends: 0, found: [] });
 export const desk: { story: Story; look(id: Find): void; /** Everything looked at so far. */ known(): readonly Find[]; reach(map: string): void } = { story: freshStory(), look: () => {}, known: () => desk.story.found, reach: () => {} };
 /** Notes where a run came to its end, measured from the nearest landmark, because landmarks move. */
 export function remember(story: Story, g: Game) {
-  const p = g.player, near = [...g.arena.map.places].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+  const p = g.ground(g.player), near = [...g.arena.map.places].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
   if (!near) return;
   story.ends++;
   story.last = { place: near.id, x: Math.round(p.x - near.x), y: Math.round(p.y - near.y) };
 }
 
-interface Thing extends Look { art: Art; x: number; y: number; a: number; z: number; over?: boolean; /** Offered for a closer look, from this spot. */ look?: Find; at?: { x: number; y: number } }
+export interface Thing extends Look { art: Art; x: number; y: number; a: number; z: number; over?: boolean; /** Offered for a closer look, from this spot. */ look?: Find; at?: { x: number; y: number } }
 const FIRST = 17, GROUP = 18, REACH = 46;
 /** Finds lie far enough apart that only one is ever in reach. */
 const APART = REACH * 2 + 8;
 /** How long the rope is held down. */
 const PULL = 1.7;
-type Spot = { x: number; y: number };
-const turned = (x: number, y: number, a: number, fx: number, fy: number): Spot => ({ x: x + Math.cos(a) * fx - Math.sin(a) * fy, y: y + Math.sin(a) * fx + Math.cos(a) * fy });
+export type Spot = { x: number; y: number };
+export const turned = (x: number, y: number, a: number, fx: number, fy: number): Spot => ({ x: x + Math.cos(a) * fx - Math.sin(a) * fy, y: y + Math.sin(a) * fx + Math.cos(a) * fy });
 /** Where someone lying down needs clear ground, along the body and out to each hand. */
 const LONG: readonly Spot[] = [{ x: -44, y: 0 }, { x: -18, y: 0 }, { x: 8, y: 0 }, { x: 32, y: 0 }];
 
@@ -45,12 +47,13 @@ export class Clues implements Part {
   /** Heard now and then beyond the edge of sight. */
   private far = { x: 0, y: 0, vx: 0, vy: 0, left: 0, wait: 40 + Math.random() * 50, beat: 0 };
 
-  constructor(private g: Game) {
+  constructor(readonly g: Game) {
     const { map } = g.arena;
     this.doors = map.decor.filter((d) => d.kind === 'doorDown' || d.kind === 'doorSplit');
     if (!map.places.length) return;
     // Its own luck, so nothing else about a seed changes.
     const rng = new Rng((Math.round(map.start.x * 7919) ^ Math.round(map.start.y * 104729) ^ map.blocks.length) | 0), { story } = desk;
+    if (this.site('barge')) { ashore(this, rng, story); return; }
     this.count(FIRST + story.ends);
     this.cut();
     if (story.last) this.lie(story.last);
@@ -61,17 +64,17 @@ export class Clues implements Part {
     this.whistle(rng);
     this.pens(rng);
   }
-  private site(id: string) { return this.g.arena.map.places.find((q) => q.id === id); }
-  private within(q: Place, kind: string, much = 1.15) { return this.g.arena.map.blocks.filter((b) => b.kind === kind && Math.abs(b.x - q.x) < q.rx * much && Math.abs(b.y - q.y) < q.ry * much); }
+  site(id: string) { return this.g.arena.map.places.find((q) => q.id === id); }
+  within(q: Place, kind: string, much = 1.15) { return this.g.arena.map.blocks.filter((b) => b.kind === kind && Math.abs(b.x - q.x) < q.rx * much && Math.abs(b.y - q.y) < q.ry * much); }
   /** Dry, open ground, clear of anything solid, of fallen doors, of stations and of what is already here. */
-  private free({ x, y }: Spot, r: number) {
+  free({ x, y }: Spot, r: number) {
     const { arena } = this.g;
     return !arena.map.paint.some((f) => f.closed && Math.hypot(f.x - x, f.y - y) < f.hw + 40 && within(f, x, y, 20)) && arena.field('walk', x, y) > r && arena.field('wet', x, y) < 0.05 && arena.stations.every((s) => Math.hypot(s.x - x, s.y - y) > 80 + r)
       && !this.doors.some((d) => Math.hypot(d.x - x, d.y - y) < 44 + r) && this.things.every((t) => t.over || Math.hypot((t.at ?? t).x - x, (t.at ?? t).y - y) > (t.look ? APART : 60)) && arena.blocks.every((b) => Math.abs(b.x - x) > 260 || Math.abs(b.y - y) > 260 || blockDistance(b, x, y) > r);
   }
   private lies(x: number, y: number, a: number, more: readonly Spot[] = []) { return [...LONG, ...more].every((q) => this.free(turned(x, y, a, q.x, q.y), 13)); }
   /** Somewhere open at one of these places, by lamplight if there is any. */
-  private spot(rng: Rng, ids: readonly string[], ok: (x: number, y: number) => boolean) {
+  spot(rng: Rng, ids: readonly string[], ok: (x: number, y: number) => boolean) {
     const sites = ids.flatMap((id) => this.site(id) ?? []);
     let best: Spot | undefined, top = -Infinity;
     for (let i = 0; i < 260 && sites.length; i++) {
@@ -107,7 +110,7 @@ export class Clues implements Part {
     tree.low = true;
     this.things.push({ art: 'clearcut', x: tree.x, y: tree.y, a: tree.x, z: 0, sx: tree.r / 40, tint: [0.66, 0.66, 0.66] });
   }
-  private lie(last: NonNullable<Story['last']>) {
+  lie(last: NonNullable<Story['last']>) {
     const s = this.site(last.place);
     if (!s) return;
     const { w, h } = this.g.arena, tx = s.x + last.x, ty = s.y + last.y;
@@ -165,9 +168,11 @@ export class Clues implements Part {
   use(): Use | undefined {
     const p = this.g.player, away = (q: Thing) => Math.hypot((q.at ?? q).x - p.x, (q.at ?? q).y - p.y);
     // The nearest, or something lying beside another could never be picked.
-    const t = this.things.filter((q) => q.look && away(q) < REACH).sort((a, b) => away(a) - away(b))[0];
+    const t = this.things.filter((q) => q.look && !this.sunk(q) && away(q) < REACH).sort((a, b) => away(a) - away(b))[0];
     return t && { label: 'Look closer', act: () => desk.look(t.look!) };
   }
+  /** High water covers whatever lies on the ground. */
+  private sunk(t: Thing) { const { arena } = this.g; return arena.tide > 0 && t.z < 4 && arena.field('wet', t.x, t.y) > 0.3; }
   react(e: Event) { if (e.t === 'round') this.pulled = 0; }
   sounds(sound: Sound, dt: number) {
     this.pulled = this.held ? Math.min(this.pulled + dt, PULL - 0.1) : this.pulled + dt;
@@ -177,6 +182,7 @@ export class Clues implements Part {
       if ((f.wait -= dt) > 0) return;
       const a = this.toward() ?? Math.random() * TAU, way = a + (Math.random() < 0.5 ? 1.7 : -1.7);
       Object.assign(f, { x: p.x + Math.cos(a) * 600, y: p.y + Math.sin(a) * 600, vx: Math.cos(way) * 85, vy: Math.sin(way) * 85, left: 3 + Math.random() * 3, wait: 80 + Math.random() * 110, beat: 0 });
+      if (this.site('barge') && !bankside(this.g, f, this.next())) { f.left = 0; f.wait = 6; return; }
     }
     f.left -= dt; f.x += f.vx * dt; f.y += f.vy * dt;
     const d = Math.hypot(f.x - p.x, f.y - p.y);
@@ -187,14 +193,17 @@ export class Clues implements Part {
 
   /** Which way to come from, once there is a reason to. */
   private toward() {
+    const p = this.g.player, to = this.next();
+    return to && Math.atan2(to.y - p.y, to.x - p.x);
+  }
+  private next(): Spot | undefined {
     if (!desk.story.yard?.includes('c')) return;
     const p = this.g.player, known = desk.known(), left = this.things.flatMap((t) => t.look && !known.includes(t.look) ? [t.at ?? t] : []);
-    const to = left.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-    return to && Math.atan2(to.y - p.y, to.x - p.x);
+    return left.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
   }
 
   private put({ gfx, cam }: Canvas, t: Thing) { place(gfx, t.art, t.x - cam.x, t.y - cam.y, t.a, t.z, t); }
-  below(c: Canvas) { for (const t of this.things) if (!t.over) this.put(c, t); }
+  below(c: Canvas) { for (const t of this.things) if (!t.over && !this.sunk(t)) this.put(c, t); }
   above(c: Canvas) {
     for (const t of this.things) if (t.over) this.put(c, t);
     const r = this.rope;

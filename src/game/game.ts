@@ -11,6 +11,7 @@ import { terms, type ContractId } from './contracts';
 import { PARTS, type Part, type Use } from './parts';
 import { CROWD, INFECTED, bossRound, canStart, connects, type Kind } from './infected';
 import type { HaulSign, Job, Move } from './boss';
+import type { DiverMove, DiverSign } from './diver';
 import { ELITE_PAY, HASTENED, promote, type Elite } from './elites';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
@@ -38,6 +39,7 @@ export type Event =
   | { t: 'open'; gate: Gate }
   | { t: 'round'; n: number }
   | { t: 'haul'; what: HaulSign; move: Move; job?: Job; x: number; y: number; a: number }
+  | { t: 'diver'; what: DiverSign; move: DiverMove; x: number; y: number; a: number }
   | { t: 'elite'; what: 'howl' | 'shriek'; x: number; y: number; kind: Kind }
   /** Something stuffed or wooden was struck. */
   | { t: 'thud'; x: number; y: number; a: number; heavy: boolean }
@@ -71,10 +73,14 @@ export interface Foe {
 export interface Boss {
   /** 0 to 1 through the warning before a blow. */
   readonly coil: number;
+  /** Uses stairs. One too large for them doesn't. */
+  readonly climbs?: boolean;
+  /** Tied to where it came from, so it is never set down somewhere else to save time. */
+  readonly tied?: boolean;
   update(f: Foe, g: Game, dt: number): void;
   struck(f: Foe, g: Game, hit: Hit): void;
 }
-export interface Prop { update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
+export interface Prop { /** Part of a boss, so a swing that lands on it counts as landing on him. */ boss?: boolean; update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
 export interface Hit {
   n: number; a: number; zone: Limb | 'body'; side: number; blade: boolean; push?: number;
@@ -498,7 +504,7 @@ export class Game {
     for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {
       const a = this.foes[i], b = this.foes[j], dx = b.x - a.x, dy = b.y - a.y, min = INFECTED[a.kind].radius + INFECTED[b.kind].radius;
       const d = Math.hypot(dx, dy);
-      if (d >= min || d === 0) continue;
+      if (d >= min || d === 0 || a.prop?.boss || b.prop?.boss) continue;
       const m = (min - d) * 0.25 / d;
       // The boss shoulders everyone else aside.
       if (a.boss || b.boss) { const k = m * (a.boss ? 2 : -2), o = a.boss ? b : a; o.x += dx * k; o.y += dy * k; continue; }
@@ -619,7 +625,7 @@ export class Game {
   get ending() { return this.toSpawn === 0 && this.foes.length <= 4; }
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
-    if (f.prop || f.climb !== undefined || this.seen(f)) return;
+    if (f.prop || f.boss?.tied || f.climb !== undefined || this.seen(f)) return;
     const far = this.arena.steps(f.x, f.y), here = this.ground(f), p = this.ground(this.player);
     if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(here.x - p.x, here.y - p.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);

@@ -2,6 +2,7 @@ import type { Sound } from '../core/audio';
 import type { Renderer } from '../core/renderer';
 import { angleTo } from '../core/math';
 import type { Art, Tint } from './art';
+import { DiverRig, drawDeadDiver, drawDiver } from './diverview';
 import { HaulRig, drawDeadHaul, drawHaul } from './bossview';
 import { BUILDS, DEAD, HoundRig, PersonRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, type Doing, type Lay, type Person } from './figures';
 import type { Corpse, Foe, Game, Limb } from './game';
@@ -75,6 +76,16 @@ const haul: Look<HaulRig> = {
   part: () => undefined,
   pool: 2, hide: 24,
 };
+const diver: Look<DiverRig> = {
+  rig: () => new DiverRig(),
+  move(rig, dt, f, _, { player: p }) { rig.look = angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x)); rig.update(dt, f); },
+  draw: (gfx, x, y, f, rig, tint) => drawDiver(gfx, x, y, f, rig, tint),
+  dead(gfx, x, y, k, rig, lay, age, tint) { if (rig) drawDeadDiver(gfx, x, y, k.foe, rig, lay.a, Math.min(1, age / (LAND * 2.4)), tint); },
+  // He goes down where he stands. His own file makes his sounds.
+  lay: (k) => ({ a: k.a, up: false, pose: 0 }),
+  part: () => undefined,
+  pool: 1.6, hide: 20,
+};
 /** A look goes only with the rig it made, which the table can't say. */
 const any = <R extends Rig>(look: Look<R>) => look as unknown as Look;
 const { drowned, hooker, bloat } = riverLooks(person);
@@ -84,6 +95,7 @@ export const LOOKS: Record<Kind, Look> = {
   hound: any(hound),
   listener: any(person('listener', voices('listener'))),
   haul: any(haul),
+  diver: any(diver),
   drowned: any(drowned),
   hooker: any(hooker),
   bloat: any(bloat),

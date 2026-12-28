@@ -119,6 +119,8 @@ const SOLID: Record<string, Draw> = {
   anchor: (put) => { put('post', 0, 0, 46, { sx: 1 }); put('shackle', 0, 0, 50, { sx: 0.9 }); },
   // The rock underground is drawn with the ground.
   face: () => {},
+  // Drawn by whatever moves it.
+  bell: () => {},
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };

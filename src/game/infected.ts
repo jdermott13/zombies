@@ -3,7 +3,7 @@ import type { Game, Foe } from './game';
 import { BEASTS, type BeastKind } from './beasts';
 import { RIVER, type RiverKind } from './river';
 
-export type Kind = 'shambler' | 'runner' | 'hound' | 'listener' | 'haul' | RiverKind | BeastKind;
+export type Kind = 'shambler' | 'runner' | 'hound' | 'listener' | 'haul' | 'diver' | RiverKind | BeastKind;
 /** The boss comes on every tenth round. */
 export const bossRound = (round: number) => round > 0 && round % 10 === 0;
 
@@ -115,6 +115,12 @@ export const INFECTED: Record<Kind, InfectedDef> = {
   // The boss. Its fight is in boss.ts, so most of this only describes its body.
   haul: {
     name: 'The Haul', hp: 460, radius: 34, speed: 74, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, limit: () => 1,
+    weight: () => 0,
+    move: (f) => ({ a: f.a, speed: 0 }),
+  },
+  // The river landing's boss. His fight is in diver.ts.
+  diver: {
+    name: 'The Diver', hp: 370, radius: 31, speed: 64, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, limit: () => 1,
     weight: () => 0,
     move: (f) => ({ a: f.a, speed: 0 }),
   },
