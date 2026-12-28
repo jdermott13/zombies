@@ -295,9 +295,43 @@ function derrick() {
   for (const s of [-1, 1]) line(q, [[-96, s * 9, 14], [-20, s * 7, 13], [80, s * 2, 12]], 1.1, hex('6f6040')); q.slab(92, 0, 8, 6, 6, 8, 2, iron(hex('4a4f50')), { id: 3, gloss: 0.6 }); q.blob(94, 0, 3.4, 3.4, 13, 3, steel, { id: 4, gloss: 0.8 });
   return q;
 }
+/**
+ * The way ashore: long planks on two bearers, cleated across for grip. It hooks over the sill of the barge at the left, where it
+ * lies highest, and slopes down to a pair of iron-shod feet in the mud at the right. Fills 132 by 74.
+ */
+function gangplank() {
+  const q = new Clay(148, 88), d = new Dice(1321), slope = (x: number) => 15 * (1 - smooth(-58, 62, x)) + 1.5, wood = [0, 1, 2, 3, 4].map((k) => grain(mix(hex('8a7250'), hex('6b563a'), d.next()), 61 + k));
+  // The dark under it, deepest where it stands clear of the ground.
+  q.slab(-4, 0, 60, 35, 0, 0.4, 0.2, hex('060505'), { id: 1 });
+  for (const s of [-1, 1]) q.slab(0, s * 34, 64, 3.4, 0, 7, 1, grain(hex('4f3d2a'), 70 + s), { id: 2, rough: 0.7 });
+  // Five planks, none quite the same length, with daylight between.
+  for (let k = 0; k < 5; k++) { const y = -25.6 + k * 12.8, l = d.in(-3, 2.4); q.slab(l / 2, y, 63 + l / 2, 5.7, 3, 4, 1, (x, py, t) => mix(wood[k](x, py, t), hex('a39070'), Math.exp(-((py / 17) ** 2)) * 0.32), { id: 3 + k, rough: 0.7 }); for (let j = 0; j < 2; j++) { const x = d.in(-50, 30), v = y + d.in(-3, 3); q.crease(x, v, x + d.in(10, 26), v + d.in(-1, 1), 0.45, -1.2, 3 + k, hex('1b130c'), 0.8); } }
+  // Cleats nailed across, one of them gone but for its nails.
+  for (let i = 0; i < 8; i++) {
+    const x = -47 + i * 14, gone = i === 5;
+    if (gone) q.paint((px, py, c) => Math.abs(px - x) < 2.6 && Math.abs(py) < 31 ? mix(c, hex('b09a74'), 0.4) : undefined, [x - 3, -32, x + 3, 32]);
+    else q.slab(x + d.in(-0.6, 0.6), 0, 2.5, 32, 6.6, 3.2, 0.9, (px, py, t) => dim(mix(hex('5a4630'), hex('8c7652'), Math.exp(-((py / 15) ** 2)) * 0.8), 0.7 + noise(px * 1.4, py * 0.4) * 0.35 + t.dome * 0.15), { id: 9, rough: 0.4 }, d.in(-0.02, 0.02));
+    for (let k = 0; k < 5; k++) rivet(q, x, -25.6 + k * 12.8, gone ? 7 : 9.8, 0.9);
+  }
+  // Mud carried up it, thinning toward the deck.
+  q.paint((x, y, c) => mix(c, hex('2a2218'), smooth(0.42, 0.62, fbm(x * 0.09 + 3, y * 0.13)) * smooth(-30, 62, x) * 0.8));
+  q.shape((x, _y, z, id) => id === 1 ? z : z + slope(x));
+  // Hooks over the sill, and the iron the feet stand on.
+  for (const s of [-1, 1]) { q.path([[-46, s * 21, 2.4, 22], [-62, s * 21, 2.4, 23], [-69, s * 21, 2.8, 20], [-71, s * 21, 2.4, 12]], iron(hex('4b5152')), { id: 10, gloss: 0.6 }); for (const x of [-49, -56]) rivet(q, x, s * 21, 25, 1.2); q.slab(64, s * 27, 4.6, 7.4, 0, 6, 1.4, iron(hex('43484a')), { id: 11, gloss: 0.5 }); }
+  return q;
+}
+/** A man-rope along the side of a gangplank, slack between three iron stanchions. Fills 92 by 5. */
+function manrope() {
+  const q = new Clay(104, 18);
+  for (const x of [-44, 0, 44]) { q.slab(x, 0, 3.6, 3.4, 0, 5, 0.8, iron(hex('3d4244')), { id: 1, gloss: 0.4 }); q.blob(x, 0, 2.5, 2.5, 5, 21, iron(hex('565c5d')), { id: 2, gloss: 0.6 }); }
+  for (const s of [-1, 1]) line(q, Array.from({ length: 13 }, (_, i) => { const u = i / 12; return [s * 44 * u, 2.6 * Math.sin(u * Math.PI) - 0.4, 24 - 7 * Math.sin(u * Math.PI)] as const; }), 1.9, hex('9a8759'));
+  for (const x of [-44, 0, 44]) q.blob(x, 0, 3.1, 3.1, 24, 3, steel, { id: 3, gloss: 0.8 });
+  line(q, [[44, 0, 22], [48, 3, 12], [50, 6, 1]], 1.4, hex('9a8759'));
+  return q;
+}
 /** Shared by both of the company's barges. Everything the river side of faces -y. */
 export const pieces: Record<string, Clay> = {
   deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(),
   bgBits: bitts(false), bgBitsTied: bitts(true), bgRope: coil(), bgTire: fender(), bgHatch: hatchCover(), bgCabin: cabinRoof(), bgSweep: sweep(), bulkhead0: bulkhead(0), bulkhead1: bulkhead(1), bulkhead2: bulkhead(2), cabinPost: cabinPost(), nameboard: nameboard(), breach: breach(), silt0: silt(0), silt1: silt(1),
-  bgBow: halved(hullEnd('bow', HULL.bow, HULL.half)), bgStern: halved(hullEnd('stern', HULL.stern, HULL.half)), escBow: halved(hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half)), escStern: halved(hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half)), bulwark: bulwark(), gangPost: gangPost(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
+  bgBow: halved(hullEnd('bow', HULL.bow, HULL.half)), bgStern: halved(hullEnd('stern', HULL.stern, HULL.half)), escBow: halved(hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half)), escStern: halved(hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half)), bulwark: bulwark(), gangPost: gangPost(), gangplank: gangplank(), manrope: manrope(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
 };
