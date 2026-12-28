@@ -92,5 +92,7 @@ export function blockDistance(b: Block, x: number, y: number) {
 }
 /** Things with a front, which has to point the other way in a mirrored place. */
 export const FRONTED: ReadonlySet<string> = new Set(['stairs', 'hullBow', 'hullStern', 'hold', 'derrick', 'jib', 'rudder', 'tiller']);
-/** Things drawn with an outer side, such as the edge of a dock. Mirrored, their ends change places but the same side still faces out. */
-export const SIDED: ReadonlySet<string> = new Set(['bulwark', 'wale', 'headlog', 'gutter', 'dockEdge', 'tyre', 'nameboard']);
+/** Things drawn with an outer side, such as the edge of a dock, by what they are or what they are drawn as. Mirrored, their ends change places but the same side still faces out. */
+export const SIDED: ReadonlySet<string> = new Set(['bulwark', 'dockEdge', 'tyre', 'nameboard', 'ribband', 'grave', 'rib', 'ribFar']);
+/** Whether a thing keeps its outer side when the map is flipped. */
+export const sided = (o: { kind: string; look?: string }) => SIDED.has(o.look ?? o.kind);

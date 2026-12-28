@@ -7,7 +7,7 @@ import { raise } from './lofts';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
 import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
-import { FIELD, SWELL, SIDED, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap } from './world';
+import { FIELD, SWELL, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap, sided } from './world';
 
 export interface Link { a: string; b: string; pts: Pt[]; /** From middle to middle, before trimming. */ whole?: Pt[]; r: number; road: boolean; open: boolean; gate?: Gate }
 /** Everything known about a map while it is being made, for the checks to look at. */
@@ -284,7 +284,10 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     });
     const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(0, k - 1)], a = Math.atan2(q.y - o.y, q.x - o.x);
     if (land.streams.some((s) => nearest(s.pts, p).d < s.r + 26) && !land.pools.some((l) => oval(l, p, noise) < 20)) {
-      paint.push({ x: p.x, y: p.y, hw: 6.2, hh: 47, a, c: [0.24 + rng.range(-0.03, 0.03), 0.18, 0.12] });
+      const c = [0.24 + rng.range(-0.03, 0.03), 0.18, 0.12] as const;
+      if (!pack.planks) paint.push({ x: p.x, y: p.y, hw: 6.2, hh: 47, a, c });
+      // Laid first, so it passes under any deck it meets.
+      else paint.unshift({ x: p.x, y: p.y, hw: 47, hh: 6.2, a: a + Math.PI / 2, c, boards: true, look: pack.planks });
       each(p.x, p.y, 50, 50, (i, x, y) => { if (Math.hypot(x - p.x, y - p.y) < 46) { hard[i] = 1; wet[i] = 0; swift[i] = 0; walk[i] = 1; if (dry) dry[i] = 1; } });
     }
   });
@@ -581,8 +584,8 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
   for (const g of map.gates) g.blocks.forEach((b) => turn(b));
   for (const u of uppers) for (const list of [u.blocks, u.paint, u.lamps, u.decor]) for (const o of list) turn(o);
   // Whatever has a front has to be turned round too, or a mirrored truck faces backwards.
-  if (fx) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined && !SIDED.has(d.kind)) d.a += Math.PI;
-  if (fy) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined && SIDED.has(d.kind)) d.a += Math.PI;
+  if (fx) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined && !sided(d)) d.a += Math.PI;
+  if (fy) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined && sided(d)) d.a += Math.PI;
   for (const l of links) l.pts = l.pts.map((p) => ({ x: fx ? map.w - p.x : p.x, y: fy ? map.h - p.y : p.y }));
   for (const s of sites) turn(s);
   const t = map.terrain!, flip = <A extends Float32Array | Uint8Array>(f: A, wide: number) => {

@@ -40,36 +40,6 @@ function deck(seed: number) {
   for (let k = 0; k < 4; k++) { const x = d.in(-30, 24), y = d.in(-5, 5); q.crease(x, y, x + d.in(3, 12), y + d.in(-2, 2), 0.35, -0.25, 1, hex('8a7455'), 0.4); }
   return q;
 }
-/** A length of hull side: a rubbing strake outside, riveted plate, and a flat iron cap. The river is toward -y. Repeats end to end, every 58. */
-function wale(seed: number) {
-  const q = new Clay(62, 15), d = new Dice(1110 + seed);
-  q.limb(-31, -3.6, 3, 0, 31, -3.6, 3, 0, (x, y, t) => dim(grain(hex('33271c'), seed + 7)(x, y, t), 0.55 + t.dome * 0.5), { id: 1, rough: 1, round: 0.9 });
-  q.slab(0, 1.4, 31, 4.6, 0, 8, 1, redLead(seed), { id: 2, gloss: 0.3, rough: 0.5 });
-  q.slab(0, 0, 31, 2.1, 8, 2.4, 0.8, (x, y, t) => dim(mix(hex('42474a'), RUST, smooth(0.4, 0.6, fbm(x * 0.12 + seed * 9, y * 0.3))), 0.6 + noise(x * 0.9, y) * 0.3 + t.dome * 0.3), { id: 3, gloss: 0.4 });
-  for (let x = -26.1; x < 30; x += 5.8) rivet(q, x, 4, 7.6, 0.75);
-  if (seed) q.slab(6, 1.4, 1.4, 4.6, 7.6, 1.2, 0.5, redLead(seed + 4), { id: 2, gloss: 0.3 });
-  const at = d.in(-22, 14); q.crease(at, 1, at + 6, 4.6, 1.6, -1.8, 2, hex('23160e'), 0.5);
-  for (let k = 0; k < 10; k++) { const x = d.in(-29, 29); q.limb(x, -5, 0.5, 1.4, x + d.in(-2, 2), -6.8, 0.2, 0.4, dim(hex('46502c'), d.in(0.5, 1))); }
-  return q;
-}
-/** Where two sides of the hull meet: a plated corner with a fairlead through it. The corner points to -x -y. */
-function hullCorner() {
-  const q = new Clay(34, 34);
-  q.slab(0, 0, 14.6, 14.6, 0, 9, 4, redLead(8), { id: 1, gloss: 0.4, rough: 0.5 }); q.slab(-1, -1, 12, 12, 9, 3, 3.4, (x, y, t) => dim(mix(hex('42474a'), RUST, smooth(0.42, 0.6, fbm(x * 0.2 + 4, y * 0.2))), 0.62 + t.dome * 0.4), { id: 2, gloss: 0.6 });
-  q.all((i, x, y) => { const r = Math.hypot((x + 1) / 1.5, y + 1); if (q.z[i] < 0 || r > 5.4) return; if (r < 3.4) { q.z[i] = 1; q.rgb.set(hex('060606'), i * 3); q.gloss[i] = 0; } else { q.z[i] = 13.6 - Math.abs(r - 4.4); q.rgb.set(dim(hex('55585a'), 0.9), i * 3); q.gloss[i] = 0.9; q.id[i] = 3; } });
-  for (let k = 0; k < 4; k++) for (const [x, y] of [[-9 + k * 6, 9.5], [9.5, -9 + k * 6]] as const) rivet(q, x, y, 11.6);
-  return q;
-}
-/** The square end of the hull: one great timber, iron-strapped and beaten by every landing it ever made. -y is outboard. */
-function headlog(seed: number) {
-  const q = new Clay(76, 30), d = new Dice(1125 + seed);
-  q.slab(0, 0, 38.4, 12, 0, 11, 4, (x, y, t) => dim(mix(grain(hex('4d3a28'), 21 + seed)(x, y, t), TARRED, smooth(0.45, 0.7, fbm(x * 0.08 + seed * 4, y * 0.2)) * 0.7), 0.75 + t.dome * 0.3), { id: 1, rough: 1 });
-  for (let k = 0; k < 5; k++) { const x = d.in(-34, 14), y = d.in(-8, 9); q.crease(x, y, x + d.in(12, 24), y + d.in(-1, 1), 0.6, -1.8, 1, hex('100b08'), 0.85); }
-  // The outer edge is crushed and hairy.
-  for (let k = 0; k < 40; k++) { const x = d.in(-37, 37); q.limb(x, -10.4, 0.8, 6, x + d.in(-3, 3), -12.6 + d.in(-1.4, 1), 0.2, 3, dim(hex('8a7150'), d.in(0.5, 1))); }
-  for (const x of [-19, 19]) { q.slab(x, 0, 3.6, 12.6, 8, 4, 0.8, iron(hex('3b3f41')), { id: 2, gloss: 0.4 }); for (const y of [-8.6, 0, 8.6]) rivet(q, x, y, 11.8, 1.3); }
-  return q;
-}
 /** A pair of iron mooring bitts with a line made fast in turns round them. */
 function bitts(tied: boolean) {
   const q = new Clay(52, 30);
@@ -320,7 +290,7 @@ function derrick() {
 }
 /** Shared by both of the company's barges. Everything the river side of faces -y. */
 export const pieces: Record<string, Clay> = {
-  deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(), bgWale: wale(0), bgWale1: wale(1), bgCorner: hullCorner(), bgHead: headlog(0), bgHead1: headlog(1),
+  deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(),
   bgBits: bitts(false), bgBitsTied: bitts(true), bgRope: coil(), bgTire: fender(), bgHatch: hatchCover(), bgCabin: cabinRoof(), bgSweep: sweep(), bulkhead0: bulkhead(0), bulkhead1: bulkhead(1), bulkhead2: bulkhead(2), cabinPost: cabinPost(), nameboard: nameboard(), breach: breach(), silt0: silt(0), silt1: silt(1),
   bgBow: hullEnd('bow', HULL.bow, HULL.half), bgStern: hullEnd('stern', HULL.stern, HULL.half), escBow: hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half), escStern: hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half), bulwark: bulwark(), gangPost: gangPost(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
 };

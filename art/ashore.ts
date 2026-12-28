@@ -90,12 +90,8 @@ function abutment() {
   mossy(q, 41, 0.36);
   return q;
 }
-/** The top edge of a lock wall. The water is toward -y. Repeats every 56. */
-function coping() { const q = new Clay(60, 26), d = new Dice(1361); for (const [x, w] of [[-15, 14.4], [15, 14.6]] as const) q.slab(x, 1, w, 9.6, 0, 9 + d.in(-1, 1), 1.8, (px, py) => dim(hex('5a5850'), 0.55 + fbm(px * 0.3 + x, py * 0.3) * 0.65), { id: 1, rough: 1.4 }); for (let k = 0; k < 26; k++) { const x = d.in(-29, 29); q.limb(x, -8, 0.7, 3, x + d.in(-2, 2), -11.6, 0.2, 0.5, dim(hex('3f4a28'), d.in(0.5, 1.1))); } mossy(q, 43, 0.34); return q; }
 /** A lock gate leaf from above: planked, iron-strapped, water weeping through it. Fills 60 by 14. */
 function lockLeaf() { const q = new Clay(70, 26), d = new Dice(1365); q.slab(0, 0, 32, 7, 0, 22, 1.4, wet(71, hex('453a2b')), { id: 1, rough: 1 }); q.slab(0, 0, 32, 3, 22, 4, 0.8, wet(72, hex('5a4c38')), { id: 2, rough: 0.6 }); for (const x of [-26, -9, 9, 26]) { q.slab(x, 0, 2.2, 7.6, 20, 7, 0.6, dull, { id: 3, gloss: 0.4 }); rivet(q, x, -5, 26, 1); rivet(q, x, 5, 26, 1); } for (let k = 0; k < 24; k++) { const x = d.in(-30, 30), s = d.next() < 0.5 ? -1 : 1; q.limb(x, s * 6, 0.7, 6, x, s * d.in(8, 12), 0.2, 0.5, dim(hex('3f4a28'), d.in(0.6, 1.1))); } return q; }
-/** The long arm that swings a lock gate. */
-function balance() { const q = new Clay(168, 24); q.limb(-80, 0, 6, 10, 80, 0, 8.6, 10, wet(74, hex('5c4f3a')), { id: 1, rough: 1, round: 0.6 }); q.paint((x, y, c) => x > 58 ? mix(c, hex('8d8873'), 0.75 - smooth(0.45, 0.62, fbm(x * 0.2, y * 0.3)) * 0.6) : undefined); for (const x of [-72, -30, 40]) { q.slab(x, 0, 2.4, 8.6, 12, 4.4, 0.6, dull, { id: 2, gloss: 0.4 }); rivet(q, x, 0, 16.4, 1.4); } for (let k = 0; k < 3; k++) q.crease(-50 + k * 34, -2 + k * 2, -26 + k * 34, -1 + k, 0.6, -1.6, 1, hex('110d09'), 0.85); return q; }
 
 // --- boatyard ---
 /** The head of a hull rib where it stands up from the keel, chalked and clamped. Inboard is +y. */
@@ -142,22 +138,13 @@ function grave(seed: number) {
 function mound(open: boolean) {
   const q = new Clay(46, 84), d = new Dice(1421);
   q.all((i, x, y) => { const m = Math.max(Math.abs(x) / 17, Math.abs(y) / 36) + (fbm(x * 0.1 + 3, y * 0.1) - 0.5) * 0.36; if (m > 1.08) return; const rim = smooth(0.62, 0.8, m), n = fbm(x * 0.25, y * 0.25);
-    q.z[i] = open ? (m < 0.72 ? 0.2 : 4 * (1 - Math.abs(m - 0.88) / 0.22) + n * 2) : 3.4 * smooth(1.08, 0.6, m) + n * 2; q.rgb.set(dim(open && m < 0.78 ? mix(hex('050505'), hex('1d150e'), rim) : mix(hex('2f2519'), hex('43352a'), n), 0.95), i * 3); q.gloss[i] = open && m < 0.7 ? 0.5 : 0.12; });
+    q.z[i] = open ? (m < 0.72 ? 0.2 : 4 * (1 - Math.abs(m - 0.88) / 0.22) + n * 2) : 6 * smooth(1.08, 0.5, m) + n * 2; q.rgb.set(dim(open && m < 0.78 ? mix(hex('050505'), hex('1d150e'), rim) : mix(hex('4a3a26'), hex('6a5640'), n), 0.95), i * 3); q.gloss[i] = open && m < 0.7 ? 0.5 : 0.12; });
   if (open) for (let k = 0; k < 4; k++) q.slab(-8 + k * 5.2, d.in(-3, 3), 2.2, d.in(16, 26), 0.6, 1.4, 0.5, dim(hex('3a2c1d'), 0.6), { id: 2 }, d.in(-0.08, 0.08));
   for (let k = 0; k < 40; k++) { const s = d.next() < 0.5 ? -1 : 1, x = s * d.in(11, 18), y = d.in(-36, 36), a = d.in(0, TAU); q.limb(x, y, 0.5, 1.4, x + Math.cos(a) * 4, y + Math.sin(a) * 4, 0.15, 4, dim(hex('4b4c2a'), d.in(0.5, 1.1))); }
   return q;
 }
 /** A strip of aisle carpet, gone to threads. Repeats every 80. */
 function aisle() { const q = new Clay(84, 40), d = new Dice(1431); q.all((i, x, y) => { const e = Math.abs(y) - 15.4 - noise(x * 0.5, y > 0 ? 3 : 8) * 2.4; if (e > 0 || fbm(x * 0.09 + 5, y * 0.1) > 0.66) return; const band = Math.abs(Math.abs(y) - 11.6) < 1.1; q.z[i] = 1 + noise(x * 0.3, y * 0.3) * 1.2; q.rgb.set(dim(band ? hex('7a6a3e') : mix(hex('4a1c1a'), hex('2f1a17'), smooth(0.4, 0.7, fbm(x * 0.07, y * 0.14))), 0.7 + noise(x * 2, y * 2) * 0.35), i * 3); }); for (let k = 0; k < 24; k++) { const x = d.in(-40, 40), s = d.next() < 0.5 ? -1 : 1; q.limb(x, s * 15, 0.4, 0.8, x + d.in(-2, 2), s * d.in(16, 19), 0.2, 0.4, hex('4a1c1a')); } return q; }
-/** The bell in its frame, hung over the tower room. */
-function bell() {
-  const q = new Clay(110, 70), wood = wet(110, hex('5a4730'));
-  for (const s of [-1, 1]) q.slab(0, s * 25, 53, 4.4, 0, 9, 1, wood, { id: 1, rough: 0.8 }); for (const s of [-1, 1]) q.slab(s * 40, 0, 4, 30, 2, 9, 1, (x, y, t) => wood(y, x, t), { id: 2, rough: 0.8 });
-  const bronze: Fill = (x, y, t) => dim(mix(hex('6d5a30'), hex('3f5a4a'), smooth(0.4, 0.62, fbm(x * 0.12 + 2, y * 0.12))), 0.5 + t.dome * 0.5 + noise(x, y) * 0.1);
-  q.blob(0, 0, 23, 23, 0, 12, bronze, { id: 3, gloss: 0.5 }); q.blob(0, 0, 16, 16, 9, 12, bronze, { id: 4, gloss: 0.6 }); q.blob(0, 0, 7, 7, 20, 5, bronze, { id: 5, gloss: 0.6 }); q.limb(0, -28, 3.4, 22, 0, 28, 3.4, 22, black, { id: 6, gloss: 0.4 }); for (const s of [-1, 1]) rivet(q, 0, s * 25, 25, 2);
-  line(q, [[8, 20, 20], [15, 26, 12], [20, 33, 4]], 1.2);
-  return q;
-}
 
 // --- drying yard, street, boom ---
 /** Boards stacked to dry on cross sticks, under tin held down with stones. Fills 116 by 48. */
@@ -175,9 +162,9 @@ function chain() { const q = new Clay(44, 10); for (let k = 0; k < 9; k++) { con
 /** What the river left behind: boards, a bottle, reeds, a drowned hat. */
 function flotsam(seed: number) { const q = new Clay(84, 56), d = new Dice(1450 + seed); for (let k = 0; k < 60; k++) { const x = d.in(-34, 34), y = d.in(-18, 18) * (1 - (x / 44) ** 2), a = d.in(-0.6, 0.6), l = d.in(3, 9); q.limb(x - Math.cos(a) * l, y - Math.sin(a) * l, 0.6, 0.6, x + Math.cos(a) * l, y + Math.sin(a) * l, 0.3, 0.8, dim(k % 4 ? hex('6b6038') : hex('3f4526'), d.in(0.5, 1))); } for (let k = 0; k < 3; k++) q.slab(d.in(-24, 24), d.in(-10, 10), d.in(10, 18), d.in(2, 3.6), 1, 1.8, 0.6, wet(130 + k, hex('5d4f38')), { id: 2 + k, rough: 0.6 }, d.in(-0.7, 0.7)); if (seed) { q.blob(12, 6, 7.4, 6.4, 1, 1.4, hex('2d2a22'), { id: 6, rough: 0.6 }); q.blob(12, 6, 4, 3.4, 2, 3, hex('38342a'), { id: 7 }); } else q.limb(-12, 6, 2, 1.4, -3, 8, 1.4, 1.4, (x, y, t) => dim(hex('2f4a34'), 0.5 + t.dome * 0.8), { gloss: 1, id: 6 }); return q; }
 
-const LIME = hex('6f6c5c'), BLUE = hex('3c4d56'), OXIDE = hex('55312a');
+const LIME = hex('8a866e'), BLUE = hex('3a5a6c'), OXIDE = hex('6e3226');
 export const pieces: Record<string, Clay> = {
   brick0: brick(0), brick1: brick(1), brickPost: brickPost(), clapLime: clap(0, LIME), clapLime1: clap(1, LIME), clapBlue: clap(2, BLUE), clapRed: clap(4, OXIDE), clapPostLime: clapPost(LIME), clapPostBlue: clapPost(BLUE), clapPostRed: clapPost(OXIDE), fieldstone0: fieldstone(0), fieldstone1: fieldstone(1), stonePost: stonePost(),
-  rack0: rack(0), rack1: rack(1), rack2: rack(2), handTruck: handTruck(), pump: pump(), abutment: abutment(), coping: coping(), lockLeaf: lockLeaf(), balance: balance(), ribHead: ribHead(), floorTimber: floorTimber(), strake: strake(), skiff0: skiff(0), skiff1: skiff(1), skiff2: skiff(2), oars: oars(), tarPot: tarPot(),
-  flag0: flag(0), flag1: flag(1), flag2: flag(2), pew0: pew(0), pew1: pew(1), grave0: grave(0), grave1: grave(1), grave2: grave(2), mound: mound(false), openGrave: mound(true), aisle: aisle(), bell: bell(), stack0: stack(0), stack1: stack(1), stack2: stack(2), chain: chain(), flotsam0: flotsam(0), flotsam1: flotsam(1),
+  rack0: rack(0), rack1: rack(1), rack2: rack(2), handTruck: handTruck(), pump: pump(), abutment: abutment(), lockLeaf: lockLeaf(), ribHead: ribHead(), floorTimber: floorTimber(), strake: strake(), skiff0: skiff(0), skiff1: skiff(1), skiff2: skiff(2), oars: oars(), tarPot: tarPot(),
+  flag0: flag(0), flag1: flag(1), flag2: flag(2), pew0: pew(0), pew1: pew(1), grave0: grave(0), grave1: grave(1), grave2: grave(2), mound: mound(false), aisle: aisle(), stack0: stack(0), stack1: stack(1), stack2: stack(2), chain: chain(), flotsam0: flotsam(0), flotsam1: flotsam(1),
 };
