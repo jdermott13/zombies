@@ -175,9 +175,13 @@ export class View {
         }
         break;
       case 'burst':
-        camera.kick(Math.atan2(p.y - e.y, p.x - e.x), Math.max(0, 6 - dist(e) / 60));
-        for (let a = 0; a < TAU; a += 0.7) this.spray(e.x, e.y, a, 5);
-        for (let i = 0; i < 9; i++) this.fling(e.x, e.y, i * 0.7, GORE[i % 3], rand(0.5, 1.3));
+        camera.kick(Math.atan2(p.y - e.y, p.x - e.x), Math.max(0, 9 - dist(e) / 45));
+        if (dist(e) < 260) this.freeze = Math.max(this.freeze, 0.05);
+        for (let a = 0; a < TAU; a += 0.35) this.spray(e.x, e.y, a, 6);
+        // Long splashes thrown outward from where it lay, over one wide pool.
+        for (let i = 0; i < 7; i++) { const a = i * 0.9 + rand(-0.25, 0.25), d = rand(30, 44); this.drops.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d, hw: 0, hh: 0, a, c: BLOOD, art: i % 2 ? 'burst0' : 'burst1', size: rand(0.8, 1.25) }); }
+        this.drops.push({ x: e.x, y: e.y, hw: 0, hh: 0, a: rand(0, TAU), c: BLOOD, art: 'pool0', size: 1.5 });
+        for (let i = 0; i < 20; i++) { this.fling(e.x, e.y, i * 0.32, GORE[i % 3], rand(0.45, 1.5)); const b = this.gibs[this.gibs.length - 1], hard = rand(1, 1.7); b.vx *= hard; b.vy *= hard; }
         break;
       case 'death': sound.voice('listener', 0, 0); break;
       case 'floor': camera.snap(p.x, p.y); this.fog = BURIED; break;

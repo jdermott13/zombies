@@ -6,7 +6,7 @@ import { BUILDS, Frame, PersonRig, drawLying, drawPerson, type Doing, type Lay, 
 import type { Foe } from './game';
 import type { Look } from './looks';
 import { ease, mix, type Pt } from './motion';
-import { BURST, LURK, hook, lying, type Hook } from './river';
+import { BURST, GRIP, LURK, hook, lying, type Hook } from './river';
 
 type Sounds = Pick<Look, 'voice' | 'coil'>;
 type Make = (kind: Person, sounds: Sounds, make?: () => PersonRig) => Look<PersonRig>;
@@ -50,12 +50,21 @@ class HookerRig extends PersonRig {
     super.update(dt, f, { ...now, hands: hands(hook(f), now) });
   }
 }
-/** Two hands on a rope, one after the other: each reaches out, takes hold, and draws back past the hip. */
-const over = (t: number): Pt => { const k = (t % 1 + 1) % 1, pull = k < 0.6 ? ease(k / 0.6) : 1 - ease((k - 0.6) / 0.4); return { x: mix(35, 6, pull), y: mix(3, 15, pull) }; };
+/** Two hands on a rope, one after the other. A hand takes hold as far out as it can, draws straight back to the hip, lets go, and comes round wide for the next hold. */
+const over = (t: number, side: number): Pt => {
+  const k = (t % 1 + 1) % 1;
+  if (k < GRIP.pull) { const p = ease(k / GRIP.pull); return { x: mix(42, 3, p), y: mix(1, side * 11, p * p) }; }
+  const o = ease((k - GRIP.pull) / (1 - GRIP.pull)), wide = Math.sin(o * Math.PI);
+  return { x: mix(3, 42, o), y: mix(side * 11, 1, o) + side * wide * 15 };
+};
+/** Whether a hand has hold of the rope. */
+const holds = (t: number) => (t % 1 + 1) % 1 < GRIP.pull;
+/** Which hands have hold of it, so many seconds into a haul. */
+export const grips = (t: number) => [holds(t * GRIP.rate), holds(t * GRIP.rate + 0.5)] as const;
 function hands(m: Hook, now: Doing): readonly [Pt, Pt] | undefined {
   if (m.phase === 'whirl') return [{ x: 27, y: -9 }, { x: 9 + Math.cos(spin(m)) * 3, y: 20 + Math.sin(spin(m)) * 3 }];
   if (m.phase === 'fly') return [{ x: 14, y: -22 }, { x: 38, y: 4 }];
-  if (m.phase === 'haul' || (m.phase === 'reel' && m.far > 0)) { const l = over(m.t * 1.75), r = over(m.t * 1.75 + 0.5); return [{ x: l.x, y: -l.y }, r]; }
+  if (m.phase === 'haul' || (m.phase === 'reel' && m.far > 0)) return [over(m.t * GRIP.rate, -1), over(m.t * GRIP.rate + 0.5, 1)];
   return now.leap || now.coil > 0 ? undefined : [{ x: 16, y: -13 }, { x: 19, y: 18 }];
 }
 /** Where the hook is on its circle, from straight ahead. It ends a quarter turn short of the throw. */
@@ -77,11 +86,20 @@ function drawHook(gfx: Renderer, x: number, y: number, f: Foe, rig: PersonRig, t
     rope(gfx, right, p, 40, tint, 0, 0); iron(gfx, p, a + 0.5, 41, tint);
     if (f.arms[0]) rope(gfx, left, right, 14, tint, 5, 0);
   } else if (m.far > 0 && m.phase !== 'walk') {
-    const end = { x: x + Math.cos(m.a) * m.far, y: y + Math.sin(m.a) * m.far }, taut = m.phase === 'haul', from = m.phase !== 'fly' && f.arms[0] && rig.hands[0].x > rig.hands[1].x ? left : right;
+    const end = { x: x + Math.cos(m.a) * m.far, y: y + Math.sin(m.a) * m.far }, taut = m.phase === 'haul', pulling = m.phase !== 'fly' && f.arms[0], first = pulling && holds(m.t * GRIP.rate) && (!holds(m.t * GRIP.rate + 0.5) || rig.hands[0].x > rig.hands[1].x), from = first ? left : right, back = first ? right : left;
     rope(gfx, from, taut ? { x: end.x - Math.cos(m.a) * 17, y: end.y - Math.sin(m.a) * 17 } : end, taut ? 30 : 11, tint, taut ? 0.4 : m.phase === 'fly' ? 5 * (1 - m.far / 400) : 3, rig.time);
     iron(gfx, { x: end.x - Math.cos(m.a) * (taut ? 19 : 4), y: end.y - Math.sin(m.a) * (taut ? 19 : 4) }, m.a, taut ? 46 : 14, tint);
-    // What he has drawn in falls in loops at his feet.
-    if (taut) for (let i = 0; i < 3; i++) rope(gfx, body.at({ x: 2 + i * 4, y: 24 }), body.at({ x: -8 + i * 3, y: 30 - i * 2 }), 1, tint, 4, i);
+    if (pulling) {
+      // Past the hand that pulls it goes through the other, or straight to his hip, and what he has drawn in piles up beside him.
+      const hip = body.at({ x: -2, y: 15 }), both = grips(m.t).every(Boolean), much = taut ? Math.min(6, m.t * 5) : 6 * Math.min(1, m.far / 60);
+      if (both) rope(gfx, from, back, 13, tint, 0.6, 0);
+      rope(gfx, both ? back : from, hip, 6, tint, 1.2, 0);
+      if (much > 0.4) {
+        const at = (n: number) => { const a = n * 0.62 + f.trait * 6, r = (6.5 + 2.6 * Math.sin(n * 0.37 + f.trait * 9)) * Math.min(1, 0.5 + much / 6); return body.at({ x: -7 + Math.cos(a) * r * 1.25 + Math.sin(n * 0.11) * 3, y: 30 + Math.sin(a) * r }); };
+        rope(gfx, hip, at(0), 4, tint, 2, 1);
+        for (let n = 0; n < much * 10; n++) rope(gfx, at(n), at(n + 1), 0.6 + n * 0.05, tint, 0, 0);
+      }
+    }
   } else {
     iron(gfx, right, f.a + rig.twist.x + 0.5 + Math.sin(rig.time * 1.7 + f.trait * 9) * 0.12, 15, tint);
     if (f.arms[0]) rope(gfx, left, right, 9, tint, 6, f.trait);

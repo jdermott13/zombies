@@ -21,6 +21,11 @@ export const bend = (gfx: Renderer, art: Art, a: { x: number; y: number }, b: { 
   const { w, h } = half(art);
   gfx.limb(RECT[art], a.x, a.y, b.x, b.y, c.x, c.y, h * size * (flip ? -1 : 1), (from + w) / (2 * w), (to + w) / (2 * w), z, tint[0], tint[1], tint[2]);
 };
+/** A crosswise slice out of a drawing, `from` and `to` measured from its middle, laid down `long` pixels long. Many in a row bend one drawing along any curve. */
+export const slice = (gfx: Renderer, art: Art, x: number, y: number, a: number, from: number, to: number, long: number, wide: number, z: number, tint: Tint) => {
+  const [u, v, u2, v2] = RECT[art], { w, h } = half(art), at = (d: number) => u + (u2 - u) * (d + w) / (2 * w);
+  gfx.sprite([at(from), v, at(to), v2], x, y, long / 2, h * wide, a, z, tint[0], tint[1], tint[2]);
+};
 /** A length cut from the left end of a piece, for floorboards that stop at a wall. */
 export const cut = (gfx: Renderer, art: Art, x: number, y: number, a: number, hw: number, hh: number, share: number, tint: Tint) => {
   const [u, v, u2, v2] = RECT[art];

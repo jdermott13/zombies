@@ -6,7 +6,8 @@ import { HeronRig, RatRig, heronHead } from '../src/game/beastview';
 import { Game, idle, type Commands, type Event, type Foe } from '../src/game/game';
 import { CROWD, INFECTED, type Kind } from '../src/game/infected';
 import { LOOKS } from '../src/game/looks';
-import { BURST, LURK, River, THROW, hook, lurk, lying } from '../src/game/river';
+import { BURST, LURK, River, THROW, apart, hook, lurk, lying } from '../src/game/river';
+import { grips } from '../src/game/riverview';
 import { generate } from '../src/map/generate';
 import type { WorldMap } from '../src/map/world';
 import { landing } from '../src/maps/landing';
@@ -102,6 +103,12 @@ describe('the Hooker-on', () => {
     expect(t).toBeGreaterThan(0.9);
     for (let i = 0; i < 60; i++) g.update(STEP, idle());
     expect(g.player.hp).toBe(hp);
+  });
+  it('hauls hand over hand, with a hand always on the rope', () => {
+    const l = Array.from({ length: 120 }, (_, i) => grips(i / 60)), taken = [0, 0];
+    for (const [i, h] of l.entries()) { expect(h[0] || h[1]).toBe(true); if (i) for (const k of [0, 1]) if (h[k] && !l[i - 1][k]) taken[k]++; }
+    expect(taken[0]).toBeGreaterThan(1);
+    expect(Math.abs(taken[0] - taken[1])).toBeLessThan(2);
   });
   it.each(['a bullet', 'his arm gone', 'a corner'])('lets go at %s', (what) => {
     const { g, f } = caught();
@@ -223,6 +230,8 @@ describe('on the river landing', () => {
         lurk(f, g);
         if (!lying(f)!.under) continue;
         lay++;
+        // Nothing that people built anywhere near it, from its head to its feet.
+        for (const d of [-54, 0, 40]) expect(apart(g.arena.map, f.x + Math.cos(f.a) * d, f.y + Math.sin(f.a) * d)).toBeGreaterThan(LURK.apart);
         for (let i = 0; i < 30; i++) { g.update(STEP, idle()); g.foes = [f]; }
         expect(lying(f)!.under).toBe(true);
         const was = { ...g.player };
