@@ -1,7 +1,7 @@
 import type { Rng } from '../core/math';
 import { TAU } from '../core/math';
 import { FIELD, type Block, type Pt } from '../map/world';
-import { desk, turned, type Clues, type Find, type Spot, type Story } from './clues';
+import { APART, desk, turned, type Clues, type Find, type Spot, type Story } from './clues';
 import type { Game } from './game';
 
 export const BILLS = ['bill0', 'bill1', 'bill2'] as const;
@@ -76,7 +76,9 @@ function hill(c: Clues, rng: Rng) {
   for (const t of c.within(s, 'table').map((b) => ({ b, k: rng.next() })).sort((p, q) => p.k - q.k).map((p) => p.b)) {
     const spot = beside(c, t, 13, 20);
     if (!spot) continue;
-    c.things.push({ art: 'linen', x: t.x, y: t.y, a: (t.a ?? 0) + Math.PI / 2 + rng.range(-0.2, 0.2), z: 18, sx: 0.8, look: 'cloth' });
+    // Offered from all round the table, or only from its clear side when another find lies near.
+    const near = c.things.some((q) => q.look && Math.hypot((q.at ?? q).x - t.x, (q.at ?? q).y - t.y) < APART);
+    c.things.push({ art: 'linen', x: t.x, y: t.y, a: (t.a ?? 0) + Math.PI / 2 + rng.range(-0.2, 0.2), z: 18, sx: 0.8, look: 'cloth', at: near ? spot.at : undefined });
     break;
   }
 }

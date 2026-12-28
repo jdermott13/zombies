@@ -28,7 +28,7 @@ export function remember(story: Story, g: Game) {
 export interface Thing extends Look { art: Art; x: number; y: number; a: number; z: number; over?: boolean; /** Offered for a closer look, from this spot. */ look?: Find; at?: { x: number; y: number } }
 const FIRST = 17, GROUP = 18, REACH = 46;
 /** Finds lie far enough apart that only one is ever in reach. */
-const APART = REACH * 2 + 8;
+export const APART = REACH * 2 + 8;
 /** How long the rope is held down. */
 const PULL = 1.7;
 export type Spot = { x: number; y: number };
