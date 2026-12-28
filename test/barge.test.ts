@@ -70,7 +70,7 @@ describe('the river under it', () => {
       expect(g.arena.tide).toBe(1);
       wait(r, 70);
     };
-    const high = run(1), { g } = high, { map } = g.arena, { free } = g.arena.footprint(), up = map.over!.floors[0], spot = [...free.keys()].map((i) => ({ x: (i % g.arena.cols + 0.5) * 20, y: (Math.floor(i / g.arena.cols) + 0.5) * 20, ok: free[i] })).find((q) => q.ok && loftAt(map, q) === up)!;
+    const high = run(1), { g } = high, { map } = g.arena, { free } = g.arena.footprint(), up = map.over!.floors[0], spot = [...free.keys()].map((i) => ({ x: (i % g.arena.cols + 0.5) * 20, y: (Math.floor(i / g.arena.cols) + 0.5) * 20, ok: free[i] })).find((q) => q.ok && loftAt(map, q) === up && map.over!.stairs.every((f) => Math.abs(f.x + up.dx - q.x) > 150))!;
     against(high, up, spot, -1);
     against(high, up, spot, 1);
     const r = run(1);
