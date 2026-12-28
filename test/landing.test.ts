@@ -86,6 +86,30 @@ describe('the flood', () => {
     expect(tried).toBeGreaterThan(30);
     expect(pinned / tried).toBeLessThan(0.85);
   }, 60000);
+  it.each(SEEDS)('leaves no dry patch without a way out that can be waded: seed %i', (seed) => {
+    const { map, arena } = make(seed), W = Math.floor(map.w / 10), H = Math.floor((map.over?.y ?? map.h) / 10), at = (i: number) => ({ x: (i % W + 0.5) * 10, y: (Math.floor(i / W) + 0.5) * 10 });
+    for (const shut of [true, false]) {
+      const free = new Uint8Array(W * H).fill(1);
+      for (const b of map.blocks) if (shut || !b.gate) {
+        const far = Math.hypot(b.hw, b.hh) + b.r + 12;
+        for (let y = Math.max(0, Math.floor((b.y - far) / 10)); y < Math.min(H, (b.y + far) / 10); y++) for (let x = Math.max(0, Math.floor((b.x - far) / 10)); x < Math.min(W, (b.x + far) / 10); x++) if (blockDistance(b, x * 10 + 5, y * 10 + 5) < 11.9) free[y * W + x] = 0;
+      }
+      /** Which stretch of ground each cell belongs to. */
+      const parts = () => {
+        const id = new Int32Array(W * H).fill(-1), ok = (i: number) => free[i] === 1 && arena.field('walk', at(i).x, at(i).y) >= 11.9, open = id.map((_, i) => ok(i) ? 1 : 0);
+        for (let s = 0; s < id.length; s++) if (open[s] && id[s] < 0) { const q = [s]; id[s] = s; for (const c of q) for (const o of [c - 1, c + 1, c - W, c + W]) if (open[o] && id[o] < 0) { id[o] = s; q.push(o); } }
+        return id;
+      };
+      const low = parts();
+      arena.setTide(1);
+      const high = parts();
+      arena.setTide(0);
+      const into = new Map<number, Map<number, number>>();
+      for (let i = 0; i < low.length; i++) if (low[i] >= 0 && high[i] >= 0) { const m = into.get(low[i]) ?? new Map(); m.set(high[i], (m.get(high[i]) ?? 0) + 1); into.set(low[i], m); }
+      const cut = [...into.values()].flatMap((m) => [...m].sort((a, b) => b[1] - a[1]).slice(1)).map(([i, n]) => `${n} cells at ${at(i).x},${at(i).y}`);
+      expect(cut, `shut ${shut}`).toEqual([]);
+    }
+  }, 30000);
   it('nobody can wade or dodge into high water', () => {
     const g = run(3), p = g.player, rng = new Rng(4), { arena } = g;
     g.calm = true;

@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { FIELD, SURGE, blockDistance, loftAt, type Block, type Gate, type WorldMap } from './world';
+import { FIELD, FORD, SURGE, blockDistance, loftAt, type Block, type Gate, type WorldMap } from './world';
 
 export const CELL = 20;
 const FAR = 0xffff;
@@ -118,7 +118,7 @@ export class Arena {
     return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + t.cols] * (1 - a) + f[k + t.cols + 1] * a) * b;
   }
   /**
-   * The land with a flood on it. Low ground the water has reached stops the player, and the rim of it can be waded.
+   * The land with a flood on it. Shallow stretches of it can be waded, and only the deep middle stops the player.
    * Infected wade through all of it, so high water never makes anywhere safe. `hard` only changes where logs float up.
    */
   private tidal(name: 'walk' | 'hard' | 'wet', x: number, y: number) {
@@ -127,7 +127,7 @@ export class Arena {
     if (name === 'hard') return Math.max(plain, raft);
     if (raft > 0 && name === 'wet') return 0;
     const deep = this.read(t.flood!, x, y) - (1 - this.level) * SURGE;
-    return name === 'walk' ? Math.max(Math.min(plain, -deep), raft) : Math.max(plain, clamp((deep + 26) / 60, 0, 1));
+    return name === 'walk' ? Math.max(Math.min(plain, FORD - deep), raft) : Math.max(plain, clamp((deep + 26) / 60, 0, 1));
   }
   get tide() { return this.level; }
   /** Raises or lowers a flood. Logs float up near its height, and stay up afterwards for as long as anyone is standing on them. */

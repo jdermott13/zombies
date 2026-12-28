@@ -6,7 +6,7 @@
  *                then everything see-through on top of it: smoke, fire, beams (see air.ts)
  *   3. present:  nearest-neighbour upscale to the screen
  */
-import { SURGE } from '../map/world';
+import { FORD, SURGE } from '../map/world';
 import { Air } from './air';
 
 export interface Light { x: number; y: number; radius: number; r: number; g: number; b: number; /** Throws shadows from everything further from it than this. */ clear?: number }
@@ -73,7 +73,7 @@ void main(){
   // Worn earth, water, undergrowth and rock, with their edges broken up so nothing looks drawn with a ruler.
   vec2 j=vec2(noise(w*.13),noise(w*.13+40.))-.5; vec4 g=texture(uLand,(w+j*16.)/uWorld);
   // High water: a brown rim that can be waded, then black water that can't.
-  if(uTide>0.){ float in_=(texture(uFlood,(w+j*16.)/uWorld).r*255.-${UNDER}.)-(1.-uTide)*${SURGE}.; g.g=max(g.g,in_<0.?.43*smoothstep(-26.,-4.,in_):mix(.43,.86,smoothstep(0.,12.,in_))); }
+  if(uTide>0.){ float in_=(texture(uFlood,(w+j*16.)/uWorld).r*255.-${UNDER}.)-(1.-uTide)*${SURGE}.; g.g=max(g.g,.43*smoothstep(-26.,-4.,in_)+.43*smoothstep(${FORD}.,${FORD + 12}.,in_)); }
   vec3 c=mix(vec3(.21,.17,.13),vec3(.165,.15,.105),m*(1.-g.r));
   c=mix(c,vec3(.27,.22,.165),g.r*.85); c=mix(c,vec3(.24,.24,.235),smoothstep(.3,1.,g.a)*.8); c*=.6+.8*a;
   float z=0., amp=2.2, wetness=0.;
@@ -229,7 +229,7 @@ precision highp float; in vec2 uv; layout(location=0) out vec4 surf; layout(loca
 uniform vec2 uRes,uCam,uWorld; uniform float uTide,uFade; uniform sampler2D uDecals,uLand,uFlood;
 void main(){
   vec2 w=floor(uCam+vec2(uv.x,1.-uv.y)*uRes)+.5; vec4 d=texture(uDecals,w/uWorld); if(d.a<.02||w!=clamp(w,vec2(0.),uWorld)) discard;
-  float g=texture(uLand,w/uWorld).g; if(uTide>0.) g=max(g,.8*smoothstep(-20.,8.,texture(uFlood,w/uWorld).r*255.-${UNDER}.-(1.-uTide)*${SURGE}.)); float a=d.a*(1.-.35*smoothstep(.05,.15,g))*(1.-.9*smoothstep(.55,.75,g)); vec3 c=d.rgb/d.a;
+  float g=texture(uLand,w/uWorld).g; if(uTide>0.){ float in_=texture(uFlood,w/uWorld).r*255.-${UNDER}.-(1.-uTide)*${SURGE}.; g=max(g,.43*smoothstep(-20.,8.,in_)+.4*smoothstep(${FORD}.,${FORD + 12}.,in_)); } float a=d.a*(1.-.35*smoothstep(.05,.15,g))*(1.-.9*smoothstep(.55,.75,g)); vec3 c=d.rgb/d.a;
   a*=uFade; surf=vec4(c,a); norm=vec4(.5,.5,c.r>c.g*2.2?.85:.15,a*.75);
 }`;
 
