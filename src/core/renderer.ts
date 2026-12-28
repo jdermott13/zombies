@@ -19,7 +19,11 @@ export interface Ground {
   stormy?: boolean;
   /** From this far down, everything is underground: bare rock with floors cut into it. */
   deep?: number;
+  /** The sheet of art that only this map needs. */
+  art?: string;
 }
+/** The baked art: one sheet that is always loaded, and one more at a time, `below` it on the same texture. */
+export interface Book { w: number; h: number; below: number; files(sheet: string): string[] }
 /** The weather over the yard, whose corner is `x`, `y`. Everything from 0 to 1, but for `slant`, how far rain leans as it falls, and `from`, the way lightning lies. */
 export interface Weather { x: number; y: number; rain: number; slant: number; flash: number; from: number }
 export interface Flashlight { x: number; y: number; angle: number; /** Off only when this is false. The faint light round whoever holds it stays. */ on?: boolean }
@@ -378,7 +382,10 @@ export class Renderer {
   /** An upper floor drawn over the rest: where in the queue it starts, where its own marks go, where it ends, its corner of the world, and how much of it shows. */
   private storey?: { from: number; flat: number; to: number; x: number; y: number; k: number };
   private painting = false;
+  private book?: Book;
+  /** The sheet that stays, and the one this map needs, which is missing while it loads. */
   private sheet: ImageBitmap[] = [];
+  private own?: { name: string; pages: ImageBitmap[] };
   private art: WebGLTexture[] = [];
   private stamps: number[] = [];
   private buf!: WebGLBuffer;
@@ -446,23 +453,48 @@ export class Renderer {
     const gl = this.gl;
     for (let i = 0; i < 6; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, n * FLOATS * 4 + i * 16);
   }
-  /** Loads the baked art: colour; facing and height; gloss, glow and coverage. */
-  async load(urls: string[]) {
-    this.sheet = await Promise.all(urls.map(async (u) => {
+  /** Loads the baked art, with what the map on screen needs. */
+  async load(book: Book) {
+    this.sheet = await this.pages(book.files('all'));
+    this.book = book;
+    this.hang();
+    await this.turn();
+  }
+  /** Whether everything this map is drawn with is there. Until then the last picture stays up, and nothing should move. */
+  get ready() { return !!this.book && (this.world.art === undefined || this.own?.name === this.world.art); }
+  /** One sheet's three layers: colour; facing and height; gloss, glow and coverage. */
+  private pages(urls: string[]) {
+    return Promise.all(urls.map(async (u) => {
       const got = await fetch(u);
       if (!got.ok) throw new Error(`missing art: ${u}`);
       return createImageBitmap(await got.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     }));
-    this.hang();
+  }
+  /** Turns to the sheet this map needs. */
+  private async turn() {
+    const { art: name } = this.world;
+    if (!this.book || this.ready || !name) return;
+    const pages = await this.pages(this.book.files(name));
+    // Another map may have been picked in the meantime, or this one twice.
+    if (this.world.art !== name || this.ready) { for (const p of pages) p.close(); return; }
+    for (const p of this.own?.pages ?? []) p.close();
+    this.own = { name, pages };
+    if (!this.lost) this.lay(pages, this.book.below);
+  }
+  /** Copies a sheet onto the texture, from a row down. */
+  private lay(pages: ImageBitmap[], y: number) {
+    const gl = this.gl;
+    pages.forEach((img, i) => {
+      gl.bindTexture(gl.TEXTURE_2D, this.art[i]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    });
   }
   private hang() {
     const gl = this.gl;
     for (const t of this.art) gl.deleteTexture(t);
-    this.art = (this.sheet.length ? this.sheet : [null, null, null]).map((img) => {
-      const t = this.texture(img?.width ?? 1, img?.height ?? 1, gl.LINEAR);
-      if (img) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      return t;
-    });
+    this.art = [0, 1, 2].map(() => this.texture(this.book?.w ?? 1, this.book?.h ?? 1, gl.LINEAR));
+    this.lay(this.sheet, 0);
+    if (this.own && this.book) this.lay(this.own.pages, this.book.below);
   }
   /** Loads a map, with the ground clean of any earlier run. */
   setGround(world: Ground) {
@@ -477,6 +509,7 @@ export class Renderer {
     this.tide = 0;
     gl.deleteFramebuffer(this.fbDecals);
     this.ground();
+    void this.turn();
   }
   private ground() {
     const gl = this.gl, { w, h, paint, land } = this.world, most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
@@ -600,7 +633,7 @@ export class Renderer {
 
   /** `fog` is how thick it hangs here, where 1 is usual. `thick`, from 0 to 1, is a bank of it closing in and cutting the light short. `sky` is how much of the night's own light gets in. */
   draw(camX: number, camY: number, time: number, flash: Flashlight, lights: Light[], fog = 1, thick = 0, sky = 1) {
-    if (this.lost) return;
+    if (this.lost || !this.ready) return;
     const gl = this.gl;
     gl.disable(gl.BLEND);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);

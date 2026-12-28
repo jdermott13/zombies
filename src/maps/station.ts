@@ -89,7 +89,7 @@ export function station(rng = new Rng(7), extra = 0): WorldMap {
   }
   for (let i = 0; i < 90; i++) { const top = rng.chance(0.5), side = rng.chance(0.4), x = side ? (top ? x1 - rng.range(8, 40) : x2 + rng.range(8, 40)) : rng.range(x1, x2), y = side ? rng.range(y1, y2) : top ? y1 - rng.range(8, 40) : y2 + rng.range(8, 40); if (Math.abs(y - road) > 104) p.dress('bush', x, y, rng.range(10, 19), rng.range(0, 6)); }
   return {
-    w, h, start: { x: 664, y: 606 }, blocks: p.blocks, stations: [], gates: [], decor: p.decor, paint: p.paint, lamps: p.lamps, terrain,
+    w, h, start: { x: 664, y: 606 }, blocks: p.blocks, stations: [], gates: [], decor: p.decor, paint: p.paint, lamps: p.lamps, terrain, art: 'station',
     places: [{ id: 'station', name: 'Weigh station', x: (x1 + x2) / 2, y: (y1 + y2) / 2, rx: 1200, ry: 1200, fog: 0.22 }],
   };
 }

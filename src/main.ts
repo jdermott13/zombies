@@ -14,7 +14,7 @@ import { Base, returned, type Page } from './base';
 import { EARLY, chosen, type Destination } from './base/places';
 import { Sheets, picked, practice } from './base/sheets';
 import { sample } from './maps/sample';
-import { artFiles } from './game/art';
+import { book } from './game/art';
 import { drawMap } from './mapview';
 import { View } from './game/view';
 import { Lab, ShopUi, effects } from './shopui';
@@ -234,7 +234,7 @@ function frame(now: number) {
   const ms = now - last;
   last = now;
   gfx.resize();
-  if (playing && innerWidth > innerHeight) {
+  if (playing && gfx.ready && innerWidth > innerHeight) {
     owed = Math.min(owed + ms / 1000, 0.1);
     while (owed >= STEP) { step(); owed -= STEP; }
   }
@@ -376,4 +376,4 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-round]')) b.addEve
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 mainMenu();
 if (import.meta.env.DEV || location.hash === '#test') Object.assign(globalThis, { test: () => ({ game, view }) });
-void gfx.load(artFiles).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));
+void gfx.load(book).then(() => requestAnimationFrame((t) => { last = t; frame(t); }));
