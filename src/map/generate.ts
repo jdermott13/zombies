@@ -8,7 +8,7 @@ import { raise } from './lofts';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
 import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
-import { FIELD, SWELL, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap } from './world';
+import { FIELD, SWELL, SIDED, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap } from './world';
 
 export interface Link { a: string; b: string; pts: Pt[]; /** From middle to middle, before trimming. */ whole?: Pt[]; r: number; road: boolean; open: boolean; gate?: Gate }
 /** Everything known about a map while it is being made, for the checks to look at. */
@@ -583,7 +583,8 @@ function mirror(map: WorldMap, fx: boolean, fy: boolean, sites: Site[], links: L
   for (const g of map.gates) g.blocks.forEach((b) => turn(b));
   for (const u of uppers) for (const list of [u.blocks, u.paint, u.lamps, u.decor]) for (const o of list) turn(o);
   // Whatever has a front has to be turned round too, or a mirrored truck faces backwards.
-  if (fx) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined) d.a += Math.PI;
+  if (fx) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined && !SIDED.has(d.kind)) d.a += Math.PI;
+  if (fy) for (const d of [...map.decor, ...map.blocks, ...uppers.flatMap((u) => [...u.blocks, ...u.decor])]) if (d.a !== undefined && SIDED.has(d.kind)) d.a += Math.PI;
   for (const l of links) l.pts = l.pts.map((p) => ({ x: fx ? map.w - p.x : p.x, y: fy ? map.h - p.y : p.y }));
   for (const s of sites) turn(s);
   const t = map.terrain!, flip = <A extends Float32Array | Uint8Array>(f: A, wide: number) => {

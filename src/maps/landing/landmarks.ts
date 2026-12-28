@@ -1,4 +1,5 @@
 import type { Plan, Side } from '../../map/plan';
+import { HULL, SIDE, bowLine, curve, sternLine, type End } from './hull';
 
 /**
  * Each version is drawn by hand around its own centre. For anything along the levee road +y faces the road, so on the
@@ -30,26 +31,59 @@ const anchor = (p: Plan, x: number, y: number) => p.round('anchor', x, y, 9);
 /** A board walk or porch that stays above the flood. */
 const walk = (p: Plan, x: number, y: number, w: number, h: number, a = 0) => p.floor(x, y, w, h, undefined, a);
 
+/** A stretch of the barge from one point along it to another, with a gap wherever `gaps` says: which side, how far along, how wide. The bow is toward +x and the river toward -y. */
+const hull = (p: Plan, from: number, to: number, gaps: [side: -1 | 1, at: number, wide: number][], ox = 0, oy = 0, a = 0) => {
+  const { half, bow, stern, x0, x1 } = HULL, c = Math.cos(a), n = Math.sin(a), at = (x: number, y: number) => ({ x: ox + x * c - y * n, y: oy + x * n + y * c });
+  const side = (kind: string, u: number, v: number, x: number, y: number, more = LOW) => { const q = at((u + x) / 2, (v + y) / 2); p.box(kind, q.x, q.y, Math.hypot(x - u, y - v) / 2, SIDE.thick, a + Math.atan2(y - v, x - u), more); };
+  // The deck, plank by plank, cut to the lines of the hull and ragged where it has broken.
+  for (let i = 0, rows = 23, w = half * 2 / rows; i < rows; i++) {
+    const y = (i + 0.5) * w - half, out = Math.abs(y) / half, reach = (line: (t: number) => number) => { let t = 1; while (t > 0 && line(t) < out) t -= 0.01; return t; };
+    const l = Math.max(x0 - stern * reach(sternLine), from + (from > x0 ? p.rng.range(-14, 14) : -999)), r = Math.min(x1 + bow * reach(bowLine), to + (to < x1 ? p.rng.range(-14, 14) : 999)), k = p.rng.range(0.8, 1.15), q = at((l + r) / 2, y);
+    p.paint.push({ ...q, hw: (r - l) / 2, hh: w / 2 - 0.8, a, c: [0.2 * k, 0.15 * k, 0.1 * k], boards: true });
+  }
+  for (const s of [-1, 1] as const) {
+    let u = Math.max(from, x0);
+    const run = (x: number) => { if (x - u > 8) s < 0 ? side('bulwark', u, -half, x, -half) : side('bulwark', x, half, u, half); };
+    for (const [, x, wide] of gaps.filter((g) => g[0] === s).sort((q, o) => q[1] - o[1])) { run(x - wide / 2); u = x + wide / 2; }
+    run(Math.min(to, x1));
+  }
+  // Each end is drawn whole. What stops people follows the same curve in short lengths.
+  const round = (end: End, x: number, way: number, length: number) => {
+    const pts = curve(end, length, half, 7), q = at(x + way * (length + 21) / 2, 0);
+    for (let i = 0; i + 1 < pts.length; i++) side('hullSide', x + pts[i].x * way, pts[i].y, x + pts[i + 1].x * way, pts[i + 1].y);
+    p.dress(end === 'bow' ? 'hullBow' : 'hullStern', q.x, q.y, (length + 25) / 2, a + (way < 0 ? Math.PI : 0));
+  };
+  if (to > x1) round('bow', x1, 1, bow);
+  if (from < x0) { round('stern', x0, -1, stern); const r = at(-532, 0), t = at(-462, -11); p.box('rudder', r.x, r.y, 30, 5, a, LOW).box('tiller', t.x, t.y, 28, 5, a - 0.36, LOW); }
+  return at;
+};
+/** The crew's deckhouse: bunks on the river side, a door at each end. */
+const deckhouse = (p: Plan) => {
+  p.room(-255, 0, 250, 150, [['w', 20, 84], ['e', -20, 84]]).lamp(-262, 12, 220);
+  bunk(p, -324, -47); bunk(p, -222, -47); p.round('stove', -160, 46, 19).box('chest', -286, 54, 22, 14, 0, LOW);
+};
 export const barge: Version[] = [
-  // One long cabin on a hull that has run up the bank, bunks down the river side.
+  // Run aground on the bank and still in one piece: deckhouse, open hold, mast and windlass, with a deck down each side.
   (p) => {
-    p.room(0, 0, 700, 220, [['s', -220, 84], ['s', 190, 84], ['e', 0, 90], ['w', -40, 84]]);
-    for (const x of [-296, -192, -88, 60, 164]) bunk(p, x, -83);
-    p.round('stove', -10, -4, 21).lamp(-10, 4, 230).lamp(235, 20, 180).box('chest', -322, 40, 22, 14, UP, LOW);
-    walk(p, 410, 0, 120, 200); walk(p, -410, -40, 120, 120); barrel(p, 445, 72); p.log('float', 400, 78, 40, 10, 0.1, LOW);
-    walk(p, -220, 150, 78, 90); walk(p, 190, 150, 78, 90);
-    p.spot(-100, 84, 0).spot(290, -76, 0);
+    hull(p, -490, 490, [[1, -90, 84], [1, 196, 84], [-1, -305, 100], [-1, 182, 110]]);
+    deckhouse(p);
+    p.box('hold', 62, 0, 118, 62, 0, LOW).round('mast', 194, 0, 14).box('windlass', 330, 0, 15, 42, 0, LOW);
+    for (const s of [-1, 1]) p.box('bitts', 286, s * 128, 20, 9, 0, LOW);
+    p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96); crate(p, 60, 124, 17);
+    walk(p, -90, 206, 78, 110); walk(p, 196, 206, 78, 110);
+    p.lamp(150, 78, 190).lamp(352, 66, 170);
+    p.spot(-90, -104, 0).spot(262, -78, 0);
   },
-  // Broken across the middle, with the two halves lying at an angle.
+  // Its back broken amidships, and the bow half swung round toward the road.
   (p) => {
-    p.floor(-200, -10, 360, 220).roofed().wall(-380, -120, -30, -120).wall(-380, -120, -380, -30).wall(-380, 60, -380, 100).wall(-380, 100, -260, 100).wall(-172, 100, -20, 100);
-    p.door(-380, 15, 90, 'e').door(-216, 100, 88, 'n');
-    p.room(215, 20, 330, 210, [['w', 10, 110], ['s', 60, 84], ['e', 0, 84]]);
-    for (const x of [-325, -222, -119]) bunk(p, x, -93);
-    bunk(p, 170, -58); bunk(p, 280, -58); bunk(p, -90, 73);
-    p.floor(20, 20, 70, 120).round('stove', 330, 85, 20).lamp(-200, 0, 220).lamp(220, 30, 210);
-    walk(p, -430, -20, 110, 140); walk(p, 430, -20, 110, 150); walk(p, -216, 140, 78, 80); walk(p, 275, 165, 78, 80); barrel(p, -430, 120);
-    p.spot(-300, 74, 0).spot(120, 100, 0);
+    hull(p, -490, -40, [[1, -88, 80], [-1, -305, 100]]);
+    deckhouse(p);
+    const at = hull(p, 12, 490, [[1, 196, 84], [-1, 168, 110]], 14, 20, 0.12), set = (kind: string, x: number, y: number, hw: number, hh: number, a = 0) => { const q = at(x, y); p.box(kind, q.x, q.y, hw, hh, 0.12 + a, LOW); };
+    set('hold', 146, 0, 118, 62); set('windlass', 340, 0, 15, 42); for (const s of [-1, 1]) set('bitts', 286, s * 128, 20, 9);
+    p.floor(-8, 10, 110, 118); p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96);
+    walk(p, -88, 206, 76, 110); const w = at(196, 206); walk(p, w.x, w.y, 78, 110, 0.12);
+    const l = at(300, 72); p.lamp(l.x, l.y, 200).lamp(-70, 92, 170);
+    p.spot(-86, -104, 0).spot(262, -60, 0);
   },
 ];
 

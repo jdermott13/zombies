@@ -139,8 +139,50 @@ function stormLamp() {
   return q;
 }
 
+/**
+ * A flight of stairs, climbing to +x, built like the timber stair it is: thick stringers bolted to a post at each corner,
+ * treads housed between them, a sill at the foot and a trimmer under the floor at the head. Seen from below it climbs into
+ * the dark under that floor. Seen from above (`down`) it is a framed well in the boards that the steps drop away into.
+ */
+function flight(down: boolean) {
+  const q = new Clay(118, 86), d = new Dice(down ? 1402 : 1401), oak = grain(hex('6b5438'), 31), old = grain(hex('4d3b29'), 33), HW = 46, HH = 27, n = 7, step = HW * 2 / n;
+  /** Light left on a tread, from 0 at the end lost in the dark to 1 at the open end. */
+  const lit = (x: number) => down ? smooth(-44, 34, x) : 1 - smooth(-14, 40, x), rise = (x: number) => (x + HW) / (HW * 2);
+  if (down) for (const s of [-1, 1]) q.slab(-1, s * 35, 54, 5.4, 0, 2.6, 0.8, old, { id: 1, rough: 0.6 });
+  q.slab(0, 0, HW + 2, HH + 1, 0, 0.6, 0.2, hex('040404'), { id: 2 });
+  for (let i = 0; i < n; i++) {
+    const x = -HW + (i + 0.5) * step, k = lit(x), z = down ? 1 + i * 0.5 : 3 + i * 3.1;
+    // Each tread throws the back of the one below it into shadow.
+    q.slab(x, 0, step / 2 - 0.3, HH, z - 1, 0.8, 0.3, (px, py, t) => dim(old(px, py, t), 0.1 + 0.3 * k), { id: 3 });
+    q.slab(x + (down ? 1 : -1) * 0.4, d.in(-0.5, 0.5), step / 2 - 1.5, HH - 0.6, z, 2, 0.9, (px, py, t) => { const worn = Math.exp(-((py / 13) ** 2)) * 0.4, nose = (down ? px - x : x - px) > 2.6 ? 1.3 : 1; return dim(mix(oak(py, px * 1.4, t), hex('93805f'), worn), (0.05 + 0.95 * k) * nose * 0.95); }, { id: 4, rough: 0.5 });
+    for (const s of [-1, 1]) q.blob(x, s * 22, 0.9, 0.9, z + 1.6, 0.7, dim(hex('6b6e6c'), 0.1 + 0.8 * k), { gloss: 0.5 });
+  }
+  // The stringers, climbing with the steps.
+  for (const s of [-1, 1]) {
+    q.slab(0, s * 30.5, HW + 4, 4.4, 0, 9, 1.2, (x, y, t) => dim(mix(old(x, y, t), oak(x, y, t), 0.5), down ? 0.95 : 1.05 - 0.5 * smooth(6, 46, x)), { id: 5, rough: 0.8 });
+    for (let i = 0; i < n; i++) { const x = -HW + (i + 0.5) * step; rivet(q, x, s * 31.6, 8.8, 1.2); }
+  }
+  q.shape((x, _y, z, id) => id === 5 && !down ? z + 14 * rise(x) : z);
+  if (!down) {
+    // A sill trodden hollow, and iron plates holding the stringers to it.
+    q.slab(-HW - 4, 0, 4.4, 34, 0, 4, 1.2, (x, y, t) => mix(old(y, x, t), hex('8a7757'), Math.exp(-((y / 13) ** 2)) * 0.5), { id: 6, rough: 0.6 });
+    // The floor above, sawn off here: its edge beam, the ends of its boards, and brackets under it.
+    q.slab(HW + 1, 0, 6, 37, 20, 14, 1, (x, y, t) => dim(oak(y, x, t), 0.75), { id: 7, rough: 0.8 });
+    for (let y = -30; y <= 30; y += 12) q.slab(HW + 4.6, y, 6, 5.4, 32, 3, 0.8, (x, py, t) => dim(grain(hex('5b4732'), 40 + y)(x, py, t), 0.85), { id: 8, rough: 0.5 });
+    for (const s of [-1, 1]) q.limb(HW - 20, s * 30.5, 2.6, 16, HW - 2, s * 30.5, 2.6, 30, old, { id: 9 });
+  } else {
+    // The trimmers round the well, worn pale where people step off.
+    q.slab(HW + 4.6, 0, 5, 38, 0, 3.4, 1, (x, y, t) => mix(oak(y, x, t), hex('9a8765'), Math.exp(-((y / 14) ** 2)) * 0.55), { id: 6, rough: 0.5 }); q.slab(-HW - 4, 0, 5, 38, 0, 9, 1.2, (x, y, t) => dim(oak(y, x, t), 0.9), { id: 7, rough: 0.7 });
+  }
+  for (const u of [-1, 1]) for (const s of [-1, 1]) {
+    const x = u * (HW + 1), y = s * 31, z = down ? 0 : u > 0 ? 20 : 0;
+    q.slab(x, y, 6, 6, z, 18, 1.4, (px, py, t) => dim(oak(px, py, t), 0.9), { id: 10, rough: 0.6 }); q.slab(x, y, 7, 7, z + 15, 5, 2.4, (px, py, t) => dim(mix(oak(py, px, t), hex('9a8765'), 0.3 * t.dome), 0.95 + 0.25 * t.dome), { id: 11, rough: 0.6 });
+    q.slab(x - u * 7, y, 2, 5.2, z + 6, 6, 0.6, steel, { id: 12, gloss: 0.6 });
+  }
+  return q;
+}
 export const pieces: Record<string, Clay> = {
   ...barge,
   pier0: pier(0), pier1: pier(1), pier2: pier(2), pier3: pier(3), dockEdge0: dockEdge(0), dockEdge1: dockEdge(1), pile0: pile(0), pile1: pile(1), cleat: cleat(),
-  craneRing: craneRing(), craneHouse: craneHouse(), jib: jib(), jibHead: jibHead(), freight0: freight(0), freight1: freight(1), freight2: freight(2), freight3: freight(3), cargoNet: net(), handrail: handrail(), lineMast: lineMast(), stormLamp: stormLamp(),
+  craneRing: craneRing(), craneHouse: craneHouse(), jib: jib(), jibHead: jibHead(), freight0: freight(0), freight1: freight(1), freight2: freight(2), freight3: freight(3), cargoNet: net(), stairUp: flight(false), stairDown: flight(true), handrail: handrail(), lineMast: lineMast(), stormLamp: stormLamp(),
 };

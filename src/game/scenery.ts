@@ -25,11 +25,6 @@ const stacked = (put: Put, b: Block, z: number, layers: number) => {
   const n = Math.max(2, Math.round(b.hh / 5)), w = b.hh / n;
   for (let k = 0; k < layers; k++) for (let i = 0; i < n; i++) { const q = pick(b.x + i, b.y + k); put(oneOf(BOARDS, q), (q - 0.5) * 5, (i * 2 + 1 - n) * w * (1 - k * 0.12), z + k * 5, { sx: b.hw / 36.2 * (1 - k * 0.05), sy: w / half('board0').h * 1.19, rot: (q - 0.5) * 0.05 * (k + 1), tint: [0.75 + 0.25 * k, 0.75 + 0.25 * k, 0.75 + 0.25 * k] }); }
 };
-/** Treads across a flight, each lit by how far along it lies, from -1 at the foot to 1 at the head. */
-const steps = (put: Put, half: number, light: (u: number) => number) => {
-  const n = 8, w = half / n;
-  for (let i = 0; i < n; i++) { const u = (i * 2 + 1 - n) / n, k = light(u); put('board2', u * half, 0, 0, { rot: HALF, sx: 28 / 36.2, sy: w / 4.6, tint: [0.12 * k, 0.12 * k, 0.12 * k] }); put('board2', u * half + 0.8, 0, 1, { rot: HALF, sx: 27 / 36.2, sy: w / 6.6, tint: [k * 1.2, k * 1.2, k * 1.12] }); }
-};
 /** One drawing laid end to end along a line, each length stretched a little so they meet. */
 const run = (put: Put, half: number, of: readonly Art[], unit: number, z: number, look: Look = {}, seed = 0) => { const n = Math.max(1, Math.round(half * 2 / unit)); for (let i = 0; i < n; i++) put(oneOf(of, pick(seed + i * 3.7, half)), (i * 2 + 1 - n) * half / n, 0, z, { ...look, sx: half * 2 / n / unit }); };
 /** A wall of some other make than logs, with a post at each end. */
@@ -130,6 +125,15 @@ const SOLID: Record<string, Draw> = {
   // The barge that can be cut loose. All of it is drawn with its deck, so in the river there is nothing more to draw.
   scow: () => {},
   deckhouse: boxed('bgCabin', 42, 39, 60),
+  // The straight sides of a hull, a post at each end. Its curved ends are one drawing on the deck, so nothing is drawn where they stop people.
+  bulwark: (put, b) => { run(put, b.hw, ['bulwark'], 116, 0); for (const s of [-1, 1]) put('gangPost', s * (b.hw - 5), 0, 1); },
+  hullSide: () => {},
+  hold: boxed('hold', 118, 62),
+  windlass: boxed('windlass', 15, 42),
+  mast: round(['mast'], 14.4, 20),
+  bitts: (put, b) => put(pick(b.x, b.y) < 0.5 ? 'bgBits' : 'bgBitsTied', 0, 0, 1, { sx: b.hw / 20 }),
+  rudder: boxed('rudder', 30, 5),
+  tiller: boxed('tiller', 30, 5, 6),
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
@@ -141,7 +145,7 @@ export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg'
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
-const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether' };
+const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still below people. */ atop?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },
@@ -157,9 +161,9 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   lintel: { over: true, draw: (put, d) => { const n = Math.max(1, Math.round(d.r / 32)); for (let i = 0; i < n; i++) put('lintel', (i * 2 + 1 - n) * d.r / n, 0, 3, { sx: d.r / n / 33, tall: 0.25, rot: pick(d.x + i, d.y) < 0.5 ? 0 : Math.PI }); } },
   pitlamp: { over: true, draw: (put) => put('pitlamp', 0, 0, 12, { tall: 0.6 }) },
   saw: { atop: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
-  // A flight of stairs, from the floor it leaves and from the one it comes out on. Its far half is always in the dark under the floor.
-  stepsUp: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (0.12 - u) / 0.8))) },
-  stepsDown: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (u + 0.12) / 0.8))) },
+  // A flight of stairs, from the floor it leaves and from the one it comes out on. It is framed like part of the building, and its far half is always in the dark under the floor.
+  stepsUp: { draw: (put, d) => put('stairUp', 0, 0, 0, { sx: d.r / 46 }) },
+  stepsDown: { draw: (put, d) => put('stairDown', 0, 0, 0, { sx: d.r / 46 }) },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   // The river side of these is toward -y.
   wale: { draw: (put, d) => run(put, d.r, ['bgWale', 'bgWale1'], 58, 1, { sy: 1.75 }, d.x) },
@@ -172,9 +176,10 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   headlog: { draw: (put, d) => run(put, d.r, ['bgHead', 'bgHead1'], 74, 0, { tall: 0.7 }, d.x) },
   gutter: { draw: (put, d) => run(put, d.r, ['deck0', 'deck2', 'deck3'], 72, 0, { sy: 1.5 }, d.x) },
   hullCorner: { draw: (put) => put('bgCorner', 0, 0, 2) },
-  bitts: { draw: (put, d) => put(pick(d.x, d.y) < 0.5 ? 'bgBits' : 'bgBitsTied', 0, 0, 3, { sx: d.r / 20 }) },
   hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
   tyre: { draw: (put) => put('bgTire', 0, 0, 0) },
+  anchorIron: { draw: (put, d) => put('anchorIron', 0, 0, 0, { sx: d.r / 34 }) },
+  derrick: { over: true, draw: (put, d) => put('derrick', 0, 0, 70, { sx: d.r / 100, tall: 0.6 }) },
   coil: { draw: (put, d) => put('bgRope', 0, 0, 0, { sx: d.r / 19 }) },
   nameboard: { draw: (put) => put('nameboard', 0, 0, 8) },
   breach: { draw: (put, d) => put('breach', 0, 0, 0, { sx: d.r / 42 }) },
@@ -184,6 +189,8 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   cleat: { draw: (put) => put('cleat', 0, 0, 10) },
   net: { draw: (put, d) => put('cargoNet', 0, 0, 0, { sx: d.r / 54 }) },
   stormLamp: { draw: (put) => put('stormLamp', 0, 0, 2) },
+  // The frame that holds up a stage overhead, seen from below it.
+  trestle: { over: true, draw: (put, d) => timber(put, d.r, 5.5, 0, 56, d.x, 'beam', 0, 0.8) },
   // A dock crane's jib and the house that turns with it, out to where its hook hangs.
   jib: { over: true, draw(put, d) {
     put('craneHouse', -4, 0, 60, {});
@@ -204,7 +211,7 @@ const LITTER: Record<'woods' | 'open' | 'trail' | 'stony' | 'pit', readonly (rea
 };
 const CELL = 36;
 /** Man-made edges, each lying along its own length. */
-const EDGES: ReadonlySet<string> = new Set(['wale', 'headlog', 'dockEdge']);
+const EDGES: ReadonlySet<string> = new Set(['wale', 'headlog', 'dockEdge', 'bulwark', 'hullSide']);
 /** Boards of other makes. Each drawing is the size of a floorboard. */
 const FLOORS: Record<string, readonly Art[]> = { plain: ['board0', 'board1', 'board2', 'board3'], deck: ['deck0', 'deck1', 'deck2', 'deck3'], pier: [...Array.from({ length: 5 }, () => ['pier0', 'pier2', 'pier3'] as const).flat(), 'pier1'] };
 
@@ -216,9 +223,10 @@ export class Scenery {
   private indoors = new Set<number>();
   constructor(private map: WorldMap) {
     this.boards = map.paint.filter((p) => p.boards);
-    for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) this.indoors.add(this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v));
+    const laid = new Set<number>();
+    for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) { const k = this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v); this.indoors.add(k); if (p.look) laid.add(k); }
     // Where something has been built to the water's edge no loose rock lies on it.
-    const built = map.decor.filter((d) => EDGES.has(d.kind)), onEdge = (d: Decor) => (d.kind === 'bank' || d.kind === 'crag') && built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; });
+    const built = [...map.decor.filter((d) => EDGES.has(d.kind)), ...map.blocks.filter((b) => EDGES.has(b.kind)).map((b) => ({ x: b.x, y: b.y, a: b.a ?? 0, r: b.hw }))], onEdge = (d: Decor) => (d.kind === 'bank' || d.kind === 'crag') && ([[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]].some(([x, y]) => laid.has(this.patch(d.x + x, d.y + y))) || built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; }));
     for (const d of map.decor) { if (onEdge(d)) continue; const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
   }
   private patch(x: number, y: number) { return Math.floor(y / 8) * 10000 + Math.floor(x / 8); }

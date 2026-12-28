@@ -2,6 +2,7 @@
 import { Clay, Dice, dim, fbm, FINE, hex, mix, noise, smooth, type Fill, type Rgb } from './clay.ts';
 import { grain, iron } from './room.ts';
 import { painted, write } from './station.ts';
+import { curve, ESCAPE_HULL, HULL, SIDE, type End } from '../src/maps/landing/hull.ts';
 
 const TAU = Math.PI * 2, RUST = hex('5e3a22'), TARRED = hex('1b1714');
 export const steel = iron(hex('5c6265'));
@@ -179,8 +180,147 @@ function sweep() {
   for (const x of [30, 44]) q.slab(x, 0, 1.6, 7.8, 9, 2.4, 0.5, iron(hex('3b3f41')), { gloss: 0.4 }); line(q, [[-78, 0, 12], [-66, 0, 12]], 2.6, hex('6f6040'));
   return q;
 }
+
+/** Deck planks running fore and aft over any width, drawn from the four single ones. */
+const planks = [0, 1, 2, 3].map(deck);
+const decking = (x: number, y: number) => {
+  const r = Math.floor(y / 13), slide = noise(r * 7.3, 5) * 72, u0 = x + slide, n = Math.floor(u0 / 72), from = planks[Math.floor(noise(r * 3.1 + 2, n * 5.7) * 3.999)], u = u0 - n * 72 - 36, v = y - r * 13 - 6.5;
+  const k = Math.floor((v + from.h / 2) * FINE) * from.cols + Math.floor((u + from.w / 2) * FINE), tone = 0.78 + 0.42 * noise(r * 5.1, n * 9.3);
+  return Math.abs(v) > 6.3 || from.z[k] < 0.35 ? { z: 0.2, c: hex('0a0908'), gloss: 0 } : { z: from.z[k], c: dim([from.rgb[k * 3], from.rgb[k * 3 + 1], from.rgb[k * 3 + 2]], tone), gloss: from.gloss[k] };
+};
+/**
+ * The side of a hull across its thickness: `d` is how far in from its outermost edge, and `s` how far along.
+ * Plating that falls away to the river, a rubbing strake, a stripe, a broad cap rail, and knees down to a gutter along the deck.
+ */
+const WALE = { cap: 19.5, deck: 26 };
+const sheer = (d: number, s: number): { z: number; c: Rgb; gloss: number; id: number } => {
+  const t = { along: 0, across: 0, dome: 0.6 }, chip = fbm(s * 0.09, d * 0.3 + 40);
+  if (d < 4) return { z: 1 + d * 1.1, c: dim(redLead(3)(s, d, t), 0.62 + d * 0.06), gloss: 0.35, id: 1 };
+  if (d < 8.6) { const k = 1 - ((d - 6.3) / 2.3) ** 2; return { z: 6 + 3.4 * Math.sqrt(Math.max(0, k)) - (s % 61 < 0.8 ? 1.5 : 0), c: dim(grain(hex('3b2d20'), 12)(s, d, t), 0.6 + 0.5 * k), gloss: 0.12, id: 2 }; }
+  if (d < 10.4) return { z: 11, c: mix(dim(hex('b9b196'), 0.78 + noise(s * 0.7, d) * 0.25), dim(RUST, 0.9), smooth(0.5, 0.62, chip)), gloss: 0.25, id: 3 };
+  if (d < WALE.cap) {
+    const e = Math.min(d - 10.4, WALE.cap - d), joint = ((s % 116) + 116) % 116, bolt = Math.hypot(((s % 14.5) + 14.5) % 14.5 - 7.2, d - 15) < 1.1, worn = smooth(0.52, 0.68, fbm(s * 0.05 + 9, d * 0.22));
+    return { z: 14 + Math.min(1, e / 1.6) * 2 - (joint < 0.9 ? 2 : 0) + (bolt ? 0.7 : 0) + (noise(s * 0.5, d * 1.6) - 0.5) * 0.7, c: joint < 0.9 ? hex('120d09') : bolt ? hex('5f5a50') : mix(painted(33, hex('35493d'))(s, d, t), dim(grain(hex('6f5b3e'), 3)(s, d, t), 0.9), worn * 0.8), gloss: 0.2, id: 4 };
+  }
+  const knee = Math.abs(((s % 29) + 29) % 29 - 14.5) < 2.1;
+  return knee ? { z: 13 - (d - WALE.cap) * 1.5, c: dim(redLead(5)(s, d, t), 1), gloss: 0.3, id: 5 } : { z: 1.4, c: dim(TARRED, 0.55 + noise(s * 0.4, d) * 0.3), gloss: 0.55, id: 6 };
+};
+/** A straight length of side, the river toward -y. Repeats every 116, with the middle of the bulwark along its own middle. */
+function bulwark() {
+  const q = new Clay(118, 40);
+  q.all((i, x, y) => { const d = y + SIDE.out; if (d < 0 || d > WALE.deck) return; const v = sheer(d, x + 300); q.z[i] = v.z; q.rgb.set(v.c, i * 3); q.gloss[i] = v.gloss; q.id[i] = v.id; });
+  return q;
+}
+/** One whole end of a hull, deck and all, pointing to +x. Its straight edge is 2 in from the left of the drawing, and its width is that of the bulwark's middle line. */
+export function hullEnd(end: End, length: number, half: number) {
+  const w = length + SIDE.out + 12, h = (half + SIDE.out + 3) * 2, q = new Clay(w, h), left = -w / 2 + 2, pts = curve(end, length, half);
+  let run = 0;
+  const segs = pts.slice(1).map((b, i) => { const a = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y), from = run; run += l; return { a, dx: b.x - a.x, dy: b.y - a.y, l, from }; });
+  q.all((i, px, y) => {
+    const x = px - left;
+    let best = Infinity, s = 0, out = 1;
+    // The sides go on straight behind the curve.
+    for (const [k, g] of segs.entries()) { let u = ((x - g.a.x) * g.dx + (y - g.a.y) * g.dy) / (g.l * g.l); u = Math.max(k === 0 ? -1e3 : 0, Math.min(k === segs.length - 1 ? 1e3 : 1, u)); const ex = x - g.a.x - g.dx * u, ey = y - g.a.y - g.dy * u, d = ex * ex + ey * ey; if (d < best) { best = d; s = g.from + u * g.l; out = g.dx * ey - g.dy * ex > 0 ? -1 : 1; } }
+    const d = SIDE.out - Math.sqrt(best) * out;
+    if (d < 0 || x < -2) return;
+    if (d < WALE.deck) { const v = sheer(d, s + 300); q.z[i] = v.z; q.rgb.set(v.c, i * 3); q.gloss[i] = v.gloss; q.id[i] = v.id; return; }
+    // A margin board follows the curve, and the planks are cut to it.
+    const plank = d < WALE.deck + 9 ? { z: d < WALE.deck + 8 ? 2.1 : 0.2, c: d < WALE.deck + 8 && s % 58 > 0.8 ? dim(grain(hex('574430'), 9)(s, d * 1.4, { along: 0, across: 0, dome: 0.5 }), 0.8) : hex('0a0908'), gloss: 0.15 } : decking(x, y);
+    q.z[i] = plank.z; q.rgb.set(plank.c, i * 3); q.gloss[i] = plank.gloss; q.id[i] = 7;
+  });
+  const tip = left + length, iron2 = (x: number, y: number, t: { dome: number }) => dim(mix(hex('42474a'), RUST, smooth(0.42, 0.62, fbm(x * 0.16 + 4, y * 0.16))), 0.62 + t.dome * 0.4);
+  if (end === 'bow') {
+    // The stem, plated where it meets the bank, and a plate tying the two sides together behind it.
+    const k = half / 150;
+    q.slab(tip + 4, 0, 9, 9 * k + 2, 0, 20, 5, iron2, { id: 8, gloss: 0.5 });
+    q.all((i, px, y) => { const x = px - tip; if (q.id[i] !== 7 || x < -58 * k) return; q.z[i] = 3.4; q.rgb.set(iron2(px, y, { dome: 0.55 }), i * 3); q.gloss[i] = 0.45; q.id[i] = 9; });
+    for (let y = -half; y <= half; y += 9) { const at = Math.floor((y + h / 2) * FINE) * q.cols + Math.floor((tip - 55 * k + w / 2) * FINE); if (q.id[at] === 9) rivet(q, tip - 55 * k, y, 3.4, 1.1); }
+    for (const s of [-1, 1]) { const y = s * 17 * k, x = tip - 26 * k; q.each(x - 9, y - 7, x + 9, y + 7, (i, px, py) => { const r = Math.hypot((px - x) / 1.4, py - y); if (r > 5 || q.id[i] !== 9) return; q.z[i] = r < 3 ? 0.4 : 6.5 - Math.abs(r - 4); q.rgb.set(r < 3 ? hex('050505') : hex('4c4f50'), i * 3); q.gloss[i] = r < 3 ? 0 : 0.8; q.id[i] = 10; }); }
+  } else {
+    q.slab(tip + 5, 0, 7, 8, 0, 19, 3, iron2, { id: 8, gloss: 0.5 }); rivet(q, tip + 5, -4.5, 19, 1.3); rivet(q, tip + 5, 4.5, 19, 1.3);
+  }
+  // Old water stains the planks nearest the side, and weed has taken hold outside.
+  const d = new Dice(end === 'bow' ? 1301 : 1302);
+  for (let k = 0; k < 90; k++) { const g = segs[Math.floor(d.next() * segs.length)], u = d.next(), nx = g.dy / g.l, ny = -g.dx / g.l, x = left + g.a.x + g.dx * u + nx * (SIDE.out - 2), y = g.a.y + g.dy * u + ny * (SIDE.out - 2); q.limb(x, y, 0.8, 1, x + nx * 2.4, y + ny * 2.4, 0.3, 0.4, dim(hex('46502c'), d.in(0.5, 1)), { id: 11 }); }
+  return q;
+}
+/** The post at each side of a gap in the bulwark. */
+function gangPost() {
+  const q = new Clay(24, 32);
+  q.slab(0, 0, 7, 11, 0, 19, 2, (x, y, t) => mix(painted(37, hex('35493d'))(x, y, t), grain(hex('8a7350'), 6)(x, y, t), smooth(0.45, 0.6, fbm(x * 0.2, y * 0.2 + 7))), { id: 1, rough: 0.5 }); q.slab(0, 0, 8.4, 3, 17, 3.4, 0.8, iron(hex('43484a')), { id: 2, gloss: 0.5 });
+  for (const x of [-5, 5]) rivet(q, x, 0, 20.2, 1.1);
+  return q;
+}
+/** The open hold: a riveted coaming round a black drop, a few boards still over one end, freight and river water at the bottom. */
+function hold() {
+  const q = new Clay(244, 132), d = new Dice(1311), W = 118, H = 62, rim = 9;
+  q.slab(0, 0, W, H, 0, 13, 1.2, redLead(21), { id: 1, gloss: 0.4 });
+  q.slab(0, 0, W - 1, H - 1, 13, 1.6, 0.8, (x, y, t) => mix(painted(39, hex('35493d'))(x, y, t), dim(RUST, 0.9 + noise(x, y) * 0.3), smooth(0.48, 0.62, fbm(x * 0.07 + 3, y * 0.07))), { id: 2, gloss: 0.4 });
+  for (let x = -W + 7; x < W; x += 9.4) for (const s of [-1, 1]) rivet(q, x, s * (H - 4.6), 14.4, 1); for (let y = -H + 14; y < H - 8; y += 9.4) for (const s of [-1, 1]) rivet(q, s * (W - 4.6), y, 14.4, 1);
+  // Down inside. Deeper is darker, since nothing can be lower than the deck.
+  q.each(-W + rim, -H + rim, W - rim, H - rim, (i, x, y) => {
+    const e = Math.min(W - rim - Math.abs(x), H - rim - Math.abs(y)), wall = e < 9, ribs = Math.abs(((x % 24) + 24) % 24 - 12) < 1.8 && H - rim - Math.abs(y) < 15, ripple = Math.sin(x * 0.12 + noise(x * 0.05, y * 0.08) * 7 + y * 0.3);
+    q.z[i] = 1; q.id[i] = 3; q.gloss[i] = wall ? 0.2 : 0.95;
+    q.rgb.set(ribs ? dim(redLead(2)(x, y, { along: 0, across: 0, dome: 0.4 }), 0.55 - e * 0.02) : wall ? dim(hex('2a1c14'), 0.75 - e * 0.06) : mix(hex('07090a'), hex('181d1c'), smooth(0.7, 1, ripple) * 0.8), i * 3);
+  });
+  // Freight sunk to its shoulders.
+  for (const [x, y, s, a] of [[-62, -20, 17, 0.2], [-30, 16, 15, -0.35], [14, -14, 18, 0.1]] as const) { q.slab(x, y, s, s, 1.2, 4, 1, (px, py, t) => dim(grain(hex('54432e'), 14)(px, py, t), 0.5), { id: 4, rough: 0.6 }, a); const c = Math.cos(a), n = Math.sin(a); for (const o of [-1, 1]) q.slab(x - n * o * s * 0.7, y + c * o * s * 0.7, s, 2.6, 4, 2.4, 0.6, dim(hex('4b3c29'), 0.6), { id: 5 }, a); }
+  for (let k = 0; k < 7; k++) { const x = d.in(-90, 40), y = d.in(-36, 36), a = d.in(0, 3); q.slab(x, y, d.in(5, 13), 1.8, 1.4, 1.2, 0.4, dim(hex('5b4a33'), 0.6), { id: 6 }, a); }
+  // What is left of the hatch boards, one slipped in.
+  for (let i = 0; i < 4; i++) { const x = 104 - i * 13.4; q.slab(x, d.in(-1, 1), 6.2, H - 5, 14.4, 3.2, 0.9, (px, py, t) => mix(painted(51 + i, hex('35493d'))(py, px, t), dim(grain(hex('6d5a40'), i)(py, px, t), 0.9), smooth(0.42, 0.6, fbm(px * 0.1 + i, py * 0.04))), { id: 7, rough: 0.6 }); for (const s of [-1, 1]) { q.slab(x, s * 34, 5.6, 2, 17, 1.4, 0.5, iron(hex('3b3f41')), { id: 8, gloss: 0.4 }); } }
+  q.slab(44, 9, 6.2, 54, 9, 4, 0.9, (px, py, t) => dim(grain(hex('6d5a40'), 22)(py, px, t), 0.75), { id: 9, rough: 0.6 }, 0.38);
+  return q;
+}
+/** The anchor windlass: a barrel wound with chain between two iron cheeks, long across the deck. */
+function windlass() {
+  const q = new Clay(56, 96);
+  for (const s of [-1, 1]) { q.slab(0, s * 34, 15, 4.6, 0, 20, 2, iron(hex('33383a')), { id: 1, gloss: 0.4 }); q.blob(0, s * 34, 6.4, 6.4, 19, 5, steel, { id: 2, gloss: 0.7 }); q.limb(0, s * 38, 4.4, 9, 0, s * 44, 4.4, 9, grain(hex('4a3928'), 4), { id: 3 }); }
+  q.limb(0, -31, 9, 6, 0, 31, 9, 6, grain(hex('5a4631'), 8), { id: 3, rough: 1 }); for (const y of [-25, 25]) q.limb(0, y - 1.6, 11, 6, 0, y + 1.6, 11, 6, iron(hex('3d4244')), { id: 4, gloss: 0.5 });
+  for (let k = 0; k < 9; k++) for (let j = -4; j <= 4; j++) { const y = -16 + k * 4.1 + (j & 1 ? 0.8 : -0.8), x = j * 2.4; q.blob(x, y, 1.9, j & 1 ? 1.1 : 1.9, 5 + Math.sqrt(Math.max(0, 110 - x * x)), 1.6, (px, py, t) => dim(mix(hex('4a3426'), hex('6a6a66'), t.dome * 0.6), 0.8), { id: 5, gloss: 0.5 }); }
+  q.limb(2, 30, 1.5, 19, 22, 40, 1.3, 14, steel, { id: 6, gloss: 0.7 });
+  return q;
+}
+/** The company's spare anchor, stowed flat. */
+function anchorIron() {
+  const q = new Clay(76, 58), c = iron(hex('363c3e'));
+  q.limb(-30, 0, 2.6, 3, 24, 0, 3.4, 3, c, { id: 1, gloss: 0.5 }); q.path([[10, -23, 1.6, 3], [20, -14, 3, 3], [27, 0, 3.8, 3], [20, 14, 3, 3], [10, 23, 1.6, 3]], c, { id: 1, gloss: 0.5 });
+  for (const s of [-1, 1]) q.slab(12, s * 19, 6.4, 4.4, 3, 3.6, 1.6, c, { id: 2, gloss: 0.5 }, s * 0.7);
+  q.limb(-24, -15, 2.4, 6, -24, 15, 2.4, 6, grain(hex('54412c'), 5), { id: 3 });
+  q.all((i, x, y) => { const r = Math.hypot(x + 32, y); if (r > 2.4 && r < 4.6) { q.z[i] = 6; q.rgb.set(hex('4b4f50'), i * 3); q.gloss[i] = 0.7; q.id[i] = 4; } });
+  return q;
+}
+/** Tiller and rudder in one, pointing back to -x: iron stock at the middle, the blade outside, the bar inboard at the right. */
+function rudder() {
+  const q = new Clay(66, 26);
+  q.slab(0, 0, 30, 5, 0, 12, 3, (x, y, t) => dim(mix(grain(hex('4a3a29'), 15)(x, y, t), TARRED, smooth(0.45, 0.65, fbm(x * 0.1, y * 0.2)) * 0.6), 0.8 + t.dome * 0.2), { id: 1, rough: 0.8 });
+  for (const x of [-22, -4, 14]) { q.slab(x, 0, 2.2, 6.4, 9, 4.6, 0.8, iron(hex('43484a')), { id: 2, gloss: 0.5 }); for (const s of [-1, 1]) rivet(q, x, s * 4, 13, 0.9); }
+  q.blob(27, 0, 7, 7, 4, 13, iron(hex('43484a')), { id: 3, gloss: 0.6 });
+  return q;
+}
+function tiller() {
+  const q = new Clay(70, 18);
+  q.limb(-30, 0, 5.4, 9, 30, 0, 3, 9, grain(hex('6b5539'), 18), { id: 1, rough: 0.7 }); q.slab(-26, 0, 7, 6.6, 8, 8, 1.4, iron(hex('43484a')), { id: 2, gloss: 0.5 }); line(q, [[17, 0, 12], [30, 0, 12]], 3.7, hex('6f6040'));
+  return q;
+}
+/** A cargo mast from above: an iron-banded pole in its step, with pins and turns of rope round it. */
+function mast() {
+  const q = new Clay(38, 38);
+  q.slab(0, 0, 14.4, 14.4, 0, 5, 1.4, iron(hex('3d4244')), { id: 1, gloss: 0.4 }); for (const x of [-11, 11]) for (const y of [-11, 11]) rivet(q, x, y, 5, 1.4);
+  const ring = (r: number, z: number, wide: number, c: Rgb) => { const pts = Array.from({ length: 21 }, (_, i) => [Math.cos(i / 20 * TAU) * r, Math.sin(i / 20 * TAU) * r, z] as const); line(q, pts, wide, c); };
+  ring(11, 8, 1.8, hex('7d6c48')); ring(10.4, 11, 1.8, hex('6c5c3c')); q.blob(0, 0, 9.4, 9.4, 26, 5, (x, y, t) => { const r = Math.hypot(x, y); return dim(mix(hex('6a5338'), hex('3b2c1d'), 0.5 + 0.5 * Math.sin(r * 3 + noise(x * 0.4, y * 0.4) * 3)), 0.55 + t.dome * 0.5); }, { id: 2 });
+  q.all((i, x, y) => { const r = Math.hypot(x, y); if (r > 7.4 && r < 9.6) { q.z[i] = 32; q.rgb.set(dim(hex('565b5c'), 0.7 + noise(x, y) * 0.4), i * 3); q.gloss[i] = 0.7; q.id[i] = 3; } });
+  return q;
+}
+/** The mast's cargo boom, from its foot at the left to the block at its end. */
+function derrick() {
+  const q = new Clay(206, 30);
+  q.limb(-98, 0, 4.2, 6, 90, 0, 3, 6, grain(hex('64503a'), 26), { id: 1, rough: 0.6 }); for (const x of [-94, -40, 20, 74]) q.limb(x - 1.5, 0, 5, 6, x + 1.5, 0, 5, 6, iron(hex('43484a')), { id: 2, gloss: 0.6 });
+  for (const s of [-1, 1]) line(q, [[-96, s * 9, 14], [-20, s * 7, 13], [80, s * 2, 12]], 1.1, hex('6f6040')); q.slab(92, 0, 8, 6, 6, 8, 2, iron(hex('4a4f50')), { id: 3, gloss: 0.6 }); q.blob(94, 0, 3.4, 3.4, 13, 3, steel, { id: 4, gloss: 0.8 });
+  return q;
+}
 /** Shared by both of the company's barges. Everything the river side of faces -y. */
 export const pieces: Record<string, Clay> = {
   deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(), bgWale: wale(0), bgWale1: wale(1), bgCorner: hullCorner(), bgHead: headlog(0), bgHead1: headlog(1),
   bgBits: bitts(false), bgBitsTied: bitts(true), bgRope: coil(), bgTire: fender(), bgHatch: hatchCover(), bgCabin: cabinRoof(), bgSweep: sweep(), bulkhead0: bulkhead(0), bulkhead1: bulkhead(1), bulkhead2: bulkhead(2), cabinPost: cabinPost(), nameboard: nameboard(), breach: breach(), silt0: silt(0), silt1: silt(1),
+  bgBow: hullEnd('bow', HULL.bow, HULL.half), bgStern: hullEnd('stern', HULL.stern, HULL.half), escBow: hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half), escStern: hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half), bulwark: bulwark(), gangPost: gangPost(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
 };
