@@ -22,14 +22,14 @@ const DRESSING: Record<string, Dressing> = {
     looks: { wall: 'cabin', floor: 'deck' },
     add: [
       (p) => {
-        all(p, 'tyre', 15, [[-200, -174], [-40, -174], [80, -174]]); p.dress('nameboard', 20, -171, 63, BACK).dress('nameboard', 46, 171, 63);
+        all(p, 'tyre', 15, [[-210, -174], [-98, -174], [108, -174]]); p.dress('nameboard', 20, -171, 63, BACK).dress('nameboard', 46, 171, 63);
         p.dress('derrick', 98, -14, 100, BACK + 0.14).dress('anchorIron', 404, -26, 34, 0.5).dress('coil', -432, 52, 17).dress('coil', 262, 34, 16);
         all(p, 'silt', 44, [[-250, 178, 0.1], [30, 180, 3.2], [100, 176, 0], [300, 172, 2.9], [400, 128, 2.6], [-392, 170, 0.2]]);
       },
       (p) => {
         all(p, 'tyre', 15, [[-200, -174], [-100, -174]]); p.dress('nameboard', -196, 171, 63);
         p.dress('breach', -18, -116, 44, 1.45).dress('breach', -14, 128, 40, 1.7).dress('coil', -432, 52, 17).dress('anchorIron', 400, 40, 34, 0.4);
-        all(p, 'silt', 44, [[-250, 178, 0.1], [90, 206, 3.2], [350, 212, 2.9], [-392, 170, 0.2]]);
+        all(p, 'silt', 44, [[-330, 178, 0.1], [90, 206, 3.2], [350, 212, 2.9], [-392, 170, 0.2]]);
       },
     ],
   },

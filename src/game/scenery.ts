@@ -118,6 +118,8 @@ const SOLID: Record<string, Draw> = {
   anchor: (put, b) => put('lineMast', 0, 0, 8, { rot: pick(b.x, b.y) * 6.28 }),
   // The rock underground is drawn with the ground.
   face: () => {},
+  // Drawn by whatever moves it.
+  bell: () => {},
   cabin: walled(['bulkhead0', 'bulkhead1', 'bulkhead2'], 68, 7.4, 'cabinPost', 0.92),
   dockCrane: round(['craneRing'], 44.6, 4),
   freight: (put, b) => put(oneOf(['freight0', 'freight1', 'freight2', 'freight3', 'freight0'], pick(b.x, b.y)), 0, 0, 14, { sx: b.hw / 21.8, rot: Math.floor(pick(b.y, b.x) * 4) * HALF }),
@@ -197,7 +199,7 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   ribband: { draw: (put, d) => run(put, d.r, ['strake'], 92, 0, { sy: 0.5 }) },
   oars: { draw: (put, d) => put('oars', 0, 0, 0, { sx: d.r / 72 }) },
   tarPot: { draw: (put, d) => put('tarPot', 0, 0, 0, { sx: d.r / 26 }) },
-  mound: { draw: (put, d) => put('mound', 0, 0, 0, { sx: d.r / 38 }) },
+  mound: { draw: (put, d) => put('barrow', 0, 0, 0, { sx: d.r / 38 }) },
   aisle: { draw: (put, d) => run(put, d.r, ['aisle'], 80, 0) },
   chain: { draw: (put, d) => run(put, d.r, ['chain'], 40, 4) },
   flotsam: { draw: (put, d) => put(pick(d.x, d.y) < 0.5 ? 'flotsam0' : 'flotsam1', 0, 0, 0, { sx: d.r / 38 }) },

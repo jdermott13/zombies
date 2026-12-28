@@ -507,6 +507,13 @@ export class Renderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const p of paint) if (!p.boards) this.stamp(p.x, p.y, p.hw, p.hh, p.a, p.c[0], p.c[1], p.c[2], p.round ? 0 : 1);
   }
+  /** Puts some rows of the land back on screen after `land.pixels` has changed under them. */
+  freshLand(from: number, rows: number) {
+    const { gl, world: { land } } = this;
+    if (!land || this.lost) return;
+    gl.bindTexture(gl.TEXTURE_2D, this.land);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, from, land.cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, land.pixels, from * land.cols * 4);
+  }
   private texture(w: number, h: number, filter: number, levels = 1, format: number = this.gl.RGBA8) {
     const gl = this.gl, t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, t);

@@ -166,5 +166,5 @@ const LIME = hex('8a866e'), BLUE = hex('3a5a6c'), OXIDE = hex('6e3226');
 export const pieces: Record<string, Clay> = {
   brick0: brick(0), brick1: brick(1), brickPost: brickPost(), clapLime: clap(0, LIME), clapLime1: clap(1, LIME), clapBlue: clap(2, BLUE), clapRed: clap(4, OXIDE), clapPostLime: clapPost(LIME), clapPostBlue: clapPost(BLUE), clapPostRed: clapPost(OXIDE), fieldstone0: fieldstone(0), fieldstone1: fieldstone(1), stonePost: stonePost(),
   rack0: rack(0), rack1: rack(1), rack2: rack(2), handTruck: handTruck(), pump: pump(), abutment: abutment(), lockLeaf: lockLeaf(), ribHead: ribHead(), floorTimber: floorTimber(), strake: strake(), skiff0: skiff(0), skiff1: skiff(1), skiff2: skiff(2), oars: oars(), tarPot: tarPot(),
-  flag0: flag(0), flag1: flag(1), flag2: flag(2), pew0: pew(0), pew1: pew(1), grave0: grave(0), grave1: grave(1), grave2: grave(2), mound: mound(false), aisle: aisle(), stack0: stack(0), stack1: stack(1), stack2: stack(2), chain: chain(), flotsam0: flotsam(0), flotsam1: flotsam(1),
+  flag0: flag(0), flag1: flag(1), flag2: flag(2), pew0: pew(0), pew1: pew(1), grave0: grave(0), grave1: grave(1), grave2: grave(2), barrow: mound(false), aisle: aisle(), stack0: stack(0), stack1: stack(1), stack2: stack(2), chain: chain(), flotsam0: flotsam(0), flotsam1: flotsam(1),
 };
