@@ -24,6 +24,8 @@ const NECK = { x: 4, y: 0 } as const;
 /** How far apart the bends of the hose are drawn. */
 const BENDS = 22;
 const HOSE = 0.98;
+/** How many marks of what lies behind him he can throw, and how far off the ground it is once it goes over everything else. */
+const SLACK = 9, LIFTED = 0.4;
 
 /** The smooth body of the Diver. */
 export class DiverRig {
@@ -203,19 +205,30 @@ export function diverPart(g: Game): Part {
   const pan = (x: number) => clamp((x - g.player.x) / 300, -1, 1), away = (q: Pt) => Math.hypot(q.x - g.player.x, q.y - g.player.y);
   const him = () => g.foes.find((f) => f.kind === 'diver');
   const splash = (x: number, y: number, a: number, n: number, speed: number, open = 0.6) => { for (let i = 0; i < n && drops.length < 170; i++) { const b = a + rand(-open, open), v = speed * rand(0.35, 1); drops.push({ x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, t: 0, long: rand(0.3, 0.75), size: rand(1.2, 3.4), high: rand(6, 26) }); } };
-  /** A hose swinging: out along its length and back, trailing behind the way it goes. */
-  const whip = (f: Foe, h: Diver): Pt[] | undefined => {
-    if (h.move !== 'sweep' || !(h.phase === 'tell' || h.phase === 'strike' || (h.phase === 'rest' && h.t < 0.6)) || h.cut) return undefined;
-    const from = h.pivot(f), tell = h.phase === 'tell', rest = h.phase === 'rest', out = tell ? ease(h.coil * 1.25) : rest ? 1 - ease(h.t / 0.6) : 1;
+  /**
+   * The slack of the one hose there is, thrown at somebody. It leaves the ground where it lay behind him, runs out to its furthest bend and back to his own back,
+   * and falls where it was again after. `out` is how far it has got from lying still.
+   */
+  const thrown = (f: Foe, h: Diver, back: Pt): { line: Pt[]; out: number } | undefined => {
+    if (h.move !== 'sweep' || h.cut || !(h.phase === 'tell' || h.phase === 'strike' || (h.phase === 'rest' && h.t < 0.62))) return undefined;
+    const tell = h.phase === 'tell', rest = h.phase === 'rest', out = tell ? ease(h.coil * 1.1) : rest ? 1 - ease(h.t / 0.62) : 1, { pts, up } = h.hose;
     // Drawn right back past where it starts, then through, and on a little by its own weight.
-    const k = tell ? mix(0.12, -0.13, ease(h.coil * 1.2)) : rest ? 1 + 0.12 * ease(h.t * 4) : h.swept, trail = tell ? 0.1 : rest ? 0.15 : 0.5 * Math.sin(Math.min(1, h.swept * 1.4) * Math.PI * 0.6), long = LASH.far * (tell ? 0.72 : 1) * out, line: Pt[] = [];
-    if (long < 20) return undefined;
-    const n = 9;
-    for (let i = 0; i <= n * 2; i++) {
-      const u = i <= n ? i / n : 2 - i / n, side = (i <= n ? -1 : 1) * 7 * Math.sin(Math.min(1, u * 1.6) * Math.PI * 0.5) * (u > 0.94 ? 0.5 : 1), a = h.lash(k) - h.side * trail * u * u + (tell ? Math.sin(u * 7 - g.time * 9) * 0.05 * h.coil : 0);
-      line.push({ x: from.x + Math.cos(a) * long * u - Math.sin(a) * side, y: from.y + Math.sin(a) * long * u + Math.cos(a) * side });
+    const k = tell ? mix(0.12, -0.13, ease(h.coil * 1.2)) : rest ? 1 + 0.12 * ease(h.t * 4) : h.swept, trail = tell ? 0.1 : rest ? 0.15 : 0.5 * Math.sin(Math.min(1, h.swept * 1.4) * Math.PI * 0.6), long = LASH.far * (tell ? mix(0.4, 0.78, h.coil) : rest ? mix(1, 0.6, h.t / 0.62) : mix(0.78, 1, Math.min(1, h.swept * 5)));
+    const from = up ? h.pivot(f) : back, at = (u: number, side: number): Pt => { const a = h.lash(k) - h.side * trail * u * u + (tell ? Math.sin(u * 7 - g.time * 9) * 0.05 * h.coil : 0), w = side * 6.5 * Math.sin(Math.min(1, u * 1.6) * Math.PI * 0.5) * (u > 0.94 ? 0.5 : 1); return { x: from.x + Math.cos(a) * long * u - Math.sin(a) * w, y: from.y + Math.sin(a) * long * u + Math.cos(a) * w }; };
+    const n = 10, line: Pt[] = [];
+    // Upstairs it is the end of what has already come up that swings.
+    if (up) { for (let i = 0; i <= 2 * n; i++) { const u = i <= n ? i / n : 2 - i / n, q = at(u, i <= n ? -1 : 1); line.push({ x: mix(from.x, q.x, out), y: mix(from.y, q.y, out) }); } return { line, out }; }
+    const lies = [...pts.slice(-SLACK - 2, -2), back], start = lies[0];
+    for (let i = 0; i <= 2 * n; i++) {
+      const s = i / (2 * n) * (lies.length - 1), a = lies[Math.floor(s)], b = lies[Math.min(lies.length - 1, Math.floor(s) + 1)], t = s % 1, u = i <= n ? i / n : 2 - i / n, q = at(u, i <= n ? -1 : 1), join = i <= n ? ease(Math.min(1, u / 0.6)) : 1;
+      line.push({ x: mix(mix(a.x, b.x, t), mix(start.x, q.x, join), out), y: mix(mix(a.y, b.y, t), mix(start.y, q.y, join), out) });
     }
-    return line;
+    return { line, out };
+  };
+  /** Up the stairs goes a bend of the same hose, so there are always two of it side by side. */
+  const doubled = (line: readonly Pt[]): Pt[] => {
+    const side = (s: number) => line.map((q, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, w = s * 6 * (i === line.length - 1 ? 0.4 : 1); return { x: q.x - (b.y - a.y) / d * w, y: q.y + (b.x - a.x) / d * w }; });
+    return [...side(-1), ...side(1).reverse()];
   };
   return {
     react(e) {
@@ -271,10 +284,11 @@ export function diverPart(g: Game): Part {
       const h = diver(f), back = { x: f.x - Math.cos(f.a) * 17, y: f.y - Math.sin(f.a) * 17 };
       if (cam === c.yard) bubble(f, dt);
       if (!h.cut) {
-        const line = whip(f, h), { up, pts } = h.hose, taut = h.move === 'sweep' && h.phase === 'tell' ? 1 - h.coil * 0.8 : 1;
-        lay(c, g, [...pts.slice(0, -2), back], (k) => 1 + Math.max(0, k - 0.97) * 700, taut);
-        if (up) { lay(c, g, up.pts, () => 2, 0.8); const n = up.pts.length; if (n > 3 && !line) end(c, up.pts[n - 1], up.pts[n - 4], 3); }
-        if (line && h.phase !== 'strike') lay(c, g, line, (k) => 2 + 14 * Math.abs(1 - 2 * k), 0.2, 1.06);
+        const loop = thrown(f, h, back), { up, pts } = h.hose, taut = h.move === 'sweep' && h.phase === 'tell' ? 1 - h.coil * 0.8 : 1;
+        const lies = loop && !up ? [...pts.slice(0, -SLACK - 2), loop.line[0]] : [...pts.slice(0, -2), back];
+        lay(c, g, lies, loop && !up ? () => 1 : (k) => 1 + Math.max(0, k - 0.97) * 700, taut);
+        if (up && up.pts.length > 1) lay(c, g, doubled(up.pts), () => 2, 0.35);
+        if (loop && loop.out <= LIFTED) lay(c, g, loop.line, (k) => 1 + loop.out * 12 + 20 * Math.max(0, k - 0.9) * 10, 0.2);
       } else if (stub.length) {
         // A yard or two of it still hangs from his helmet, emptying itself.
         stub[0] = back;
@@ -288,8 +302,8 @@ export function diverPart(g: Game): Part {
       const { gfx, cam, lights, time } = c, f = him();
       const h = f && diver(f);
       if (f && h) {
-        const line = h.phase === 'strike' ? whip(f, h) : undefined;
-        if (line) lay(c, g, line, (k) => 6 + 30 * Math.abs(1 - 2 * k), 0, 1.08);
+        const loop = h.cut ? undefined : thrown(f, h, { x: f.x - Math.cos(f.a) * 17, y: f.y - Math.sin(f.a) * 17 });
+        if (loop && loop.out > LIFTED) lay(c, g, loop.line, (k) => 6 + 30 * loop.out * Math.max(0, 2 * k - 1), 0, 1.04);
         const deep = depth(g, f), x = f.x - cam.x + Math.cos(f.a + 0.55) * 25, y = f.y - cam.y + Math.sin(f.a + 0.55) * 25, flick = 0.88 + 0.08 * Math.sin(time * 5.1) + 0.04 * Math.sin(time * 17), storey = loftAt(g.arena.map, f) === loftAt(g.arena.map, g.player);
         // The lamp on his chest. Under the river it is all there is of him.
         if (storey && lights.length < 11) lights.push({ x, y, radius: mix(92, 120, deep), r: mix(0.5, 0.16, deep) * flick, g: mix(0.52, 0.5, deep) * flick, b: mix(0.27, 0.36, deep) * flick, clear: deep > 0.5 ? undefined : 16 });
