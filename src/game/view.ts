@@ -95,7 +95,7 @@ export class View {
   /** Puts this run's ground on screen. Only one map is loaded at a time. */
   show() {
     const { map } = this.g.arena;
-    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y });
+    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm' });
   }
 
   react(events: Event[]) {
@@ -300,7 +300,7 @@ export class View {
     for (const d of this.drops.splice(0).map((q) => this.drop(q))) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
     for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 99, [0.55, 0.55, 0.55]));
     const yard = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y), up = this.storey, lights: Light[] = [];
-    const high = up && { x: yard.x + up.loft.dx, y: yard.y + up.loft.dy }, cam = high && g.loft ? high : yard, canvas: Canvas = { gfx, cam, yard, time, lights };
+    const high = up && { x: yard.x + up.loft.dx, y: yard.y + up.loft.dy }, cam = high && g.loft ? high : yard, canvas: Canvas = { gfx, cam, yard, time, lights, soft: this.soft };
     gfx.begin();
     gfx.tide = g.arena.tide;
     this.scenery.floor(gfx, yard);
