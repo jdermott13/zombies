@@ -1,6 +1,6 @@
 import type { Load } from './holds';
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
-import { Arena } from '../map/arena';
+import { Arena, CELL } from '../map/arena';
 import { blockDistance, loftAt, type Gate, type Pt, type Station, type WorldMap } from '../map/world';
 import { SEAM } from '../map/dig';
 import { BRIM } from '../map/deck';
@@ -110,6 +110,14 @@ const LUNGE = 0.18, RECOVER = 0.45;
 const BACKPEDAL = 0.68, SWINGING = 0.5;
 const SCRIP = { kill: 60, clear: 100 };
 const REST = 10;
+/** Anything this quick runs the player down rather than walking up. After one there is a longer wait. */
+const QUICK = 150, AFTER_QUICK = 1.5;
+/** Within this, an infected is on top of the player. While that many are, the next hold back, coming at this share of the pace. */
+const CLOSE = 320, HELD = 0.35;
+/** How many places are weighed up for one to come from. */
+const PLACES = 4;
+/** Rounds are spaced out in full up to the first of these, and less and less until the second, where they come in a heap again: by then a build has to be able to take it. */
+const SPACED = 8, HEAPED = 15;
 /** How many of the crowd may stand beside the boss. */
 const COMPANY = 8;
 const HURRY = 210;
@@ -168,6 +176,8 @@ export class Game {
   /** Half the visible area, so nothing ever appears in view. */
   view = { hw: 437, hh: 201 };
   private spawnClock = 0;
+  /** Something other than the rounds is sending the crowd, which then comes as fast as it can. */
+  siege = false;
   /** Time left for others to join the attack that just began, and the pause once it is over. */
   private wave = 0;
   private lull = 0;
@@ -562,14 +572,48 @@ export class Game {
       this.spawnClock = 0.4;
       this.emit({ t: 'round', n: this.round });
     }
-    if (this.toSpawn > 0 && this.foes.length < (bossRound(this.round) ? COMPANY : MAX_ALIVE) && (this.spawnClock -= dt) <= 0) {
+    if (this.toSpawn > 0 && this.foes.length < (bossRound(this.round) ? COMPANY : MAX_ALIVE) && (this.spawnClock -= dt * (this.crowded ? 1 - (1 - HELD) * this.spread : 1)) <= 0) {
+      const n = this.foes.length;
       this.spawn();
-      this.spawnClock = this.rng.range(0.5, 1.5) * Math.max(0.35, 1 - this.round * 0.04);
+      this.spawnClock = this.gap(this.foes[n]);
     } else if (this.toSpawn === 0 && this.foes.length === 0) {
       this.scrip += SCRIP.clear;
       this.rest = REST * this.terms.rest;
       this.emit({ t: 'clear' });
     }
+  }
+  /** How far arrivals are kept apart just now, from not at all to fully. */
+  private get spread() { return this.siege ? 0 : clamp((HEAPED - this.round) / (HEAPED - SPACED), 0, 1); }
+  /** The wait before the next one. Rounds are as big as ever, but they come in a stream rather than a heap. */
+  private gap(last?: Foe) {
+    const { spread } = this, quick = last && INFECTED[last.kind].speed >= QUICK;
+    return this.rng.range(0.5 + 0.4 * spread, 1.5 + 0.2 * spread) * Math.max(0.35, 1 - this.round * 0.04) * (quick ? 1 + (AFTER_QUICK - 1) * spread : 1);
+  }
+  /** How many may be close by before the rest hold back. */
+  static handful(round: number) { return 3 + Math.floor(round / 2); }
+  private get crowded() {
+    if (!this.spread) return false;
+    const p = this.ground(this.player);
+    return this.foes.reduce((n, f) => { const q = this.ground(f); return n + (Math.hypot(q.x - p.x, q.y - p.y) < CLOSE ? 1 : 0); }, 0) >= Game.handful(this.round);
+  }
+  /** Roughly how many seconds away one is. */
+  private due(kind: Kind, at: Pt) { return this.arena.steps(at.x, at.y) * CELL / INFECTED[kind].speed; }
+  /** Somewhere for one to come from, so that it neither arrives with the others nor makes a second quick one from another side. */
+  private entry(kind: Kind) {
+    const { radius, speed } = INFECTED[kind];
+    // Nobody to keep it apart from.
+    if (!this.foes.length) return this.hidden(radius);
+    const p = this.ground(this.player), side = (q: Pt) => Math.atan2(q.y - p.y, q.x - p.x);
+    const due = this.foes.map((f) => this.due(f.kind, f)), quick = speed >= QUICK ? this.foes.filter((f) => INFECTED[f.kind].speed >= QUICK).map((f) => side(this.ground(f))) : [];
+    let best: Pt | undefined, most = -Infinity;
+    for (let i = 0; i < PLACES; i++) {
+      const at = this.hidden(radius);
+      if (!at) continue;
+      const t = this.due(kind, at), a = side(at);
+      const score = Math.min(3, ...due.map((d) => Math.abs(d - t))) - 2 * Math.max(0, ...quick.map((b) => Math.abs(angleTo(a, b)) - 0.8));
+      if (score > most) { most = score; best = at; }
+    }
+    return best;
   }
   private packs = 0;
   /** Brings one in: out of view somewhere near, unless it is told where. */
@@ -579,7 +623,7 @@ export class Game {
       .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round) && (!INFECTED[k].pack || this.foes.length + INFECTED[k].pack!.size <= MAX_ALIVE))
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
-    const at = where ?? def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
+    const at = where ?? def.place?.(this) ?? (this.spread ? this.entry(kind) : this.hidden(def.radius)), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
       const first = this.foes.length;
       this.add(kind, at);
