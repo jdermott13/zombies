@@ -26,6 +26,8 @@ export interface GunBuild {
   /** What trophies add, by how many of each are owned. `trophies.ts` says what they are and the arsenal does the work. */
   pike: number;
   roar: number;
+  breath: number;
+  lantern: number;
 }
 export interface BladeBuild {
   form: 'swing' | 'rush';
@@ -54,11 +56,13 @@ export interface BladeBuild {
   fed: number;
   fused: Record<BladeFusion, number>;
   sawyer: number;
+  hose: number;
+  boots: number;
   paw: number;
 }
 
-type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr' | 'chest';
-type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'ember' | 'fury';
+type GunFusion = 'carry' | 'chatter' | 'splinter' | 'bloom' | 'flash' | 'burr' | 'chest' | 'feed';
+type BladeFusion = 'wound' | 'millstone' | 'limbs' | 'undertow' | 'ember' | 'fury' | 'keel';
 
 interface Base {
   name: string;
@@ -146,6 +150,7 @@ const FUSED = {
   flashover: { weapon: 'rifle', of: ['pitchRounds', 'arcLamp'], name: 'Flashover', layer: 'kill', text: 'Anything that dies burning goes up all at once, whichever weapon lit it.', tint: [1, 0.55, 0.15], level: (n) => `${2 + 2 * n} damage to everything close by`, apply(b, n) { b.fused.flash = n; } },
   burrs: { weapon: 'rifle', of: ['barbedShot', 'boneShrapnel'], name: 'Burrs', layer: 'kill', text: 'When a body dies with barbs in it, they leap into the ones nearby.', tint: [0.72, 0.5, 0.38], level: (n) => `Into the ${n + 1} nearest, each barb doing ${(0.4 * n).toFixed(1)} damage as it lands`, apply(b, n) { b.fused.burr = n; } },
   fullChest: { weapon: 'rifle', of: ['pikemansArm', 'bearsLungs'], name: 'Full Chest', layer: 'pattern', text: 'Every body the pike runs through swells the roar that follows it.', tint: [0.68, 0.36, 0.28], level: (n) => `+${100 * CHEST.each * n}% on the roar for each body, up to ${CHEST.most}`, apply(b, n) { b.fused.chest = n; } },
+  nightFeeders: { weapon: 'rifle', of: ['riversBreath', 'diversLamp'], name: 'Night Feeders', layer: 'hit', text: 'What bites goes for whatever your lamp lights, and feeds harder there.', tint: [0.6, 0.72, 0.5], level: (n) => `Every hit also sets them on one more body in the light, and bites there do +${60 * n}%`, apply(b, n) { b.fused.feed = n; } },
   // --- hatchet ---
   openWounds: { weapon: 'hatchet', of: ['whetstone', 'rust'], name: 'Open Wounds', layer: 'hit', text: 'The more a body is bleeding, the deeper the next cut goes.', tint: [0.68, 0.2, 0.14], level: (n) => `+${4 * n}% damage for each cut still bleeding, up to ${WOUNDS}`, apply(b, n) { b.fused.wound = n; } },
   millstone: { weapon: 'hatchet', of: ['longHaft', 'fullTurn'], name: 'Millstone', layer: 'pattern', text: 'A swing gathers weight with every body it goes through.', tint: [0.56, 0.48, 0.36], level: (n) => `+${15 * n}% damage for each body it has already cut, up to ${WEIGHTS}`, apply(b, n) { b.fused.millstone = n; } },
@@ -154,6 +159,7 @@ const FUSED = {
   undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
   rootFire: { weapon: 'hatchet', of: ['sparkingSteel', 'rootRot'], name: 'Root Fire', layer: 'path', text: 'Burning bodies set the roots alight, and the roots burn whoever wades in.', tint: [1, 0.62, 0.28], level: (n) => `Fire burns ${40 * n}% hotter in the roots`, apply(b, n) { b.fused.ember = n; } },
   coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${100 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
+  keelhaul: { weapon: 'hatchet', of: ['livingHose', 'leadBoots'], name: 'Keelhaul', layer: 'pattern', text: 'The hose hauls in whoever it catches, and the boot comes down harder on them.', tint: [0.34, 0.42, 0.38], level: (n) => `The boot does +${100 * n}% to anyone hauled in`, apply(b, n) { b.fused.keel = n; } },
 } satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
 
@@ -162,6 +168,14 @@ export const PIKE = { reach: 90, wide: 16, hit: (n: number) => 0.2 + 0.4 * n } a
 /** `soak` is how much of a barb each roar leaves behind. */
 export const ROAR = { range: 135, push: 120, soak: 0.17, hit: (n: number) => 0.05 + 0.1 * n } as const;
 export const SAWYER = { time: 2, tick: 0.2, hit: (n: number) => 0.3 + 0.3 * n } as const;
+/** What comes out with the river: how long it bites, how often, and how far it goes to the next body once one is dead. `hit` is for each second. */
+export const NIPS = { time: 2, tick: 0.25, leap: 130, hit: (n: number) => 0.15 + 0.2 * n } as const;
+/** How far the lamp on your chest reaches, and how far to either side. */
+export const LAMP = { range: 180, wide: 0.55, hit: (n: number) => 0.1 + 0.15 * n } as const;
+/** The hose comes round just behind the blade, this much further out. */
+export const HOSE = { wait: 0.16, further: 34, hit: (n: number) => 0.1 + 0.15 * n } as const;
+/** The boot comes down after the hose, on whoever is right up against you. A body the hose caught stays caught for `held`. */
+export const BOOTS = { wait: 0.26, range: 46, arc: 1.25, held: 1.4, haul: 210, hit: (n: number) => 0.1 + 0.25 * n } as const;
 export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
 /**
  * Parts of a boss, worn like any other upgrade and just as useful alone. Each is cut from the boss itself,
@@ -172,6 +186,10 @@ const TROPHY = {
   bearsLungs: { weapon: 'rifle', boss: 'haul', name: "Bear's Lungs", layer: 'pattern', text: 'Every round leaves the gun with a roar that pushes back whoever is close, all round you.', tint: [0.5, 0.24, 0.2], level: (n) => `The roar hits ${Math.round(ROAR.hit(n) * 100)}% as hard as a shot`, apply(b, n) { b.roar = n; } },
   sawyersArm: { weapon: 'hatchet', boss: 'haul', name: "Sawyer's Arm", layer: 'pattern', text: 'A dead man\u2019s arm out of your back. It goes on sawing at the last body you cut for two seconds, while it stays in reach.', tint: [0.56, 0.52, 0.44], level: (n) => `Does ${Math.round(SAWYER.hit(n) * 100)}% of a cut every second`, apply(b, n) { b.sawyer = n; } },
   bearsPaw: { weapon: 'hatchet', boss: 'haul', name: "Bear's Paw", layer: 'numbers', text: 'Hold the blade still for a second, and the next swing comes down like the bear\u2019s.', tint: [0.36, 0.22, 0.14], level: (n) => `+${100 * n}% damage on a swing you waited for`, apply(b, n) { b.paw = n; } },
+  riversBreath: { weapon: 'rifle', boss: 'diver', name: "River's Breath", layer: 'hit', text: 'Every round carries things that bite. They hang on for two seconds, and when the body dies they leap to the next.', tint: [0.36, 0.46, 0.38], level: (n) => `Bites do ${Math.round(NIPS.hit(n) * 100)}% of a shot every second`, apply(b, n) { b.breath = n; } },
+  diversLamp: { weapon: 'rifle', boss: 'diver', name: "Diver's Lamp", layer: 'numbers', text: 'His lamp burns on your chest and lights a few steps ahead. Whatever stands in its light, your gun hurts more.', tint: [0.8, 0.72, 0.42], level: (n) => `+${Math.round(LAMP.hit(n) * 100)}% gun damage in the light`, apply(b, n) { b.lantern = n; } },
+  livingHose: { weapon: 'hatchet', boss: 'diver', name: 'Living Hose', layer: 'pattern', text: 'A length of his hose out of your back. It whips round after every swing, a step further out than the blade.', tint: [0.44, 0.3, 0.26], level: (n) => `Hits ${Math.round(HOSE.hit(n) * 100)}% as hard as the cut`, apply(b, n) { b.hose = n; } },
+  leadBoots: { weapon: 'hatchet', boss: 'diver', name: 'Lead Boots', layer: 'pattern', text: 'After every swing a lead boot comes down on whoever is right in front of you.', tint: [0.4, 0.42, 0.46], level: (n) => `The boot hits ${Math.round(BOOTS.hit(n) * 100)}% as hard as the cut`, apply(b, n) { b.boots = n; } },
 } satisfies Record<string, Upgrade & { boss: string }>;
 export type TrophyId = keyof typeof TROPHY;
 export type UpgradeId = PlainId | FusedId | TrophyId;
@@ -207,8 +225,8 @@ export function fuse(owned: UpgradeId[], id: FusedId) {
 
 /** Builds both weapons from everything owned, in the order it was bought: the newest form leads. */
 export function compile(owned: readonly UpgradeId[]) {
-  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, chest: 0 }, pike: 0, roar: 0 };
-  const blade: BladeBuild = { form: 'swing', rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, roots: 0, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, ember: 0, fury: 0 }, sawyer: 0, paw: 0 };
+  const gun: GunBuild = { form: 'bullet', lamp: 0, lung: 0, add: 0, power: 1, rate: 1, kick: 0, pellets: 1, teeth: 0, bite: 1, pierce: 0, bounce: 0, homing: 0, pitch: 0, barbs: 0, shards: 0, shardPower: 1, fused: { carry: 0, chatter: 0, splinter: 0, bloom: 0, flash: 0, burr: 0, chest: 0, feed: 0 }, pike: 0, roar: 0, breath: 0, lantern: 0 };
+  const blade: BladeBuild = { form: 'swing', rush: 0, add: 0, power: 1, rate: 1, reach: 0, echo: 0, echoPower: 0.5, turn: 0, turnPower: 1, spray: 0, hook: 0, bleed: 0, spark: 0, sever: 0.55, maim: 0, harvest: 0, fed: 1, roots: 0, fused: { wound: 0, millstone: 0, limbs: 0, undertow: 0, ember: 0, fury: 0, keel: 0 }, sawyer: 0, paw: 0, hose: 0, boots: 0 };
   const count = new Map<UpgradeId, number>();
   for (const id of owned.flatMap((o): UpgradeId[] => [...partsOf(o) ?? [], o])) {
     count.set(id, (count.get(id) ?? 0) + 1);

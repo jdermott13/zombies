@@ -5,6 +5,7 @@ import { Spring, Spring2, Walker, ease, joint, mix, type Pt } from './motion';
 import type { Foe } from './game';
 import type { Kind } from './infected';
 import { FIRST, type Kit } from './gear';
+import { BOOTS } from './upgrades';
 import { BLADE_HOLDS, GUN_HOLDS, LOADING, SLUNG, inHand, type Load } from './holds';
 
 /** Bodies are drawn a little smaller than they were sculpted. */
@@ -20,7 +21,7 @@ export class Frame {
   at(p: Pt): Pt { const k = this.size; return { x: this.x + (p.x * this.c - p.y * this.s) * k, y: this.y + (p.x * this.s + p.y * this.c) * k }; }
   put(art: Art, fx: number, fy: number, z: number, look: Look = {}) {
     const k = this.size, p = this.at({ x: fx, y: fy });
-    place(this.gfx, art, p.x, p.y, this.a + (look.rot ?? 0), z, { ...look, sx: (look.sx ?? 1) * k, sy: (look.sy ?? look.sx ?? 1) * k, tint: this.tint });
+    place(this.gfx, art, p.x, p.y, this.a + (look.rot ?? 0), z, { ...look, sx: (look.sx ?? 1) * k, sy: (look.sy ?? look.sx ?? 1) * k, tint: look.tint ? [look.tint[0] * this.tint[0], look.tint[1] * this.tint[1], look.tint[2] * this.tint[2]] : this.tint });
   }
   /** One piece bent through three joints. `span` is where the outer two lie along the drawing. */
   limb(art: Art, a: Pt, b: Pt, c: Pt, span: readonly [number, number], z: number, flip: boolean, thick = 1) {
@@ -31,12 +32,14 @@ export class Frame {
 }
 export const spin = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
 
+/** The boots he came in, and the Diver's, whose brass would shine like a lamp at his feet. */
+const PLAIN = { size: 0.92 }, LEAD = { size: 0.95, tint: [0.5, 0.52, 0.56] as Tint, gloss: 0.3 };
 /** Legs that show under a walking body: cloth from hip to ankle, then the boot, which points between the way it faces and the way it goes. */
-function legs(f: Frame, walk: Walker, x: number, y: number, a: number, leg: Art, boot: Art, turnOut: readonly [number, number], heading: number, size = SIZE) {
+function legs(f: Frame, walk: Walker, x: number, y: number, a: number, leg: Art, boot: Art, turnOut: readonly [number, number], heading: number, size = SIZE, /** How the boot looks, and one foot that is doing something else: how far it has left its step, where it goes and how high it is. */ shoe: { size: number; tint?: Tint; gloss?: number } = PLAIN, own?: { i: 0 | 1; k: number; at: Pt; lift: number }) {
   for (const i of [0, 1] as const) {
-    const side = i ? 1 : -1, p = walk.local(i, x, y, a, size), hip = { x: -1, y: side * 5.5 }, knee = { x: (hip.x + p.x) / 2 + 1, y: (hip.y + p.y) / 2 + side * 0.8 };
+    const side = i ? 1 : -1, step = walk.local(i, x, y, a, size), k = own?.i === i ? own.k : 0, p = own && k ? { x: mix(step.x, own.at.x, k), y: mix(step.y, own.at.y, k), lift: mix(step.lift, own.lift, k) } : step, hip = { x: -1, y: side * 5.5 }, knee = { x: (hip.x + p.x) / 2 + 1, y: (hip.y + p.y) / 2 + side * 0.8 };
     f.limb(leg, hip, knee, { x: p.x - 3, y: p.y }, [-14, 14], 1 + p.lift * 3, side < 0);
-    f.put(boot, p.x + 1, p.y, p.lift * 5, { rot: heading + side * turnOut[i], sx: 0.92 * (1 + p.lift * 0.07), sy: 0.92, flip: side > 0 });
+    f.put(boot, p.x + 1, p.y, p.lift * 5, { rot: heading + side * turnOut[i], sx: shoe.size * (1 + p.lift * 0.07), sy: shoe.size, flip: side > 0, tint: shoe.tint, gloss: shoe.gloss });
   }
 }
 /** Feet turn toward the way you walk, but never backward: walking away, they still point ahead. */
@@ -48,9 +51,11 @@ export const footing = (vx: number, vy: number, a: number) => {
 };
 
 // --- the player ---
-export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number; /** Which weapons these are. The rifle and the hatchet unless it says otherwise. */ kit?: Kit; /** What he carries instead of a weapon. */ load?: Load }
+export interface PlayerState { x: number; y: number; a: number; vx: number; vy: number; rifle: boolean; rushing: boolean; /** 1 to 0 through a full turn. */ turning: number; /** Added length of the haft. */ long: number; /** 0 to 1 through a dodge. */ roll: number; /** Which weapons these are. The rifle and the hatchet unless it says otherwise. */ kit?: Kit; /** What he carries instead of a weapon. */ load?: Load; /** In the Diver's boots. */ shod?: boolean }
 const READY = { hand: { x: 21, y: 11 }, axe: 0.12, off: { x: 17, y: -15 } };
 /** How a swing is timed: the cut itself, then a hold at full stretch, then back to rest. */
+/** When a lead boot lands, as the rules have it, and when it leaves again. */
+const STAMP = { lands: BOOTS.wait, back: 0.4 };
 const CUT = 0.1, HOLD = 0.19, CHAIN = 0.62;
 /** The same for a blade that takes two hands. It is slower through the cut and hangs longer at the end of it. */
 const HEAVY = { cut: 0.13, hold: 0.27, chain: 1.3 };
@@ -93,6 +98,15 @@ export class PlayerRig {
   readonly lean = new Spring2(0, 0);
   private last = { x: 0, y: 0, turn: 0 };
 
+  /** One boot coming down in front of him: which, how long since it left the ground, and which way from the way he faces. */
+  private stomp = { i: 1 as 0 | 1, since: 9, a: 0 };
+  private readonly stride = new Spring(0);
+  private readonly hoist = new Spring(0);
+  /** Lifts a boot, to come down `STAMP.lands` later. */
+  stamp(a: number) { if (this.stomp.since > STAMP.back) this.stomp.i = this.side > 0 ? 0 : 1; this.stomp.since = 0; this.stomp.a = a; }
+  /** Where the boot that is stamping is, or nothing while both feet only walk. */
+  get tread() { const { i, a } = this.stomp, k = clamp(this.stride.x, 0, 1.1), out = spin({ x: 34, y: i ? 6 : -6 }, clamp(a, -0.7, 0.7)); return k > 0.01 ? { i, k, at: out, lift: this.hoist.x } : undefined; }
+
   shot(force: number) { this.kick.v = 90 + force * 14; }
   /** Starts a swing. Chained swings come back the other way; a fresh one always starts from the strong side. */
   strike(every: number) {
@@ -122,6 +136,10 @@ export class PlayerRig {
     this.since += dt;
     this.walk.update(dt, p.x, p.y, p.a, p.vx, p.vy, SIZE);
     this.heading.to(footing(p.vx, p.vy, p.a), dt, 14);
+    const lead = this.stomp.since += dt, down = lead > STAMP.lands - 0.05;
+    this.stride.to(lead < STAMP.back ? 1 : 0, dt, lead < STAMP.back ? 26 : 13);
+    this.hoist.to(down ? 0 : 1.9, dt, down ? 60 : 24);
+    if (lead > STAMP.back) this.hoist.to(0, dt, 30);
     const kit = p.kit ?? FIRST, held = BLADE_HOLDS[kit.blade];
     this.heavy = held.butt > 0;
     if (p.rifle !== this.rifle) { this.rifle = p.rifle; this.drawn = 0; this.trail.length = 0; this.up = false; }
@@ -233,7 +251,7 @@ export class PlayerRig {
 }
 export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, rig: PlayerRig, tint: Tint, extra: (body: Frame) => void) {
   const dip = Math.sin(p.roll * Math.PI), root = new Frame(gfx, x, y, p.a, tint);
-  legs(root, rig.walk, p.x, p.y, p.a, 'leg', 'boot', [0.12, 0.12], rig.heading.x);
+  legs(root, rig.walk, p.x, p.y, p.a, 'leg', p.shod ? 'diverBoot' : 'boot', [0.12, 0.12], rig.heading.x, SIZE, p.shod ? LEAD : PLAIN, p.shod ? rig.tread : undefined);
   const breath = Math.sin(rig.time * 2.1) * 0.3, f = root.turned(rig.whirl, rig.sway.x + rig.lean.x + dip * 4, rig.sway.y + rig.lean.y, 1 - dip * 0.08), t = rig.twist.x;
   const right = spin({ x: 3.5, y: 13.5 }, t), left = spin({ x: 3.5, y: -13.5 }, t), hand = { x: rig.hand.x, y: rig.hand.y }, off = { x: rig.off.x, y: rig.off.y };
   // Both arms go under whatever is held, and the coat covers where they join.

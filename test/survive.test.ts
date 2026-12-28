@@ -29,7 +29,7 @@ describe('no set of hatchet upgrades makes the player untouchable', () => {
 });
 
 describe('a gun that roars and stabs with every round', () => {
-  it.each<[string, UpgradeId[]]>([['twice', ['pikemansArm', 'pikemansArm', 'bearsLungs', 'bearsLungs']], ['fused', ['fullChest', 'fullChest']], ['fused and quick', ['fullChest', 'fullChest', 'greasedBolt', 'greasedBolt']]])('%s: still can\'t hold a crowd off for good', (_, build) => {
+  it.each<[string, UpgradeId[]]>([['twice', ['pikemansArm', 'pikemansArm', 'bearsLungs', 'bearsLungs']], ['fused', ['fullChest', 'fullChest']], ['bitten and lit', ['nightFeeders', 'nightFeeders', 'fullChest', 'fullChest']], ['fused and quick', ['fullChest', 'fullChest', 'greasedBolt', 'greasedBolt']]])('%s: still can\'t hold a crowd off for good', (_, build) => {
     const r = lasts(build, gunner, 15, [1, 2, 3, 4, 5, 6], 900);
     expect(r.died).toBe(6);
     expect(r.time).toBeLessThan(300);

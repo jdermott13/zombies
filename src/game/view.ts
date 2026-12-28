@@ -2,7 +2,7 @@ import { BLADE_HOLDS, GUN_HOLDS } from './holds';
 import { Camera } from '../core/camera';
 import { MAX_LIGHTS, type Light, type Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
-import { clamp, TAU } from '../core/math';
+import { clamp, TAU, angleTo } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
 import { drawCrest } from './bossview';
@@ -102,7 +102,7 @@ export class View {
     const { g, sound, camera } = this, p = g.player;
     const pan = (x: number) => Math.max(-1, Math.min(1, (x - p.x) / 300));
     const dist = (e: { x: number; y: number }) => Math.hypot(e.x - p.x, e.y - p.y);
-    for (const e of events) for (const q of g.parts) q.react?.(e);
+    for (const e of events) { for (const q of g.parts) q.react?.(e); if (e.t === 'trophy' && e.what === 'boot') this.me.stamp(angleTo(g.player.a, e.a)); }
     for (const e of events) this.effects.react(e);
     for (const e of events) switch (e.t) {
       case 'shot':
@@ -406,7 +406,7 @@ export class View {
   private waking(f: Foe) { return f.risen && f.stagger > 0 && this.risen.has(f.trait) ? f.stagger / 0.7 : 0; }
   private stance(): PlayerState {
     const { player: p, arsenal: w, weapon } = this.g;
-    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, load: this.g.load, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
+    return { x: p.x, y: p.y, a: p.a, vx: p.vx, vy: p.vy, rifle: weapon === 'rifle', rushing: p.rush > 0, turning: w.spinning > 0 ? w.spinning / 0.24 : 0, long: w.blade.reach * 0.7, kit: w.kit, load: this.g.load, shod: w.blade.boots > 0, roll: p.dodge > 0 ? 1 - p.dodge / 0.2 : 0 };
   }
   private foe(cam: { x: number; y: number }, f: Foe) {
     // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.

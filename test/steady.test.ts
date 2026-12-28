@@ -40,11 +40,11 @@ function presses(kit: Kit, weapon: WeaponId, owned: readonly UpgradeId[], times 
       g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i < 3 });
       g.events.length = 0;
     }
-    const { swings, rounds, rushes, echoes, shots, main, teeth, stabs, roars } = tally;
+    const { swings, rounds, rushes, echoes, shots, main, teeth, stabs, roars, lashes, boots } = tally;
     done.push({
       moved: [Math.round(p.x - 800), Math.round(p.y - 500)],
       reached: [...reached].sort((a, b) => a - b).join(),
-      shape: [swings - was.swings, rounds - was.rounds, rushes - was.rushes, echoes - was.echoes, shots - was.shots, main - was.main, teeth - was.teeth, stabs - was.stabs, roars - was.roars, first].join(),
+      shape: [swings - was.swings, rounds - was.rounds, rushes - was.rushes, echoes - was.echoes, shots - was.shots, main - was.main, teeth - was.teeth, stabs - was.stabs, roars - was.roars, lashes - was.lashes, boots - was.boots, first].join(),
     });
   }
   return done;

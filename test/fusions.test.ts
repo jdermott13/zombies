@@ -29,7 +29,7 @@ describe('what goes with what', () => {
     for (const w of both) for (const lead of upgradesFor(w).filter((id) => UPGRADES[id].layer === 'form')) {
       const owned: UpgradeId[] = [...upgradesFor(w).filter((id) => id !== lead), ...trophiesFor(w), lead], form = () => { const c = compile(owned); return w === 'rifle' ? c.gun.form : c.blade.form; }, before = form();
       for (const id of fusionsFor(w)) { expect(fuse(owned, id)).toBe(true); expect(form(), id).toBe(before); }
-      expect(owned.length).toBe(7);
+      expect(owned.length).toBe(8);
       expect(fusable(owned)).toEqual([]);
     }
   });
@@ -93,6 +93,8 @@ const effect: Record<FusedId, (id: FusedId, n: number) => number> = {
   undertow: gun(fused('hatchet', 'undertow'), chop),
   rootFire: gun(fused('hatchet', 'ember'), (g) => { g.arsenal.killed({ x: g.player.x + 40, y: g.player.y } as never, true); chop(g); }),
   fullChest: gun(fused('rifle', 'chest'), fire),
+  nightFeeders: gun(fused('rifle', 'feed'), fire),
+  keelhaul: gun(fused('hatchet', 'keel'), chop),
   coldFury: gun(fused('hatchet', 'fury'), (g) => waited(g, 0.05)),
   grudge: gun((g, n) => { g.arsenal.blade.fed = 1 + n; }, fed),
 };

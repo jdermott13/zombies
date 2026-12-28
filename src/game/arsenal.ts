@@ -5,7 +5,7 @@ import { BLADES, FIRST, GUNS, type Kit } from './gear';
 import { girth } from './infected';
 import { Fusions } from './fusions';
 import { Roots } from './roots';
-import { CHEST, PAW, PIKE, ROAR, SAWYER, UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
+import { BLADE_LIMIT, BOOTS, CHEST, HOSE, LAMP, NIPS, PAW, PIKE, ROAR, SAWYER, UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
 
 /** What a shot and a cut do before any weapon or upgrade changes them. */
 const SHOT = 2, CUT = 2.5;
@@ -60,7 +60,7 @@ export class Arsenal {
   clouds: Cloud[] = [];
   patches: Patch[] = [];
   /** Counts of what the weapons actually did, so tests can check that no combination drops a part of itself. */
-  readonly tally = { swings: 0, rounds: 0, rushes: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0, stabs: 0, roars: 0, saws: 0, mauls: 0 };
+  readonly tally = { swings: 0, rounds: 0, rushes: 0, echoes: 0, touches: 0, sprays: 0, pulls: 0, shots: 0, main: 0, teeth: 0, splashes: 0, stabs: 0, roars: 0, saws: 0, mauls: 0, bites: 0, lashes: 0, boots: 0 };
   readonly fusions: Fusions;
   readonly roots: Roots;
   /** Swings the last kill still feeds. */
@@ -71,6 +71,12 @@ export class Arsenal {
   private depth = 0;
   /** Who the arm out of your back is sawing at, and for how much longer. */
   prey?: { f: Foe; t: number; tick: number; fury: boolean };
+  /** Bodies with something from the river hanging on them, and for how much longer. */
+  readonly bitten = new Map<Foe, { t: number; tick: number }>();
+  /** What still follows the last swings: the hose, then the boot. */
+  private trailing: { what: 'lash' | 'boot'; t: number; a: number; power: number }[] = [];
+  /** Whom the hose has caught, and until when. */
+  private caught = new WeakMap<Foe, number>();
   /** How long the blade has been held still. */
   still = 0;
   /** Whether the swing under way, or the last one, was waited for. */
@@ -160,6 +166,9 @@ export class Arsenal {
     this.paths = this.paths.filter((p) => p.life > 0);
     for (const e of this.echoes) if ((e.t -= dt) <= 0) { this.tally.echoes++; const { bit } = this; this.cut(e.a, false, e.power, this.bladeGear.arc, true); this.bit = bit; }
     this.echoes = this.echoes.filter((e) => e.t > 0);
+    for (const e of this.trailing) if ((e.t -= dt) <= 0) { const { bit } = this; if (e.what === 'lash') this.lash(e.a, e.power); else this.stamp(e.a, e.power); this.bit = bit; }
+    this.trailing = this.trailing.filter((e) => e.t > 0);
+    this.gnaw(dt);
     this.burst();
     this.fusions.update();
     this.roots.update(dt);
@@ -349,11 +358,46 @@ export class Arsenal {
   /** Anything from the rifle touching a body goes through here, so on-hit upgrades apply to every form. */
   private shot(f: Foe, n: number, a: number, zone: Limb | 'body', side: number, hot: boolean, push = 190, soak = 1, light = false) {
     const { gun } = this;
+    n *= this.glare(f);
+    if (gun.breath && !light) this.infest(f, this.g.player);
     if (gun.pitch) this.splash(f.x, f.y);
     if (gun.barbs) f.barbs = Math.min(6 + 6 * gun.barbs, f.barbs + gun.barbs * (hot || soak < 1 ? 0.34 : 1));
     if (hot) { f.burn = Math.max(f.burn, 0.5); f.heat = Math.max(f.heat, 0.4); }
     this.g.damage(f, { n, a, zone, side, blade: false, push, light });
     this.fusions.touched(f, n);
+  }
+  /** Whether the lamp on your chest lights it. */
+  lit(f: Foe) {
+    const p = this.g.player, a = Math.atan2(f.y - p.y, f.x - p.x);
+    return this.gun.lantern > 0 && Math.hypot(f.x - p.x, f.y - p.y) < LAMP.range + girth(f, a + Math.PI) && Math.abs(angleTo(p.a, a)) < LAMP.wide && this.g.arena.clear(p.x, p.y, f.x, f.y);
+  }
+  /** What the lamp makes of anything the gun does to a body. */
+  private glare(f: Foe) { return this.lit(f) ? 1 + LAMP.hit(this.gun.lantern) : 1; }
+  /** Sets what the round carried on a body. A second lot only makes them hang on for longer, so quick guns and slow ones bite alike. */
+  private infest(f: Foe, from: { x: number; y: number }, on = true) {
+    const { g, bitten } = this, was = bitten.get(f);
+    if (was) was.t = NIPS.time;
+    else if (f.hp > 0) { bitten.set(f, { t: NIPS.time, tick: NIPS.tick }); g.emit({ t: 'trophy', what: 'bite', x: from.x, y: from.y, a: Math.atan2(f.y - from.y, f.x - from.x), on: f }); }
+    if (!on || !this.gun.fused.feed) return;
+    const next = this.nearest(f.x, f.y, NIPS.leap, (o) => o !== f && !bitten.has(o) && this.lit(o));
+    if (next) this.infest(next, f, false);
+  }
+  /** Teeth never stop an attack. */
+  private gnaw(dt: number) {
+    const { g, gun, bitten } = this;
+    for (const [f, b] of [...bitten]) {
+      if (f.hp <= 0 || !g.foes.includes(f)) {
+        bitten.delete(f);
+        const next = this.nearest(f.x, f.y, NIPS.leap, (o) => !bitten.has(o) && g.arena.clear(f.x, f.y, o.x, o.y));
+        if (next) this.infest(next, f, false);
+        continue;
+      }
+      if ((b.t -= dt) <= 0) { bitten.delete(f); continue; }
+      if ((b.tick -= dt) > 0) continue;
+      b.tick += NIPS.tick;
+      this.tally.bites++;
+      g.damage(f, { n: this.blow * NIPS.hit(gun.breath) * NIPS.tick * this.glare(f) * (gun.fused.feed && this.lit(f) ? 1 + 0.6 * gun.fused.feed : 1), a: f.a, zone: 'body', side: 0, blade: false, dot: true });
+    }
   }
   // What fused upgrades may set off by themselves.
   hit(f: Foe, n: number, a: number) { this.shot(f, n, a, 'body', 0, false); }
@@ -379,10 +423,10 @@ export class Arsenal {
         c.tick += TICK * 2;
         for (const f of [...g.foes]) {
           if (Math.hypot(f.x - c.x, f.y - c.y) > c.r + girth(f, Math.atan2(c.y - f.y, c.x - f.x))) continue;
-          const a = Math.atan2(f.y - c.y, f.x - c.x), n = (0.7 + gun.add * 0.3) * c.power * (f.boss ? 1.4 : 1);
+          const a = Math.atan2(f.y - c.y, f.x - c.x); let n = (0.7 + gun.add * 0.3) * c.power * (f.boss ? 1.4 : 1);
           // The first breath staggers like any shot. After that it only rots, and rot doesn't stop an attack.
           if (!c.met.has(f)) { c.met.add(f); this.shot(f, n, a, 'body', 0, false, 60); }
-          else { this.soak(f); g.damage(f, { n, a, zone: 'body', side: 0, blade: false, dot: true }); this.fusions.touched(f, n); }
+          else { this.soak(f); n *= this.glare(f); g.damage(f, { n, a, zone: 'body', side: 0, blade: false, dot: true }); this.fusions.touched(f, n); }
           f.rot = 0.4;
         }
       }
@@ -395,6 +439,7 @@ export class Arsenal {
     this.clouds = this.clouds.filter((c) => c.life > 0);
   }
   private soak(f: Foe) {
+    if (this.gun.breath) this.infest(f, f);
     if (this.gun.pitch) this.splash(f.x, f.y);
     if (this.gun.barbs) f.barbs = Math.min(6 + 6 * this.gun.barbs, f.barbs + 0.12 * this.gun.barbs);
   }
@@ -412,7 +457,39 @@ export class Arsenal {
   /** Repeats only go over what was ahead, never all the way round. With both, a crowd would be cut from every side so often that careless play is safe. */
   private follow(a: number, power: number) {
     const { blade } = this;
+    if (blade.hose) this.trail('lash', HOSE.wait, a, power);
+    if (blade.boots) this.trail('boot', BOOTS.wait, a, power);
     for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: this.bladeGear.echo * i, a, power: power * blade.echoPower });
+  }
+  private trail(what: 'lash' | 'boot', t: number, a: number, power: number) {
+    const p = this.g.player;
+    this.trailing.push({ what, t, a, power });
+    this.g.emit({ t: 'trophy', what, x: p.x, y: p.y, a });
+  }
+  /** Everyone ahead within `far` of the player, by the same measure as a swing. */
+  private ahead(a: number, far: number, arc: number) {
+    const { g } = this, p = g.player;
+    return g.foes.filter((f) => { const d = Math.hypot(f.x - p.x, f.y - p.y), to = Math.atan2(f.y - p.y, f.x - p.x); return d < far + girth(f, to + Math.PI) - 8 && (d < 16 || Math.abs(angleTo(a, to)) < arc) && g.arena.clear(p.x, p.y, f.x, f.y); });
+  }
+  /** How far out the hose reaches. */
+  get slack() { return Math.max(this.reach, Math.min(this.reach + HOSE.further, BLADE_LIMIT - 20)); }
+  /** Whatever follows a swing only wounds. It never staggers anyone or finishes off an attacker. */
+  private lash(a: number, power: number) {
+    const { g, blade } = this, p = g.player;
+    this.tally.lashes++;
+    for (const f of this.ahead(a, this.slack, this.bladeGear.arc)) {
+      if (blade.fused.keel) {
+        this.caught.set(f, g.time + BOOTS.held);
+        const d = Math.hypot(p.x - f.x, p.y - f.y);
+        if (!f.boss && !f.prop && f.windup <= 0 && f.lunge <= 0 && d > 34) { f.vx = (p.x - f.x) / d * BOOTS.haul; f.vy = (p.y - f.y) / d * BOOTS.haul; }
+      }
+      this.slash(f, power * HOSE.hit(blade.hose), a, true, true, true);
+    }
+  }
+  private stamp(a: number, power: number) {
+    const { g, blade } = this;
+    this.tally.boots++;
+    for (const f of this.ahead(a, BOOTS.range, BOOTS.arc)) this.slash(f, power * BOOTS.hit(blade.boots) * ((this.caught.get(f) ?? 0) > g.time ? 1 + blade.fused.keel : 1), a, true, true, true);
   }
   /** The strength of a whole swing. A kill just before it is spent here: once, unless a fusion makes it last. */
   private might() {

@@ -1,11 +1,11 @@
 import type { Haul } from '../src/game/boss';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Renderer } from '../src/core/renderer';
-import { Frame } from '../src/game/figures';
+import { Frame, PlayerRig } from '../src/game/figures';
 import { Game, idle } from '../src/game/game';
 import { Trophies, knife } from '../src/game/trophies';
 import { grant } from '../src/game/unlocks';
-import { ALL, BLADE_LIMIT, PAW, TROPHIES, UPGRADES, fusionOf, fusionsFor, trophiesFor, trophiesOf, upgradesFor, type UpgradeId } from '../src/game/upgrades';
+import { ALL, BLADE_LIMIT, BOOTS, HOSE, PAW, TROPHIES, UPGRADES, fusionOf, fusionsFor, trophiesFor, trophiesOf, upgradesFor, type UpgradeId } from '../src/game/upgrades';
 import { range, single, strength } from './range';
 import { backer, human, lasts, masher, reader, survey } from './survive';
 
@@ -66,8 +66,9 @@ describe('taking a trophy', () => {
     expect(share()).toBeLessThan(0.15);
   });
   it('gives both weapons something, and each can be fused', () => {
-    for (const w of ['rifle', 'hatchet'] as const) expect(trophiesFor(w).length).toBe(2);
+    for (const w of ['rifle', 'hatchet'] as const) expect(trophiesFor(w).length).toBe(4);
     for (const id of TROPHIES) expect(fusionOf(id)).toBeDefined();
+    for (const boss of ['haul', 'diver']) expect(trophiesOf(boss).map((id) => UPGRADES[id].weapon).sort()).toEqual(['hatchet', 'hatchet', 'rifle', 'rifle']);
   });
 });
 
@@ -125,6 +126,57 @@ describe('what each one does', () => {
   });
 });
 
+describe("what the Diver's do", () => {
+  it("River's Breath hangs on after the shot, in every form, and leaps on when the body dies", () => {
+    for (const form of [[], ['arcLamp'], ['sporeLung']] as UpgradeId[][]) {
+      const { g, crowd, step } = around(['riversBreath', ...form], 'rifle', [[60, 0], [60, 90]]), [near, far] = crowd;
+      step(0.7, true);
+      expect(g.arsenal.bitten.has(near), form.join()).toBe(true);
+      g.arsenal.clouds = [];
+      const was = near.hp;
+      step(0.6, false);
+      expect(near.hp).toBeLessThan(was);
+      expect(far.hp).toBe(1e6);
+      near.hp = 0.01;
+      step(0.6, false);
+      expect(g.foes.includes(near), form.join()).toBe(false);
+      expect(far.hp).toBeLessThan(1e6);
+      step(2.2, false);
+      expect(g.arsenal.bitten.size).toBe(0);
+    }
+  });
+  it("Diver's Lamp adds to every round, but only in its light", () => {
+    const hurt = (o: UpgradeId[], x: number) => { const { crowd, step } = around(o, 'rifle', [[x, 0]]); step(3, true); return 1e6 - crowd[0].hp; };
+    for (const form of [[], ['arcLamp'], ['sporeLung']] as UpgradeId[][]) expect(hurt(['diversLamp', ...form], 90) / hurt(form, 90), form.join()).toBeCloseTo(1.25, 1);
+    expect(hurt(['diversLamp'], 330)).toBeCloseTo(hurt([], 330));
+  });
+  it('Night Feeders sets them on one more body, if the lamp lights it', () => {
+    const { g, crowd, step } = around(['nightFeeders'], 'rifle', [[80, 0], [110, 40], [-60, 0]]);
+    step(0.2, true);
+    expect(crowd.map((f) => g.arsenal.bitten.has(f))).toEqual([true, true, false]);
+  });
+  it('Living Hose catches whoever the blade falls short of, and the boot only those close by', () => {
+    const hurt = (o: UpgradeId[], x: number) => { const { crowd, step } = around(o, 'hatchet', [[x, 0]]); step(0.05, true); step(1, false); return 1e6 - crowd[0].hp; };
+    expect([hurt([], 74), hurt(['leadBoots'], 74)]).toEqual([0, 0]);
+    expect(hurt(['livingHose'], 74)).toBeGreaterThan(0);
+    expect(hurt(['livingHose'], -40)).toBe(0);
+    const { tally, step } = around(['livingHose', 'leadBoots'], 'hatchet', [[40, 0]]);
+    step(3, true); step(1, false);
+    expect([tally.lashes, tally.boots]).toEqual([tally.swings, tally.swings]);
+  });
+  it('Neither stops an attack or finishes off whoever has begun one', () => {
+    const { g, crowd } = around(['keelhaul', 'keelhaul'], 'hatchet', [[70, 0]]);
+    Object.assign(crowd[0], { hp: 0.3, stagger: 0, windup: 5 });
+    for (let i = 0; i < 40; i++) { Object.assign(crowd[0], { x: 870, y: 500 }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i < 3 }); }
+    expect(crowd[0].hp).toBeGreaterThan(0);
+    expect(crowd[0].windup).toBeGreaterThan(0);
+  });
+  it('Keelhaul drags in whoever the hose catches', () => {
+    const pulled = (o: UpgradeId[]) => { const { g, crowd } = around(o, 'hatchet', [[78, 0]]); for (let i = 0; i < 30; i++) g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i < 3 }); return crowd[0].x - g.player.x; };
+    expect(pulled(['keelhaul'])).toBeLessThan(pulled(['livingHose', 'leadBoots']) - 15);
+  });
+});
+
 describe('the arms out of his back', () => {
   /** Where each arm starts and its hand is, frame by frame, measured from his middle. */
   const film = (owned: UpgradeId[], weapon: 'rifle' | 'hatchet', seconds: number, act: (g: Game, i: number) => Partial<ReturnType<typeof idle>>) => {
@@ -154,6 +206,50 @@ describe('the arms out of his back', () => {
     expect(most).toBeGreaterThan(9);
     expect(at - 90).toBeLessThan(out.findIndex((d, i) => i > at && d < most * 0.2) - at);
     expect(out.at(-1)).toBeLessThan(2);
+  });
+});
+
+describe("the Diver's hose and boots on him", () => {
+  /** Every point of the hose, frame by frame, from his middle, and where the boot is. */
+  const film = (weapon: 'rifle' | 'hatchet', seconds: number, act: (i: number) => Partial<ReturnType<typeof idle>>) => {
+    const { g } = around(['livingHose', 'leadBoots', 'riversBreath'], weapon, []), part = g.parts.find((q): q is Trophies => q instanceof Trophies)!, rig = new PlayerRig(), shots: { hose: number[][]; boot: number[] }[] = [];
+    let hose: number[][] = [];
+    const gfx = { limb: (_: unknown, ...at: number[]) => { hose.push(at.slice(0, 2), at.slice(2, 4), at.slice(4, 6)); }, sprite() {}, shape() {} } as unknown as Renderer, canvas = { gfx, cam: { x: 0, y: 0 }, yard: { x: 0, y: 0 }, time: 0, lights: [], soft: false };
+    for (let i = 0; i < seconds * 60; i++) {
+      Object.assign(g.player, { x: 800, y: 500 });
+      g.rest = 99;
+      g.update(STEP, { ...idle(), ax: 1, aim: 1, ...act(i) });
+      for (const e of g.events.splice(0)) { part.react(e); if (e.t === 'trophy' && e.what === 'boot') rig.stamp(0); }
+      const p = g.player;
+      rig.update(STEP, { x: p.x, y: p.y, a: p.a, vx: 0, vy: 0, rifle: g.weapon === 'rifle', rushing: false, turning: 0, long: 0, roll: 0, shod: true }, 1);
+      hose = [];
+      part.worn(canvas, new Frame(gfx, 0, 0, p.a, [1, 1, 1]));
+      const { tread } = rig;
+      shots.push({ hose: hose.slice(0, 12), boot: tread ? [tread.k * tread.at.x, tread.lift * tread.k] : [0, 0] });
+    }
+    return shots;
+  };
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  it('never jump, whatever interrupts them, and the hose never leaves his back', () => {
+    for (const w of ['hatchet', 'rifle'] as const) {
+      const shots = film(w, 7, (i) => ({ fire: i % 200 < 70 || i % 200 === 90, swap: i % 170 === 35, dodge: i % 130 === 60, ax: Math.cos(i / 50), ay: Math.sin(i / 50) }));
+      for (let i = 1; i < shots.length; i++) {
+        expect(far(shots[i].hose[0], [0, 0])).toBeLessThan(12);
+        shots[i].hose.forEach((q, k) => expect(far(q, shots[i - 1].hose[k]), `${w}, bend ${k} at ${i}`).toBeLessThan(48));
+        expect(Math.abs(shots[i].boot[0] - shots[i - 1].boot[0]), `boot at ${i}`).toBeLessThan(9);
+      }
+    }
+  });
+  it('are ahead of him just as the rules strike, and then back where they were', () => {
+    const shots = film('hatchet', 3, (i) => ({ fire: i === 60 })), end = shots.map((s) => s.hose.at(-1)!), hit = 60 + Math.round(HOSE.wait * 60), down = 60 + Math.round(BOOTS.wait * 60);
+    expect(end[59][0]).toBeLessThan(-30);
+    expect(Math.min(...end.slice(hit - 1, hit + 3).map((q) => Math.abs(Math.atan2(q[1], q[0]))))).toBeLessThan(0.45);
+    expect(Math.max(...end.map((q) => q[0]))).toBeGreaterThan(60);
+    expect(end.at(-1)![0]).toBeLessThan(-30);
+    expect(shots[down - 6].boot[1]).toBeGreaterThan(0.8);
+    expect(shots[down].boot[1]).toBeLessThan(0.35);
+    expect(shots[down].boot[0]).toBeGreaterThan(25);
+    expect(shots.at(-1)!.boot[0]).toBeLessThan(1);
   });
 });
 

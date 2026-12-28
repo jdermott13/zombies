@@ -1,21 +1,23 @@
 import type { Sound } from '../core/audio';
+import { MAX_LIGHTS } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
-import { half, place } from './art';
+import { bend, half, place, print } from './art';
 import { ATLAS, SHEET } from './atlas';
 import { SIZE, type Frame } from './figures';
+import { INFECTED } from './infected';
 import type { Event, Foe, Game } from './game';
-import { Spring, Spring2, joint, type Pt } from './motion';
+import { Spring, Spring2, ease, joint, mix, type Pt } from './motion';
 import type { Canvas, Part, Use } from './parts';
-import { PIKE, ROAR, trophiesOf, type TrophyId } from './upgrades';
+import { BOOTS, HOSE, LAMP, PIKE, ROAR, trophiesOf, type TrophyId } from './upgrades';
 
 /** What cutting into a boss opens. The screen sets it, so the rules never touch one. */
 export const knife: { open(cut: Trophies): void } = { open() {} };
 /** How near its middle to stand. It is a very large animal. */
 const REACH = 92;
 
-type Blow = Extract<Event, { t: 'trophy' }>;
+type Blow = Extract<Event, { t: 'trophy' }> & { what: Exclude<Extract<Event, { t: 'trophy' }>['what'], 'bite'> };
 interface Seen extends Blow { age: number; seed: number; /** Which way round the blade went, and whether the ground is torn yet. */ side: number; torn: boolean }
-const LASTS: Record<Blow['what'], number> = { stab: 0.34, roar: 0.32, saw: 0.24, maul: 0.34 };
+const LASTS: Record<Blow['what'], number> = { stab: 0.34, roar: 0.32, saw: 0.24, maul: 0.34, lash: 0.4, boot: 0.5 };
 const DUST = [0.42, 0.35, 0.27] as const, BREATH = [0.5, 0.5, 0.48] as const, GORE = [0.17, 0.008, 0.008] as const, BONE = [0.85, 0.78, 0.66] as const, HORN = [0.045, 0.014, 0.01] as const;
 /** The bear's four claws: how far out each one runs as a share of the blade's reach, and where in the sweep it bites and lets go. */
 const CLAWS = [{ r: 0.5, from: 0.16, to: 0.8 }, { r: 0.66, from: 0.04, to: 0.95 }, { r: 0.82, from: 0, to: 1 }, { r: 0.97, from: 0.12, to: 0.9 }] as const;
@@ -35,6 +37,18 @@ const POLE = {
   out: { hand: { x: 27, y: 13 }, slide: 26 },
 } as const;
 
+/** The Diver's hose: where it is rooted in his back, its bends, how thick it is, how long it hangs, and how long a whip round takes. */
+const TAIL = { root: { x: -10, y: 1 }, bends: 8, thick: 0.7, hangs: 58, round: 0.42 } as const;
+/** A thinner length of it, from his back over the left shoulder and into the gun. */
+const PIPE = { root: { x: -10, y: -7 }, over: { x: 3, y: -13 }, gun: { x: 22, y: 2 }, away: { x: 5, y: -19 } } as const;
+const LANTERN = { x: 10, y: -7 } as const;
+/** How long they take to reach a body, and how many hang on one. */
+const LEAP = 0.18, HANGERS = 3;
+/** Darker than the ones that come out of him, or they would look like sparks in the light of a gun. */
+const SLIME = [0.42, 0.52, 0.42] as const;
+const RIVER = [0.34, 0.4, 0.36] as const;
+const PLAIN = [1, 1, 1] as const;
+
 /** Only the head end of the boss's pike. */
 const HEAD = (() => { const [x, y, w, h] = ATLAS.haulPike, share = POLE.long * SHEET.fine / w; return [(x + w * (1 - share)) / SHEET.w, y / SHEET.h, (x + w) / SHEET.w, (y + h) / SHEET.h] as const; })();
 
@@ -48,6 +62,11 @@ export class Trophies implements Part {
   private moved = 0;
   private readonly saw = { hand: new Spring2(SAW.rest.x, SAW.rest.y), turn: new Spring(SAW.turn) };
   private readonly pike = { hand: new Spring2(POLE.ready.hand.x, POLE.ready.hand.y), slide: new Spring(POLE.ready.slide), turn: new Spring(POLE.ready.turn) };
+  /** Which way each bend of the hose points in the world, and how long it is stretched. */
+  private readonly tail = { bends: [] as Spring[], long: new Spring(TAIL.hangs), from: 0, side: 1, since: 9 };
+  private readonly pipe = new Spring2(PIPE.gun.x, PIPE.gun.y);
+  /** What hangs on each body: where it leapt from, and how long ago. */
+  private readonly nips = new Map<Foe, { x: number; y: number; age: number; seed: number; heard: boolean }>();
   constructor(private g: Game) {}
 
   // --- rules ---
@@ -71,13 +90,29 @@ export class Trophies implements Part {
   }
 
   // --- looks ---
-  react(e: Event) { if (e.t === 'trophy') { if (this.seen.length > 11) this.seen.shift(); this.seen.push({ ...e, age: 0, seed: Math.random(), side: this.g.arsenal.swingSide, torn: false }); } }
+  react(e: Event) {
+    if (e.t !== 'trophy') return;
+    const { what } = e, { g } = this;
+    if (what === 'bite') {
+      // Out of the gun's mouth, or off the body before.
+      const mine = Math.hypot(e.x - g.player.x, e.y - g.player.y) < 1, out = mine ? 42 : 0;
+      if (e.on) this.nips.set(e.on, { x: e.x + Math.cos(e.a) * out, y: e.y + Math.sin(e.a) * out, age: 0, seed: Math.random() * 6, heard: false });
+      return;
+    }
+    if (what === 'lash') Object.assign(this.tail, { from: e.a, side: g.arsenal.swingSide, since: 0 });
+    { if (this.seen.length > 11) this.seen.shift(); this.seen.push({ ...e, what, age: 0, seed: Math.random(), side: this.g.arsenal.swingSide, torn: false }); } }
   sounds(sound: Sound) {
+    let chirps = 0;
+    for (const n of this.nips.values()) if (!n.heard) { n.heard = true; if (chirps++ < 2) { for (let i = 0; i < 3; i++) sound.burst('bandpass', 2600 - i * 300, 0.03, 0.16, 0, 3400, 0.1 + i * 0.035); sound.burst('lowpass', 900, 0.09, 0.14, 0, 260); } }
     for (const s of this.seen) {
+      // Lead on the ground, when the boot is down and not before.
+      if (s.what === 'boot' && !s.torn && s.age * LASTS.boot >= BOOTS.wait) { s.torn = true; sound.tone('sine', 78, 27, 0.34, 0.75); sound.burst('lowpass', 620, 0.18, 0.7, 0, 100); sound.tone('triangle', 400, 372, 0.22, 0.05, 0, 1500); }
       if (s.age) continue;
       s.age = 1e-6;
       if (s.what === 'roar') { sound.tone('sawtooth', 96, 50, 0.3, 0.2, 0, 560); sound.burst('bandpass', 420, 0.28, 0.32, 0, 180); }
       else if (s.what === 'stab') { sound.burst('bandpass', 1200, 0.14, 0.6, 0, 2900); sound.burst('lowpass', 800, 0.16, 0.8, 0, 160, 0.06); }
+      else if (s.what === 'boot') sound.burst('lowpass', 260, 0.16, 0.25, 0, 520);
+      else if (s.what === 'lash') { sound.burst('bandpass', 380, 0.26, 0.5, 0, 1500); sound.burst('lowpass', 900, 0.12, 0.35, 0, 220, 0.09); sound.tone('sawtooth', 190, 92, 0.2, 0.08, 0, 800); }
       else if (s.what === 'saw') sound.burst('bandpass', 1500, 0.15, 0.2, 0, 2300);
       else { sound.tone('sine', 88, 34, 0.32, 0.7); sound.burst('lowpass', 520, 0.24, 0.9, 0, 110); }
     }
@@ -100,6 +135,43 @@ export class Trophies implements Part {
       }
     }
     this.seen = this.seen.filter((s) => s.age < 1);
+    this.creep(gfx, dt);
+  }
+  /** Lets go of whatever has finished feeding. They don't last long out of the water, and lie where they drop. */
+  private creep(gfx: Canvas['gfx'], dt: number) {
+    for (const [f, n] of this.nips) {
+      n.age += dt / LEAP;
+      if (this.g.arsenal.bitten.has(f)) continue;
+      if (n.age > 1) { const q = this.perch(f, n, 0); print(gfx, 'nipper0', q.x, q.y, q.a, 0.7, 0.5); }
+      this.nips.delete(f);
+    }
+  }
+  /** Where one of them is: leaping across, then hanging on by its teeth and thrashing. */
+  private perch(f: Foe, n: { x: number; y: number; age: number; seed: number }, i: number) {
+    const late = clamp(n.age * 1.3 - i * 0.15, 0, 1), k = ease(late), o = n.seed + i * 2.2 + f.a, r = Math.min(20, INFECTED[f.kind].radius * 0.95), to = { x: f.x + Math.cos(o) * r, y: f.y + Math.sin(o) * r };
+    return { x: mix(n.x, to.x, k), y: mix(n.y, to.y, k), a: late < 1 ? Math.atan2(to.y - n.y, to.x - n.x) : o + Math.PI + Math.sin(this.g.time * 26 + i * 2 + n.seed) * 0.4, up: Math.sin(late * Math.PI) };
+  }
+  /** The hose hangs from his back and drags, alive enough to wander. After a swing it goes all the way round him with the blade, and its end comes last. */
+  private whip(c: Canvas, f: Frame, dt: number) {
+    const { g, tail } = this, back = f.a + Math.PI, t = tail.since += dt, whipping = t < TAIL.round, n = TAIL.bends;
+    const far = (g.arsenal.slack + 12), root = f.at(TAIL.root);
+    tail.long.to(whipping && t < TAIL.round * 0.7 ? far : TAIL.hangs, dt, whipping ? 34 : 9, 0.9);
+    while (tail.bends.length < n) tail.bends.push(new Spring(back));
+    const pts: Pt[] = [root], step = tail.long.x / n;
+    tail.bends.forEach((b, i) => {
+      const u = i / (n - 1);
+      if (whipping) {
+        // Ahead of him just as it strikes, then on round to where it hung.
+        const late = t - u * 0.03 + 0.02, k = late < HOSE.wait ? ease(late / HOSE.wait) * 0.5 : 0.5 + 0.5 * ease((late - HOSE.wait) / (TAIL.round - HOSE.wait - 0.03)), to = tail.from + tail.side * Math.PI * (2 * k - 1);
+        // The same way round, however many times it has been before.
+        b.to(b.x + (k < 0.12 ? angleTo(b.x, to) : tail.side * ((((to - b.x) * tail.side + Math.PI) % TAU + TAU) % TAU - Math.PI)), dt, 85, 0.95);
+      } else b.to(b.x + angleTo(b.x, back + Math.sin(g.time * 1.5 - u * 6.2) * 0.75 * Math.min(1, u * 2.5) + Math.sin(g.time * 0.63 + u * 2) * 0.35 * u), dt, 15 - 10 * u, 0.8);
+      const at = pts[i]; pts.push({ x: at.x + Math.cos(b.x) * step, y: at.y + Math.sin(b.x) * step });
+    });
+    const high = (i: number) => mix(24, whipping ? 21 : 3, Math.min(1, i / 4));
+    for (let i = 0; i + 2 <= n; i += 2) bend(c.gfx, 'diverHose', pts[i], pts[i + 1], pts[i + 2], -29, 29, high(i + 1), TAIL.thick * (1 + 0.1 * Math.max(0, Math.sin(i * 0.9 - g.time * 3.4)) ** 4), PLAIN, false);
+    place(c.gfx, 'diverHoseEnd', pts[n].x, pts[n].y, tail.bends[n - 1].x, high(n), { sx: TAIL.thick });
+    f.put('diverGrowth', TAIL.root.x + 1, TAIL.root.y, 25, { rot: Math.PI, sx: 0.2 });
   }
   /** Both arms come out of his back and over a shoulder, on top of him, and keep to their own side whatever he holds. */
   worn(c: Canvas, f: Frame) {
@@ -107,6 +179,19 @@ export class Trophies implements Part {
     /** A place in the world as he would point at it, however he is turned and bent. */
     const mine = (x: number, y: number): Pt => { const dx = x - p.x, dy = y - p.y, k = Math.cos(f.a), n = Math.sin(f.a); return { x: (dx * k + dy * n) / SIZE, y: (dy * k - dx * n) / SIZE }; };
     this.moved = g.time;
+    if (blade.hose) this.whip(c, f, dt);
+    if (gun.breath) {
+      // It breathes through him into the gun, and swells each time something goes down it.
+      const ready = g.weapon === 'rifle' && !g.load, end = this.pipe, fresh = Math.min(1, ...[...this.nips.values()].map((n) => n.age));
+      end.to(ready ? { x: PIPE.gun.x, y: PIPE.gun.y + breath * 0.3 } : PIPE.away, dt, 15, 0.85);
+      f.put('diverGrowth', PIPE.root.x, PIPE.root.y, 21, { rot: 2.6, sx: 0.3 * (1 + breath * 0.04) });
+      f.limb('diverHose', PIPE.root, PIPE.over, { x: end.x, y: end.y }, [-29, 29], 22, false, 0.52 * (1 + 0.3 * (1 - fresh)));
+    }
+    if (gun.lantern) {
+      f.put('diverLamp', LANTERN.x, LANTERN.y, 19, { rot: -0.1, sx: 0.8 });
+      const at = f.at(LANTERN), k = 1.25 + 0.12 * Math.sin(g.time * 7) * Math.sin(g.time * 3.1);
+      c.gfx.shape(0, at.x, at.y, 2.6, 2.6, 0, 26, 0.95 * k, 0.86 * k, 0.5 * k);
+    }
     if (blade.sawyer) {
       const { saw } = this;
       let turn = SAW.turn + breath * 0.05, to: Pt = { x: SAW.rest.x, y: SAW.rest.y + breath * 0.6 };
@@ -141,10 +226,34 @@ export class Trophies implements Part {
     f.put('crest', root.x, root.y, 20, { rot: Math.PI, sx: 0.3 });
     f.limb(art, root, joint(root, hand, ...ARM, side), hand, [-21, 14], 24, side < 0);
   }
-  above({ gfx: { air }, cam }: Canvas) {
-    const { g } = this, p = g.player, reach = g.arsenal.reach;
+  above({ gfx, cam, lights }: Canvas) {
+    const { g } = this, { air } = gfx, p = g.player, reach = g.arsenal.reach;
+    if (g.arsenal.gun.lantern) {
+      // As far ahead as it counts, and no further.
+      const flick = 1 + 0.05 * Math.sin(g.time * 7) * Math.sin(g.time * 3.1), c = Math.cos(p.a), s = Math.sin(p.a);
+      for (const [d, radius, k] of [[LAMP.range * 0.62, 100, 0.95], [52, 62, 0.75]] as const) if (lights.length < MAX_LIGHTS) lights.push({ x: p.x + c * d - cam.x, y: p.y + s * d - cam.y, radius, r: k * flick, g: 0.92 * k * flick, b: 0.5 * k * flick });
+    }
+    for (const [f, n] of this.nips) for (let i = 0; i < HANGERS; i++) {
+      const q = this.perch(f, n, i), x = q.x - cam.x, y = q.y - cam.y;
+      place(gfx, i % 2 ? 'nipper1' : 'nipper0', x, y, q.a, 35, { sx: 0.8 * (1 + 0.25 * q.up), tint: SLIME, gloss: 0.5 });
+      if (q.up > 0.05) air.add('streak', { x: x - Math.cos(q.a) * 7, y: y - Math.sin(q.a) * 7, hw: 8 * q.up, hh: 1.2, rot: q.a, c: RIVER, alpha: 0.5 * q.up, own: 0.2, z: 34, layer: 1 });
+    }
     for (const s of this.seen) {
       const k = 1 - s.age, out = 1 - k * k;
+      if (s.what === 'boot') {
+        // The ground jumps where the lead comes down.
+        const t = (s.age * LASTS.boot - BOOTS.wait) / (LASTS.boot - BOOTS.wait);
+        if (t < 0) { s.x = p.x; s.y = p.y; continue; }
+        const x = s.x + Math.cos(s.a) * 27 - cam.x, y = s.y + Math.sin(s.a) * 27 - cam.y, fade = 1 - t, wide = 1 - fade * fade;
+        for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + s.seed * 6, d = 9 + 20 * wide; air.add('puff', { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, hw: 6 + 8 * wide, hh: 5 + 5 * wide, rot: a, c: DUST, alpha: 0.9 * fade, age: t * 0.7, seed: s.seed + i * 0.17, z: 6, layer: 0 }); }
+        continue;
+      }
+      if (s.what === 'lash') {
+        // River water thrown off its end.
+        const { bends, side } = this.tail, a = bends[bends.length - 1]?.x ?? s.a, far = g.arsenal.slack;
+        if (s.age < 0.75) for (let i = 1; i < 5; i++) { const o = a - side * i * 0.13; air.add('streak', { x: p.x + Math.cos(o) * (far - i * 2) - cam.x, y: p.y + Math.sin(o) * (far - i * 2) - cam.y, hw: 6, hh: 1.5 - i * 0.2, rot: o + Math.PI / 2, c: RIVER, alpha: 0.6 * k * (1 - i / 6), own: 0.2, z: 34, layer: 1 }); }
+        continue;
+      }
       if (s.what === 'roar') {
         // Breath and dust driven outward along the ground. It comes with every round, so it stays faint.
         const d = 24 + (ROAR.range - 24) * out, x = s.x - cam.x, y = s.y - cam.y;

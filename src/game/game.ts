@@ -24,7 +24,7 @@ export type Event =
   | { t: 'shot'; a: number; kick: number }
   | { t: 'fx'; name: 'beam' | 'breath' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
   /** A trophy doing its part. */
-  | { t: 'trophy'; what: 'stab' | 'roar' | 'saw' | 'maul'; x: number; y: number; a: number }
+  | { t: 'trophy'; what: 'stab' | 'roar' | 'saw' | 'maul' | 'lash' | 'boot' | 'bite'; x: number; y: number; a: number; /** Whom the biting things land on. */ on?: Foe }
   | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'escape' }
   | { t: 'swing'; hit: boolean }
   /** A heavy blade going up, how long before it falls, and the swing being thrown away in between. */
