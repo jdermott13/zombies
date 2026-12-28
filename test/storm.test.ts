@@ -132,6 +132,19 @@ describe('roofs', () => {
   it('keep the rain off what is under them, and nothing else', () => {
     const box = { x: 100, y: 100, hw: 40, hh: 20, a: 0, c: [0, 0, 0] as const, boards: true }, at = (m: Uint8Array, x: number, y: number) => m[Math.floor(y / 5) * 40 + Math.floor(x / 5)];
     const m = eaves([{ ...box, roof: true }, { ...box, x: 30, y: 30, hw: 10, hh: 10 }], 40, 40);
-    expect([at(m, 100, 100), at(m, 138, 100), at(m, 100, 150), at(m, 30, 30)]).toEqual([255, 255, 0, 0]);
+    expect([at(m, 100, 100), at(m, 100, 165), at(m, 30, 30)]).toEqual([255, 0, 0]);
+    // It comes on bit by bit toward the edge, so the rain never stops at a line.
+    const way = Array.from({ length: 13 }, (_, i) => at(m, 188 - i * 5, 100));
+    for (let i = 1; i < way.length; i++) { expect(way[i]).toBeGreaterThanOrEqual(way[i - 1]); expect(way[i] - way[i - 1]).toBeLessThan(30); }
+  });
+  it('change the sound of the rain little by little as he walks in, and all the way', () => {
+    const map = { ...clearing(new Rng(1)), weather: 'storm' as const }, { x, y } = map.start;
+    map.paint = Array.from({ length: 24 }, (_, i) => ({ x: x + 400, y: y - 150 + i * 13, hw: 200, hh: 6, a: 0, c: [0, 0, 0] as const, boards: true, roof: true }));
+    const g = new Game(1, 1, () => map), storm = g.parts.find((q): q is Storm => q instanceof Storm)!, heard: number[] = [];
+    // At a walk, from well outside to well inside.
+    for (let i = 0; i < 180; i++) { g.player.x = x + Math.min(400, i * 2.5); storm.sounds({ weather: (w: Told) => heard.push(w.indoors) } as unknown as Sound, STEP); }
+    expect(heard[0]).toBe(0);
+    expect(heard[heard.length - 1]).toBeGreaterThan(0.9);
+    for (let i = 1; i < heard.length; i++) { expect(heard[i]).toBeGreaterThanOrEqual(heard[i - 1]); expect(heard[i] - heard[i - 1]).toBeLessThan(0.04); }
   });
 });

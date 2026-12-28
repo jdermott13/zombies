@@ -32,6 +32,8 @@ export interface Flashlight { x: number; y: number; angle: number; /** Off only 
 
 /** The size of one step of the map of roofs. */
 const EAVES = 5;
+/** How far out from a roof the rain begins to thin, and how far in from its edge the map of roofs still counts, in pixels. */
+const LEE = 40, UNDERNEATH = 12;
 /** Added to how low the ground lies, so that it fits in a byte. */
 const UNDER = 100;
 const FLOATS = 24;
@@ -254,16 +256,17 @@ float reach(vec2 p,float h,vec2 to,float lz,float clear,float side,int n,float j
 #ifdef STORM
 #define REACH uReach
 uniform float uRain,uReach,uFlare,uSlant; uniform vec3 uSun,uHigh; uniform vec2 uWorld,uYard; uniform sampler2D uRoof;
-float roofed(vec2 w){ return smoothstep(.35,.65,texture(uRoof,w/uWorld).r); }
+/** How near this is to being under a roof: 0 out in the open, about .8 at the edge of the floor, and 1 well inside. */
+float roofed(vec2 w){ return texture(uRoof,w/uWorld).r; }
 /** Falling rain, near enough to pass in front of everything. Closer rain slides past faster as the view moves. */
-float fall(vec2 p,float near,float seed){
+float fall(vec2 p,float near,float seed,float hard){
   vec2 q=p+uYard*near; q.x+=q.y*uSlant; float col=floor(q.x/5.), k=hash(vec2(col,seed)), y=q.y-uTime*(620.+260.*k)*near+k*900., row=floor(y/110.);
   float drop=hash(vec2(col,row+seed)), len=(9.+15.*fract(drop*17.))*near, at=y-row*110.-fract(drop*7.)*70.;
-  return step(drop,.62*uRain)*step(abs(q.x-(col+.2+.6*fract(drop*31.))*5.),.55)*step(0.,at)*step(at,len)*(.35+.65*at/len);
+  return step(drop,.62*hard)*step(abs(q.x-(col+.2+.6*fract(drop*31.))*5.),.55)*step(0.,at)*step(at,len)*(.35+.65*at/len);
 }
 /** Rings where drops land. */
-float rings(vec2 w){
-  vec2 cell=floor(w/19.); float k=hash(cell+3.), t=uTime*2.6+k*9., n=floor(t), age=t-n, r=hash(cell+n*1.7); if(r>.75*uRain) return 0.;
+float rings(vec2 w,float hard){
+  vec2 cell=floor(w/19.); float k=hash(cell+3.), t=uTime*2.6+k*9., n=floor(t), age=t-n, r=hash(cell+n*1.7); if(r>.75*hard) return 0.;
   vec2 e=w-(cell+.25+.5*vec2(fract(r*13.),fract(r*29.)))*19.; float d=length(e)-age*5.; return (age<.16?step(length(e),1.1):step(abs(d),.6)*.6)*(1.-age);
 }
 #else
@@ -280,7 +283,9 @@ void main(){
   float open=1.-.62*min(1.,near*.24);
   vec3 c=s.rgb*vec3(.075,.108,.145)*uSky*open*(.35+.65*max(0.,dot(N,normalize(vec3(-.5,-.6,.6)))));
 #ifdef STORM
-  vec3 lum=vec3(.016,.02,.026)*uSky; float dry=max(roofed(p+uYard),uHigh.z>0.?roofed(p+uHigh.xy):0.), wet=1.-dry;
+  vec3 lum=vec3(.016,.02,.026)*uSky; float roof=max(roofed(p+uYard),uHigh.z>0.?roofed(p+uHigh.xy):0.), dry=smoothstep(.5,.57,roof), wet=1.-dry;
+  // Fewer drops fall the closer it is to a roof, so the rain has no edge.
+  float hard=uRain*(1.-smoothstep(.04,.56,roof));
   nm.z=max(nm.z,.42*uRain*wet);
 #endif
   // flashlight
@@ -319,9 +324,9 @@ void main(){
     c+=hit*open*(s.rgb*(.3+1.15*max(0.,dot(N,S)))*1.55+pow(max(0.,dot(N,normalize(S+vec3(0,0,1)))),24.)*nm.z*.1)*vec3(.78,.9,1.12)+uFlare*wet*vec3(.012,.016,.022);
     lum+=uFlare*.38*vec3(.8,.92,1.1);
   }
-  if(wet>.01){
+  if(hard>.01){
     lum+=(cone*air*.75*exp(-dist/330.)+spill*.12)*vec3(1.,.92,.78);
-    c+=min(lum,vec3(.6))*wet*((fall(p,1.12,1.)+fall(p,1.45,5.)*.8)*.62+(h<34.?rings(floor(w))*.55:0.));
+    c+=min(lum,vec3(.6))*((fall(p,1.12,1.,hard)+fall(p,1.45,5.,hard)*.8)*.62+(h<34.?rings(floor(w),hard)*.55:0.));
   }
 #endif
   float v=length((uv-.5)*vec2(1.,.8)), rim=1.-v*v*.9;
@@ -337,16 +342,15 @@ void main(){
 const FS_COPY = `#version 300 es
 precision mediump float; in vec2 uv; out vec4 o; uniform sampler2D uSurf; uniform float uBright; void main(){ o=vec4(texture(uSurf,uv).rgb*uBright,1.); }`;
 
-/** Which steps of the map are under a roof. */
+/** How near each step of the map is to being under a roof, from 0 in the open to 255 well inside. */
 export function eaves(paint: Ground['paint'], cols: number, rows: number) {
   const out = new Uint8Array(cols * rows);
   for (const p of paint) if (p.roof) {
-    // Far enough over the edge to take in the wall round it, and fading there, so a slanting wall gets no teeth.
-    const c = Math.cos(p.a), s = Math.sin(p.a), hw = p.hw + 18, hh = p.hh + 18, rx = Math.abs(c) * hw + Math.abs(s) * hh, ry = Math.abs(s) * hw + Math.abs(c) * hh;
+    const c = Math.cos(p.a), s = Math.sin(p.a), hw = p.hw + LEE, hh = p.hh + LEE, rx = Math.abs(c) * hw + Math.abs(s) * hh, ry = Math.abs(s) * hw + Math.abs(c) * hh;
     for (let j = Math.max(0, Math.floor((p.y - ry) / EAVES)); j <= Math.min(rows - 1, (p.y + ry) / EAVES); j++) for (let i = Math.max(0, Math.floor((p.x - rx) / EAVES)); i <= Math.min(cols - 1, (p.x + rx) / EAVES); i++) {
       const dx = (i + 0.5) * EAVES - p.x, dy = (j + 0.5) * EAVES - p.y;
       const inside = Math.min(hw - Math.abs(dx * c + dy * s), hh - Math.abs(dy * c - dx * s)), at = j * cols + i;
-      if (inside > 0) out[at] = Math.max(out[at], Math.min(255, inside * 22));
+      if (inside > 0) out[at] = Math.max(out[at], Math.min(255, inside * 255 / (LEE + UNDERNEATH)));
     }
   }
   return out;
