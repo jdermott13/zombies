@@ -568,7 +568,13 @@ export class Game {
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
     const at = def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
-      for (let i = 0; i < size; i++) this.add(kind, i ? { x: at.x + rng.range(-20, 20), y: at.y + rng.range(-20, 20) } : at);
+      this.add(kind, at);
+      for (let i = 1; i < size; i++) {
+        // Spread about, but never so far that one of them would be made in view.
+        const by = { x: at.x + rng.range(-20, 20), y: at.y + rng.range(-20, 20) };
+        this.arena.push(by, def.radius, true);
+        this.add(kind, this.seen(by) ? { ...at } : by);
+      }
       this.toSpawn = Math.max(0, this.toSpawn - cost);
     }
   }

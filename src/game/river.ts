@@ -186,8 +186,6 @@ interface State { swells: Swell[]; cues: Cue[] }
 const states = new WeakMap<Game, State>();
 const of = (g: Game) => { let s = states.get(g); if (!s) states.set(g, s = { swells: [], cues: [] }); return s; };
 const cue = (g: Game, c: Cue) => { const { cues } = of(g); if (cues.length < 12) cues.push(c); };
-/** Whether a body is about to burst somewhere, which is a warning like any other. */
-export const swelling = (g: Game) => of(g).swells.length > 0;
 
 /** Bodies that burst, and the sounds of the river's dead. */
 export class River implements Part {
@@ -209,6 +207,8 @@ export class River implements Part {
       if (!g.aboard && Math.hypot(p.x - q.x, p.y - q.y) < BURST.reach && g.arena.clear(q.x, q.y, p.x, p.y)) g.hurt(BURST.damage, Math.atan2(p.y - q.y, p.x - q.x));
     }
   }
+  /** A body about to burst is a warning like any other. */
+  warns() { return of(this.g).swells.length > 0; }
   sounds(sound: Sound) {
     const p = this.g.player;
     for (const c of of(this.g).cues.splice(0)) {
