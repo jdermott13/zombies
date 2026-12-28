@@ -1,6 +1,6 @@
 const PREFIX = 'game-';
-const CACHE = PREFIX + 'f7f17c2b1286';
-const FILES = ["./","art/color.png","art/extra.png","art/form.png","assets/bare-cktriIRd.png","assets/bare2-ni9CKVb3.png","assets/bare3-IHmjMA_O.png","assets/green-DDJKKtyt.png","assets/head-DAzNi_XC.png","assets/index-D3M-gb1U.js","assets/index-uXoP-Gfb.css","assets/paper-DYgUDoW5.png","assets/stencil-DGiU4yBd.woff2","assets/tag-CEHAxa_C.png","assets/title-RtW_NPlp.png","assets/typed-DFDtNFVh.woff2","assets/wall-CEb5AniC.png","icon-180.png","icon-192.png","icon-512.png","index.html","manifest.webmanifest"];
+const CACHE = PREFIX + '03b2a3cec3c4';
+const FILES = ["./","art/color.png","art/extra.png","art/form.png","assets/bare-cktriIRd.png","assets/bare2-ni9CKVb3.png","assets/bare3-IHmjMA_O.png","assets/green-DDJKKtyt.png","assets/head-DAzNi_XC.png","assets/index-uXoP-Gfb.css","assets/index-zNCCAlMJ.js","assets/paper-DYgUDoW5.png","assets/stencil-DGiU4yBd.woff2","assets/tag-CEHAxa_C.png","assets/title-RtW_NPlp.png","assets/typed-DFDtNFVh.woff2","assets/wall-CEb5AniC.png","icon-180.png","icon-192.png","icon-512.png","index.html","manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE)
