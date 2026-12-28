@@ -1,5 +1,6 @@
 import type { Kind } from '../game/infected';
 import type { StationId } from '../game/shop';
+import type { SheetName } from '../game/atlas';
 
 export interface Pt { x: number; y: number }
 /**
@@ -82,6 +83,8 @@ export interface WorldMap {
   /** The middle line of each string of logs that floats up in a flood. */
   rafts?: Pt[][];
   weather?: Weather;
+  /** Which map's sheet of art it is drawn with. Without one it is the camp's. */
+  art?: SheetName;
 }
 
 /** The upper floor a point is on, if it is on one. */

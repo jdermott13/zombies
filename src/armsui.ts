@@ -67,7 +67,7 @@ export class ArmsUi {
       e.setAttribute('aria-pressed', String(on));
       e.append(make('b', { textContent: GEAR[id].name }), pic, make('span', { textContent: GEAR[id].text }));
       if (f && !owned(id)) e.append(make('em', { textContent: `Locked. ${UNLOCKS[f].goal}${sum ? `: ${sum[0]} of ${sum[1]}` : ''}.` }));
-      void loadSheets().then((s) => light(s, HOLDS[id].art, pic, 0.35, -0.2));
+      void loadSheets(HOLDS[id].art).then((s) => light(s, HOLDS[id].art, pic, 0.35, -0.2));
       e.addEventListener('click', () => this.pick(slot, id));
       return e;
     })));
