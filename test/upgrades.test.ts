@@ -99,6 +99,8 @@ describe('every upgrade is worth having alone', () => {
   const gain: Partial<Record<UpgradeId, () => [number, number]>> = {
     // These change something other than raw damage against a crowd that never dies.
     homingSpores: () => { const off = [[150, 62]]; const hurt = (o: UpgradeId[]) => 1e6 - hold(o, 'rifle', 3, off).crowd[0].hp; return [hurt(['homingSpores']), hurt([])]; },
+    // Against the plain gun at its best: every shot to the head. Luck plays no part.
+    arcLamp: () => { const hurt = (o: UpgradeId[]) => 1e6 - hold(o, 'rifle', 6, [[150, 0]]).crowd[0].hp; return [hurt(['arcLamp']), hurt([]) * 1.1]; },
     boneShrapnel: () => [range(['boneShrapnel']).dealt, range([]).dealt],
     hook: () => [hold(['hook'], 'hatchet').tally.pulls, 0],
     butcher: () => { const limbs = (o: UpgradeId[]) => [1, 2, 3, 4, 5, 6].reduce((n, s) => n + severed(o, s), 0); return [limbs(['butcher']), limbs([])]; },
