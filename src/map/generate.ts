@@ -389,6 +389,14 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
       b.x -= dx / d * 6; b.y -= dy / d * 6;
     }
     blocks.splice(0, blocks.length, ...blocks.filter((b, i) => (i < built && b.kind !== 'rock') || (clear(b) && (b.kind !== 'tree' || sample(terrain, terrain.walk, b.x, b.y) < -b.r - 2))));
+    // Growth left bare by that gets a slim one of its own, deep in it if there is room.
+    const trees = blocks.filter((b) => b.kind === 'tree');
+    for (const edge of [-28, -13]) for (let i = 0; i < raft.length; i++) {
+      const d = terrain.walk[i], x = (i % terrain.cols + 0.5) * FIELD, y = (Math.floor(i / terrain.cols) + 0.5) * FIELD;
+      if (raft[i] > 7 || raft[i] < -140 || d > edge || d < -60 || terrain.hard[i] < 24 || bare[i] || trees.some((b) => Math.hypot(b.x - x, b.y - y) < 86)) continue;
+      const tree: Block = { kind: 'tree', x, y, r: 9, hw: 0, hh: 0, a: rng.range(0, 6) };
+      trees.push(tree); blocks.push(tree);
+    }
     need(rafts!.every((l) => l.every((p) => blocks.every((b) => b.gate || Math.abs(b.x - p.x) > 400 || Math.abs(b.y - p.y) > 400 || blockDistance(b, p.x, p.y) > 12.5))), 'logs run into something');
   }
   drawGround(terrain, wet, swift, worn, rock, bare);

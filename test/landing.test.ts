@@ -89,6 +89,8 @@ describe('the flood', () => {
   it('nobody can wade or dodge into high water', () => {
     const g = run(3), p = g.player, rng = new Rng(4), { arena } = g;
     g.calm = true;
+    // Twice, so that it stands rather than rises.
+    arena.setTide(1);
     arena.setTide(1);
     let a = 0;
     for (let i = 0; i < 60 * 120; i++) {
