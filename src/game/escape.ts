@@ -130,7 +130,7 @@ export class Escape implements Part {
     } else if (this.phase === 'ready') {
       this.crowd(CROWD[CROWD.length - 1]);
       // It burns through what it has, and then the round can end like any other.
-      if (this.clock >= ESCAPE.idle) { g.rest = g.toSpawn = 0; this.go('waiting', 'stall'); this.settle(); }
+      if (this.clock >= ESCAPE.idle) { g.rest = g.toSpawn = 0; g.siege = false; this.go('waiting', 'stall'); this.settle(); }
     } else if (this.phase === 'leaving' || this.phase === 'gone') this.drive(dt);
     if (this.phase === 'warming' || this.phase === 'ready') {
       // An idling engine never sits quite still, and anything that hunts by ear goes to it.
@@ -142,6 +142,7 @@ export class Escape implements Part {
   /** Holds the rounds still, and lets infected in only while there are fewer than this. */
   private crowd(most: number) {
     const { g } = this, room = g.foes.length < most;
+    g.siege = true;
     g.rest = room ? 0 : 1;
     g.toSpawn = room ? 1 : 0;
   }
