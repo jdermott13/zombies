@@ -1,7 +1,7 @@
 import type { Sound } from '../core/audio';
 import type { Renderer } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
-import type { Tint } from './art';
+import { slice, type Tint } from './art';
 import { STAB, wait, type Wait } from './beasts';
 import { DEAD, Frame, shineOut, type Doing, type Lay, type Parts } from './figures';
 import type { Corpse, Foe } from './game';
@@ -17,7 +17,7 @@ const LEGS = [{ x: 9, y: -9, group: 0, drag: 1.5 }, { x: 9, y: 9, group: 1, drag
 export class HeronRig {
   readonly walk = new Walker(LEGS);
   /** Where the head is, seen from the body, and how far to one side the neck bends on its way there. */
-  readonly head = new Spring2(43, 0);
+  readonly head = new Spring2(60, 0);
   readonly bend = new Spring(1);
   readonly coil = new Spring(0);
   readonly stab = new Spring(0);
@@ -42,13 +42,24 @@ export class HeronRig {
     const step = pace > 10 && !still ? Math.max(l?.lift ?? 0, r?.lift ?? 0) : 0;
     this.sway.to(((l?.lift ?? 0) - (r?.lift ?? 0)) * 2.2, dt, 10);
     const tug = stuck && m.t < 0.72 ? Math.sin(m.t * 27) * 2.6 : 0;
-    this.head.to(out || stuck ? { x: 26, y: 0 } : { x: mix(43 + step * 9 + (still ? 2 : 0), 13, w), y: Math.sin(this.time * 0.6 + f.trait * 9) * (still ? 0.5 : 1.6) * (1 - w) }, dt, 11, 0.75);
-    this.bend.to((f.trait > 0.5 ? 1 : -1) * (15 + w * 2) + tug, dt, 14, 0.7);
+    this.head.to(out || stuck ? { x: 26, y: 0 } : { x: mix(60 + step * 9 + (still ? 2 : 0), 13, w), y: Math.sin(this.time * 0.6 + f.trait * 9) * (still ? 0.5 : 1.6) * (1 - w) }, dt, 11, 0.75);
+    this.bend.to((f.trait > 0.5 ? 1 : -1) * (8 + w * 9) + tug, dt, 14, 0.7);
     this.nod.to(still || w > 0 || out || stuck ? 0 : Math.sin(this.time * 0.8 + f.trait * 21) * 0.3, dt, 9);
   }
 }
 /** Three points of a bent piece, taken off a curve. */
 const curve = (a: Pt, b: Pt, c: Pt, d: Pt, t: number): Pt => { const u = 1 - t, p = u * u * u, q = 3 * u * u * t, r = 3 * u * t * t, s = t * t * t; return { x: a.x * p + b.x * q + c.x * r + d.x * s, y: a.y * p + b.y * q + c.y * r + d.y * s }; };
+/** One drawing laid along the whole curve in slices too short to see, so the neck is a single unbroken piece however it bends. */
+const NECK = { from: -50, to: 50, n: 34 };
+function neck(gfx: Renderer, root: Frame, at: (t: number) => Pt, z: (t: number) => number, tint: Tint) {
+  const pts = Array.from({ length: NECK.n + 1 }, (_, i) => root.at(at(i / NECK.n))), run = [0];
+  for (let i = 1; i < pts.length; i++) run.push(run[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const all = run[NECK.n] || 1, where = (d: number) => mix(NECK.from, NECK.to, d / all), step = Math.max(1.5, all / NECK.n);
+  for (let i = 0; i < NECK.n; i++) {
+    const p = pts[i], q = pts[i + 1], prev = pts[Math.max(0, i - 1)], next = pts[Math.min(NECK.n, i + 2)], mid = (run[i] + run[i + 1]) / 2, over = step * 0.85;
+    slice(gfx, 'hrNeck', (p.x + q.x) / 2, (p.y + q.y) / 2, Math.atan2(next.y - prev.y, next.x - prev.x), where(Math.max(0, mid - over)), where(Math.min(all, mid + over)), over * 2, TALL, z((i + 0.5) / NECK.n), tint);
+  }
+}
 /** Where its head is while the neck is fully out, from the body's middle. The point of the beak lies `BEAK` further on. */
 const BEAK = 34, OUT = (STAB.to - STAB.lean) / TALL - BEAK;
 export function heronHead(rig: HeronRig): Pt { const k = clamp(rig.stab.x, 0, 1.06); return { x: mix(rig.head.x, OUT, k), y: mix(rig.head.y, 0, k) }; }
@@ -72,9 +83,8 @@ export function drawHeron(gfx: Renderer, x: number, y: number, f: Foe, rig: Hero
   const h = heronHead(rig), from = { x: 17 - w * 7 + k * 9, y: rig.sway.x * 0.6 }, side = rig.bend.x * (1 - k * 0.94);
   if (!whole.head) { root.put('stub', from.x + 4, from.y, high + 2, { sx: 0.9 }); return; }
   // Folded, the neck doubles back on itself, so from above it is an S. Straight out, it is a spear.
-  const c1 = { x: from.x + mix(16, (h.x - from.x) * 0.33, k), y: from.y + side * 1.8 }, c2 = { x: h.x - mix(20, (h.x - from.x) * 0.33, k), y: h.y - side * 1.5 }, back = { x: h.x - 8, y: h.y }, at = (t: number) => curve(from, c1, c2, back, t), up = high + 3 + (1 - k) * (6 + w * 5);
-  root.limb('hrNeck', at(0), at(0.26), at(0.53), [-24, 23], mix(high, up, 0.4), false, 1.06);
-  root.limb('hrNeck', at(0.49), at(0.75), at(1), [-24, 23], up, true, 0.9);
+  const c1 = { x: from.x + mix(20, (h.x - from.x) * 0.33, k), y: from.y + side * 1.8 }, c2 = { x: h.x - mix(24, (h.x - from.x) * 0.33, k), y: h.y - side * 1.5 }, back = { x: h.x - 8, y: h.y }, at = (t: number) => curve(from, c1, c2, back, t), up = high + 3 + (1 - k) * (6 + w * 5);
+  neck(gfx, root, at, (t) => mix(mix(high + 1, up, ease(t * 1.6)), 9, k * t), tint);
   // Out at full stretch, the point is down in the ground.
   const skull = root.turned(rig.nod.x + side * 0.006 + rig.reel.x * 0.5, h.x, h.y), g = clamp(rig.gape.x, 0, 1.1), z = mix(up + 3, 9, k);
   if (g > 0.02) for (const s of [-1, 1]) skull.put('hrJaw', 9, s * g * 3.4, z - 2, { rot: s * g * 0.2, flip: s < 0 });

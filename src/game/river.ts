@@ -2,7 +2,9 @@ import type { Sound } from '../core/audio';
 import { TAU, angleTo, turn } from '../core/math';
 import type { Foe, Game } from './game';
 import type { InfectedDef, Want } from './infected';
-import type { Part } from './parts';
+import type { WorldMap } from '../map/world';
+import type { Canvas, Part } from './parts';
+import { drawBlasts, drawSwells } from './riverair';
 
 /** The landing's people: the Drowned, the Hooker-on and the Bloat. */
 export type RiverKind = 'drowned' | 'hooker' | 'bloat';
@@ -12,13 +14,56 @@ const away = (f: Foe, g: Game) => Math.hypot(g.player.x - f.x, g.player.y - f.y)
 
 // --- the Drowned: lies in shallow water until someone comes close ---
 /** How near someone has to come, how long it takes to stand up, how deep it needs, and how long it waits before going to look. */
-export const LURK = { near: 100, rise: 0.95, deep: 0.25, patience: 18 };
+export const LURK = { near: 100, rise: 0.95, deep: 0.25, patience: 18, /** How far it keeps from anything people built. */ apart: 70 };
+/** What was there before anybody built anything. */
+const NATURE: ReadonlySet<string> = new Set(['tree', 'boulder', 'rock', 'fallen', 'growth']);
+interface Made { x: number; y: number; hw: number; hh: number; r: number; a: number; far: number }
+const works = new WeakMap<WorldMap, Made[]>();
+/** Every floor, wall, post and plank on a map. */
+const built = (map: WorldMap) => {
+  let l = works.get(map);
+  if (!l) works.set(map, l = [...map.blocks.filter((b) => !NATURE.has(b.kind)), ...map.paint].map((q) => { const r = 'r' in q ? q.r : 0; return { x: q.x, y: q.y, hw: q.hw, hh: q.hh, r, a: q.a ?? 0, far: Math.hypot(q.hw, q.hh) + r }; }));
+  return l;
+};
+/** How far a point is from anything people built. Only sure up to 200 px. */
+export function apart(map: WorldMap, x: number, y: number) {
+  let best = 200;
+  for (const q of built(map)) {
+    const dx = x - q.x, dy = y - q.y;
+    if (Math.abs(dx) - q.far > best || Math.abs(dy) - q.far > best) continue;
+    const c = Math.cos(q.a), s = Math.sin(q.a), u = Math.abs(dx * c + dy * s) - q.hw, v = Math.abs(dy * c - dx * s) - q.hh;
+    best = Math.min(best, Math.hypot(Math.max(0, u), Math.max(0, v)) + Math.min(0, Math.max(u, v)) - q.r);
+  }
+  return best;
+}
 export interface Lurk { under: boolean; /** Seconds until it is on its feet. */ rise: number; waited: number }
-/** Which way a body has water under all of it at some point, starting from `a`. */
+/** Going through the spots by this many at a time visits every one, in no order anybody would notice. */
+const STRIDE = 7919;
+const wild = new WeakMap<WorldMap, { x: number; y: number }[]>();
+/** Every spot on a map that is well away from anything built, found once. */
+export function wilds(map: WorldMap, w: number, h: number) {
+  let l = wild.get(map);
+  if (!l) {
+    wild.set(map, l = []);
+    const D = 20, nx = Math.ceil(w / D), ny = Math.ceil(h / D), used = new Uint8Array(nx * ny);
+    for (const q of built(map)) {
+      const c = Math.cos(q.a), s = Math.sin(q.a), far = q.far + LURK.apart, near = q.r + LURK.apart;
+      for (let j = Math.max(0, Math.ceil((q.y - far) / D)); j < ny && j * D <= q.y + far; j++) for (let i = Math.max(0, Math.ceil((q.x - far) / D)); i < nx && i * D <= q.x + far; i++) {
+        const dx = i * D - q.x, dy = j * D - q.y;
+        if (Math.hypot(Math.max(0, Math.abs(dx * c + dy * s) - q.hw), Math.max(0, Math.abs(dy * c - dx * s) - q.hh)) <= near) used[j * nx + i] = 1;
+      }
+    }
+    for (let j = 2; j < ny - 2; j++) for (let i = 2; i < nx - 2; i++) if (!used[j * nx + i]) l.push({ x: i * D, y: j * D });
+    if (l.length % STRIDE === 0) l.pop();
+  }
+  return l;
+}
+/** Which way a body has nothing but water and wild ground around it at some point, starting from `a`. */
 const room = (g: Game, x: number, y: number, a: number) => {
+  if (apart(g.arena.map, x, y) < LURK.apart) return undefined;
   for (let i = 0; i < 12; i++) {
-    const b = a + i * TAU / 12, wet = (d: number) => g.arena.field('wet', x + Math.cos(b) * d, y + Math.sin(b) * d) > 0.15;
-    if (wet(-54) && wet(-36) && wet(-18) && wet(20) && wet(40)) return b;
+    const b = (Math.round(a / TAU * 12) + i) * TAU / 12, wet = (d: number) => g.arena.field('wet', x + Math.cos(b) * d, y + Math.sin(b) * d) > 0.15;
+    if (wet(-54) && wet(-36) && wet(-18) && wet(20) && wet(40) && [-54, 40].every((d) => apart(g.arena.map, x + Math.cos(b) * d, y + Math.sin(b) * d) > LURK.apart)) return b;
   }
   return undefined;
 };
@@ -43,9 +88,10 @@ const drowned: InfectedDef = {
   move(f, g) { return { a: chase(f, g) + Math.sin(f.step * 0.5) * 0.15, speed: this.speed * (0.75 + 0.45 * Math.max(0, Math.sin(f.step * 0.9 + f.trait * 6))) * (0.9 + f.trait * 0.3) }; },
   place(g) {
     const { rng, arena, player } = g, p = g.ground(player);
-    for (let i = 0; i < 70; i++) {
-      const at = { x: p.x + rng.range(-780, 780), y: p.y + rng.range(-620, 620) };
-      if (at.x < 30 || at.y < 30 || at.x > arena.w - 30 || at.y > (arena.map.over?.y ?? arena.h) - 30) continue;
+    const l = wilds(arena.map, arena.w, arena.map.over?.y ?? arena.h), from = Math.floor(rng.range(0, l.length));
+    for (let i = 0; i < l.length; i++) {
+      const w = l[(from + i * STRIDE) % l.length], at = { x: w.x, y: w.y };
+      if (Math.abs(at.x - p.x) > 1100 || Math.abs(at.y - p.y) > 900 || g.foes.some((o) => Math.hypot(o.x - at.x, o.y - at.y) < 90)) continue;
       if (arena.field('wet', at.x, at.y) < LURK.deep + 0.05 || arena.field('hard', at.x, at.y) < 20 || g.seen(at) || arena.steps(at.x, at.y) > 110 || room(g, at.x, at.y, 0) === undefined) continue;
       const was = { ...at };
       arena.push(at, 14, true);
@@ -77,7 +123,11 @@ const drowned: InfectedDef = {
 /** How far he throws from, how fast the hook flies and how near it has to pass. The aim is fixed `lock` seconds before it leaves his hand. */
 export const THROW = { from: 105, to: 300, reach: 325, speed: 620, wide: 25, lock: 0.3 };
 /** How hard he hauls, for how long at most, and where he lets go. */
-export const HAUL = { speed: 125, time: 2.8, near: 46 };
+export const HAUL = { speed: 112, time: 3.2, near: 46 };
+/** How often each hand takes hold, and how much of that time it spends pulling. The hands take turns. */
+export const GRIP = { rate: 1.3, pull: 0.58 };
+/** How hard the rope is coming in: most in the middle of each pull, and hardly at all as the hands change over. */
+const heave = (t: number) => 0.35 + 1.02 * Math.sin((t * GRIP.rate * 2 % 1) * Math.PI);
 const REEL = 1.15, AGAIN = 2.6;
 export interface Hook { phase: 'walk' | 'whirl' | 'fly' | 'haul' | 'reel'; t: number; /** Which way it was thrown, and how far out it is. */ a: number; far: number; /** Until he can throw again. */ cool: number; most: number; last: number; held: number }
 const hooks = new WeakMap<Foe, Hook>();
@@ -154,7 +204,7 @@ const hooker: InfectedDef = {
       if (d < HAUL.near || d > 430 || m.t > HAUL.time || m.held > 0.5 || !f.arms[1] || f.crawling || g.bound || g.aboard || !g.arena.clear(f.x, f.y, p.x, p.y)) { m.far = Math.min(d, 60); f.cool = 0.3; loose(m); return still; }
       // Hand over hand, so it comes in pulls. A dodge slips against it for as long as it lasts.
       if (p.dodge <= 0) {
-        const step = HAUL.speed * (0.7 + 0.6 * Math.max(0, Math.sin(m.t * 11))) * dt;
+        const step = HAUL.speed * heave(m.t) * dt;
         p.x += (f.x - p.x) / d * step;
         p.y += (f.y - p.y) / d * step;
         g.arena.push(p, 12);
@@ -169,6 +219,8 @@ const hooker: InfectedDef = {
 
 // --- the Bloat: slow, heavy, and it bursts a moment after it dies ---
 /** How long the body swells first, how wide it bursts, and what that does to whoever stands by. */
+/** How long what it throws up hangs in the air. */
+export const CLOUD = 1.5;
 export const BURST = { fuse: 0.8, reach: 78, damage: 1, wound: 6 };
 const bloat: InfectedDef = {
   name: 'Bloat', hp: 8, radius: 17, speed: 46, reach: 37, trigger: 64, lunge: 44, windup: 0.8, damage: 1, plain: true, stays: true,
@@ -182,9 +234,9 @@ export const RIVER: Record<RiverKind, InfectedDef> = { drowned, hooker, bloat };
 // --- what outlasts one body ---
 interface Cue { what: 'surface' | 'bite' | 'clang' | 'swell' | 'burst'; x: number; y: number }
 interface Swell { x: number; y: number; t: number; wound: number }
-interface State { swells: Swell[]; cues: Cue[] }
+interface State { swells: Swell[]; cues: Cue[]; /** Bodies that have burst, for as long as it hangs in the air. */ blasts: { x: number; y: number; t: number; seed: number }[] }
 const states = new WeakMap<Game, State>();
-const of = (g: Game) => { let s = states.get(g); if (!s) states.set(g, s = { swells: [], cues: [] }); return s; };
+const of = (g: Game) => { let s = states.get(g); if (!s) states.set(g, s = { swells: [], cues: [], blasts: [] }); return s; };
 const cue = (g: Game, c: Cue) => { const { cues } = of(g); if (cues.length < 12) cues.push(c); };
 
 /** Bodies that burst, and the sounds of the river's dead. */
@@ -192,6 +244,8 @@ export class River implements Part {
   constructor(private g: Game) {}
   update(dt: number) {
     const { g } = this, s = of(g), p = g.player;
+    for (const q of s.blasts) q.t += dt;
+    if (s.blasts.length) s.blasts = s.blasts.filter((q) => q.t < CLOUD);
     if (!s.swells.length) return;
     for (const q of s.swells) q.t += dt;
     const ripe = s.swells.filter((q) => q.t >= BURST.fuse);
@@ -199,6 +253,7 @@ export class River implements Part {
     for (const q of ripe) {
       g.emit({ t: 'burst', x: q.x, y: q.y });
       cue(g, { what: 'burst', x: q.x, y: q.y });
+      if (s.blasts.length < 6) s.blasts.push({ x: q.x, y: q.y, t: 0, seed: (q.x * 0.37 + q.y * 0.61) % 1 });
       for (const f of [...g.foes]) {
         const d = Math.hypot(f.x - q.x, f.y - q.y);
         if (f.prop || d > BURST.reach + 10 || !g.arena.clear(q.x, q.y, f.x, f.y)) continue;
@@ -207,6 +262,7 @@ export class River implements Part {
       if (!g.aboard && Math.hypot(p.x - q.x, p.y - q.y) < BURST.reach && g.arena.clear(q.x, q.y, p.x, p.y)) g.hurt(BURST.damage, Math.atan2(p.y - q.y, p.x - q.x));
     }
   }
+  above({ gfx, cam }: Canvas) { const s = of(this.g); drawSwells(gfx, cam, s.swells); drawBlasts(gfx, cam, s.blasts); }
   /** A body about to burst is a warning like any other. */
   warns() { return of(this.g).swells.length > 0; }
   sounds(sound: Sound) {

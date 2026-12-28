@@ -1,5 +1,5 @@
 import { angleTo } from '../core/math';
-import type { Game, Foe } from './game';
+import type { Game, Foe, Hit } from './game';
 import { BEASTS, type BeastKind } from './beasts';
 import { RIVER, type RiverKind } from './river';
 
@@ -40,6 +40,10 @@ export interface InfectedDef {
   pack?: { size: number; cost: number };
   /** What one is worth next to an ordinary kill, in scrip and in the chance of a bandage. */
   worth?: number;
+  /** How much further out than its body a shot still catches it. */
+  broad?: number;
+  /** Runs once it has been struck, with whatever was left of the blow when it died. */
+  struck?(f: Foe, g: Game, hit: Hit, left: number): void;
   /** Whose arms and legs aren't a person's: what comes off when one would. */
   limb?: 'arm' | 'body';
   /** Never gets up again once it is dead. */

@@ -2,7 +2,7 @@ import { TAU, angleTo, turn } from '../core/math';
 import type { Foe, Game, Limb } from './game';
 import { BEHEAD } from './boss';
 import { BLADES, FIRST, GUNS, type Kit } from './gear';
-import { girth } from './infected';
+import { INFECTED, girth } from './infected';
 import { Fusions } from './fusions';
 import { Roots } from './roots';
 import { CHEST, PAW, PIKE, ROAR, SAWYER, UPGRADES, compile, fuse, type FusedId, type UpgradeId } from './upgrades';
@@ -282,7 +282,7 @@ export class Arsenal {
       for (const f of g.foes) {
         if (met.has(f)) continue;
         const t = (f.x - x) * ux + (f.y - y) * uy, side = (x - f.x) * uy - (y - f.y) * ux, wide = girth(f, a + Math.PI / 2);
-        if (t > 0 && t < len + (len < want ? 0 : bend ? 8 : 0) && Math.abs(side) < wide + (f.kind === 'hound' ? 7 : 3)) hits.push({ f, t, side });
+        if (t > 0 && t < len + (len < want ? 0 : bend ? 8 : 0) && Math.abs(side) < wide + (f.kind === 'hound' ? 7 : 3) + (INFECTED[f.kind].broad ?? 0)) hits.push({ f, t, side });
       }
       hits.sort((p, q) => p.t - q.t);
       let glanced = false;
