@@ -60,6 +60,8 @@ export interface Foe {
   sx: number; sy: number; stuck: number;
   /** A boss's own mind, which takes over from the ordinary rules. */
   boss?: Boss;
+  /** Which of the packs it came with. */
+  pack?: number;
   /** One extra move. */
   elite?: Elite;
   /** Time left hurried on by a shriek. */
@@ -349,7 +351,8 @@ export class Game {
   }
 
   // --- damage ---
-  damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, spare, cut: rip }: Hit) {
+  damage(f: Foe, hit: Hit) {
+    let { n, a, zone, side, blade, push = 190, dot, light, spare, cut: rip } = hit;
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.boss) { f.boss.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
@@ -385,7 +388,9 @@ export class Game {
       headless = true;
       this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'head', kind: f.kind });
     }
+    const left = Math.max(0, -f.hp);
     if (f.hp <= 0) this.kill(f, a, blade, headless, blade && !dot && !light);
+    INFECTED[f.kind].struck?.(f, this, hit, left);
   }
   kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
@@ -560,6 +565,7 @@ export class Game {
       this.emit({ t: 'clear' });
     }
   }
+  private packs = 0;
   spawn(only?: Kind) {
     const { rng } = this;
     const kinds = (this.arena.map.cast?.crowd ?? CROWD)
@@ -568,6 +574,7 @@ export class Game {
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
     const at = def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
+      const first = this.foes.length;
       this.add(kind, at);
       for (let i = 1; i < size; i++) {
         // Spread about, but never so far that one of them would be made in view.
@@ -575,6 +582,7 @@ export class Game {
         this.arena.push(by, def.radius, true);
         this.add(kind, this.seen(by) ? { ...at } : by);
       }
+      if (def.pack) { this.packs++; for (const f of this.foes.slice(first)) f.pack = this.packs; }
       this.toSpawn = Math.max(0, this.toSpawn - cost);
     }
   }
