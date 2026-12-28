@@ -1,6 +1,6 @@
 import type { Game } from './game';
 import { UNLOCKS, has } from './unlocks';
-import { UPGRADES, fusable, isTrophy, trophiesFor, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from './upgrades';
+import { UPGRADES, fusable, isTrophy, trophiesFor, trophiesOf, upgradesFor, type FusedId, type UpgradeId, type WeaponId } from './upgrades';
 
 export type StationId = 'bench' | 'grindstone' | 'aid' | 'still';
 export const STATIONS: Record<StationId, { name: string; weapon?: WeaponId }> = {
@@ -45,7 +45,8 @@ export class Shop {
   }
   /** What a contract brings in: forms, and trophies once the player has earned them. */
   rare(weapon: WeaponId): UpgradeId[] { return [...upgradesFor(weapon).filter((id) => UPGRADES[id].layer === 'form'), ...this.trophies(weapon)]; }
-  private trophies(weapon: WeaponId): UpgradeId[] { return has('trophies') ? trophiesFor(weapon) : []; }
+  /** Only what the boss of this map could have left behind. */
+  private trophies(weapon: WeaponId): UpgradeId[] { const here: readonly UpgradeId[] = trophiesOf(this.g.arena.map.cast?.boss ?? 'haul'); return has('trophies') ? trophiesFor(weapon).filter((id) => here.includes(id)) : []; }
   /** The three growths on a station, one of them rare for each contract. They stay until one is taken or they are rerolled. */
   offers(id: StationId) {
     const weapon = STATIONS[id].weapon;

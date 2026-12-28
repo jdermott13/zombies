@@ -67,6 +67,14 @@ describe('taking a trophy', () => {
     expect(share()).toBeGreaterThan(0.02);
     expect(share()).toBeLessThan(0.15);
   });
+  it("grows only the parts of the map's own boss at its stations", () => {
+    grant('trophies');
+    const grown = (boss?: string) => { const seen = new Set<string>(); for (let seed = 1; seed <= 400; seed++) { const g = new Game(seed); if (boss) g.arena.map.cast = { ...g.arena.map.cast, boss } as never; for (const id of ['bench', 'grindstone'] as const) for (const u of g.shop.offers(id)) if ((TROPHIES as string[]).includes(u)) seen.add(u); } return [...seen]; };
+    const camp = grown(), river = grown('diver');
+    expect(camp.length * river.length).toBeGreaterThan(0);
+    for (const id of camp) expect(trophiesOf('haul')).toContain(id);
+    for (const id of river) expect(trophiesOf('diver')).toContain(id);
+  });
   it('gives both weapons something, and each can be fused', () => {
     for (const w of ['rifle', 'hatchet'] as const) expect(trophiesFor(w).length).toBe(4);
     for (const id of TROPHIES) expect(fusionOf(id)).toBeDefined();
