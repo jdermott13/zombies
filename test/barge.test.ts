@@ -70,7 +70,10 @@ describe('the river under it', () => {
       expect(g.arena.tide).toBe(1);
       wait(r, 70);
     };
-    const high = run(1), { g } = high, { map } = g.arena, { free } = g.arena.footprint(), up = map.over!.floors[0], spot = [...free.keys()].map((i) => ({ x: (i % g.arena.cols + 0.5) * 20, y: (Math.floor(i / g.arena.cols) + 0.5) * 20, ok: free[i] })).find((q) => q.ok && loftAt(map, q) === up && map.over!.stairs.every((f) => Math.abs(f.x + up.dx - q.x) > 150))!;
+    const high = run(1), { arena } = high.g, { map } = arena, { free } = arena.footprint(), up = map.over!.floors.find((f) => f.id === 'warehouse')!;
+    // As far from the stairs as it goes, so that nobody simply walks down them.
+    const flights = map.over!.stairs.filter((f) => map.over!.floors[f.loft] === up), far = (q: { x: number; y: number }) => Math.min(...flights.map((f) => Math.hypot(f.x + up.dx - q.x, f.y + up.dy - q.y)));
+    const spot = [...free.keys()].filter((i) => free[i]).map((i) => ({ x: (i % arena.cols + 0.5) * 20, y: (Math.floor(i / arena.cols) + 0.5) * 20 })).filter((q) => loftAt(map, q) === up).reduce((p, q) => far(q) > far(p) ? q : p);
     against(high, up, spot, -1);
     against(high, up, spot, 1);
     const r = run(1);

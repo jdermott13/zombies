@@ -387,16 +387,28 @@ export class Barge implements Part {
       }
     }
   }
-  /** What holds it to the quay. */
-  private lines(gfx: Canvas['gfx'], yard: Pt) {
-    const deck = this.deck!, quay = this.g.arena.map.places.reduce((p, q) => Math.hypot(q.x - this.hull!.x, q.y - this.hull!.y) < Math.hypot(p.x - this.hull!.x, p.y - this.hull!.y) ? q : p);
-    const slack = this.phase === 'leaping' ? 1 - clamp(this.clock / (LEAP * 0.4), 0, 1) : 1;
-    if (slack <= 0) return;
+  /** What holds it to the quay: from the bitts at its stern to the nearest edge of the dock, and further along it. */
+  private ropes?: { from: Pt; to: Pt }[];
+  private tie() {
+    const { deck, hull, g } = this, { way } = deck!, ends: { from: Pt; to: Pt }[] = [];
     for (const v of [-1, 1]) {
-      // From the bitts at the stern to the nearest corner of the quay.
-      const from = { x: this.at.x - deck.way * (HULL.long - 40), y: this.at.y + v * 40 }, long = Math.abs(quay.x - from.x) - 350, to = { x: from.x - deck.way * long * slack, y: from.y - v * 24 };
-      const n = 12;
-      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, sag = Math.sin(t * Math.PI) * 5 * deck.out; gfx.shape(1, from.x + (to.x - from.x) * t - yard.x, from.y + (to.y - from.y) * t + sag - yard.y, Math.abs(to.x - from.x) / n / 2 + 1, 1.4, Math.atan2(to.y - from.y, to.x - from.x), 6, 0.3, 0.25, 0.16, 0.2); }
+      const from = { x: hull!.x - way * (HULL.long - 53), y: hull!.y + v * 68 };
+      let to: Pt | undefined, best = Infinity;
+      for (let x = 40; x < 330; x += 5) for (let y = -260; y <= 260; y += 5) {
+        const q = { x: hull!.x - way * (HULL.long + x), y: hull!.y + y }, d = Math.hypot(q.x - from.x, q.y - from.y) + (ends.some((o) => Math.hypot(o.to.x - q.x, o.to.y - q.y) < 60) ? 200 : 0);
+        if (d < best && g.arena.field('walk', q.x, q.y) > 5) { best = d; to = q; }
+      }
+      if (to) ends.push({ from, to });
+    }
+    return ends;
+  }
+  private lines(gfx: Canvas['gfx'], yard: Pt) {
+    // Cut through, they drop back toward the quay.
+    const left = this.phase === 'leaping' ? 1 - clamp(this.clock / (LEAP * 0.4), 0, 1) : 1, n = 12;
+    if (left <= 0) return;
+    for (const { from, to } of this.ropes ??= this.tie()) {
+      const dx = (from.x - to.x) * left, dy = (from.y - to.y) * left, long = Math.hypot(dx, dy);
+      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, sag = Math.sin(t * Math.PI) * 5; gfx.shape(1, to.x + dx * t - yard.x, to.y + dy * t + sag - yard.y, long / n / 2 + 1, 1.4, Math.atan2(dy, dx), 6, 0.3, 0.25, 0.16, 0.2); }
     }
   }
 }
