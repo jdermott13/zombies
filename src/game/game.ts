@@ -26,7 +26,8 @@ export type Event =
   | { t: 'fx'; name: 'beam' | 'breath' | 'rush' | 'spray' | 'ignite' | 'tear' | 'shatter' | 'heal'; x: number; y: number; a?: number }
   /** A trophy doing its part. */
   | { t: 'trophy'; what: 'stab' | 'roar' | 'saw' | 'maul' | 'lash' | 'boot' | 'bite'; x: number; y: number; a: number; /** Whom the biting things land on. */ on?: Foe }
-  | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'escape' }
+  /** `clear` is the last of a round falling. `call` is the player making a noise to bring the next round on. */
+  | { t: 'empty' | 'swap' | 'dodge' | 'death' | 'clear' | 'call' | 'escape' }
   | { t: 'swing'; hit: boolean }
   /** A heavy blade going up, how long before it falls, and the swing being thrown away in between. */
   | { t: 'raise'; time: number }
@@ -109,7 +110,14 @@ const LUNGE = 0.18, RECOVER = 0.45;
 /** Walking away from where you face is slower, and so is walking while the hatchet is moving. */
 const BACKPEDAL = 0.68, SWINGING = 0.5;
 const SCRIP = { kill: 60, clear: 100 };
-const REST = 10;
+/** Seconds of quiet between rounds. */
+export const REST = 30;
+/** Once everyone has come and no more than this many are left, how long there is to finish them before the quiet starts without waiting. */
+export const FEW = 3, GRACE = 15;
+/** How long after being called they set out. */
+const CALLED = 1.5;
+/** How long before the quiet ends each howl goes up. */
+export const HOWLS = [10, 6, 3] as const;
 /** Anything this quick runs the player down rather than walking up. After one there is a longer wait. */
 const QUICK = 150, AFTER_QUICK = 1.5;
 /** Within this, an infected is on top of the player. While that many are, the next hold back, coming at this share of the pace. */
@@ -178,6 +186,9 @@ export class Game {
   private spawnClock = 0;
   /** Something other than the rounds is sending the crowd, which then comes as fast as it can. */
   siege = false;
+  /** How long there have only been a few left, and whether the quiet began with some of them still about. */
+  private dawdled = 0;
+  private strays = false;
   /** Time left for others to join the attack that just began, and the pause once it is over. */
   private wave = 0;
   private lull = 0;
@@ -566,8 +577,11 @@ export class Game {
       return;
     }
     if (this.rest > 0) {
+      if (this.strays && !this.held && !this.foes.length) this.cleared();
       if ((this.rest -= dt) > 0) return;
       this.round++;
+      this.dawdled = 0;
+      this.strays = false;
       this.toSpawn = Math.round(Game.size(this.round) * this.terms.crowd);
       this.spawnClock = 0.4;
       this.emit({ t: 'round', n: this.round });
@@ -577,10 +591,33 @@ export class Game {
       this.spawn();
       this.spawnClock = this.gap(this.foes[n]);
     } else if (this.toSpawn === 0 && this.foes.length === 0) {
-      this.scrip += SCRIP.clear;
       this.rest = REST * this.terms.rest;
-      this.emit({ t: 'clear' });
+      this.cleared();
+    } else if (this.toSpawn === 0 && !this.held && this.foes.length <= FEW && !this.foes.some((f) => f.boss) && (this.dawdled += dt) >= GRACE) {
+      // Keeping a few alive buys no more time than this. The next round comes on top of them.
+      this.rest = REST * this.terms.rest;
+      this.strays = true;
     }
+  }
+  /** The last of a round has fallen. */
+  private cleared() {
+    this.strays = false;
+    this.scrip += SCRIP.clear;
+    this.emit({ t: 'clear' });
+  }
+  /** An escape is under way and keeps its own time. */
+  private get held() { return this.siege || !!this.deck; }
+  /** Between one round and the next. */
+  get quiet() { return !this.calm && !this.solo && !this.over && !this.held && !this.aboard && this.round > 0 && this.rest > 0; }
+  /** Whether the next round can be brought on early. */
+  get waiting() { return this.quiet && this.rest > CALLED; }
+  /** Makes enough noise to bring them. */
+  call() {
+    if (!this.waiting) return false;
+    this.rest = CALLED;
+    this.makeNoise(900);
+    this.emit({ t: 'call' });
+    return true;
   }
   /** How far arrivals are kept apart just now, from not at all to fully. */
   private get spread() { return this.siege ? 0 : clamp((HEAPED - this.round) / (HEAPED - SPACED), 0, 1); }

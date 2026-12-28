@@ -24,7 +24,7 @@ export const MOST = 3;
 export const CONTRACTS: Record<ContractId, { name: string; text: string; apply(t: Terms): void }> = {
   lightsOut: { name: 'Lights out', text: 'No flashlight. You have the lamps, and whatever you can hear.', apply(t) { t.dark = true; } },
   heavyFog: { name: 'Heavy fog', text: 'The fog is closed in from the first round. It lifts only for the boss.', apply(t) { t.fog = true; } },
-  doubleShift: { name: 'Double shift', text: 'Three seconds of quiet between rounds instead of ten.', apply(t) { t.rest = 0.3; } },
+  doubleShift: { name: 'Double shift', text: 'Nine seconds of quiet between rounds instead of thirty.', apply(t) { t.rest = 0.3; } },
   fullCrew: { name: 'Full crew', text: 'Half as many again come each round, for the same pay in all.', apply(t) { t.crowd = 1.5; t.pay = 1 / 1.5; } },
   companyRoads: { name: 'Company roads', text: 'Every blocked path costs double to clear.', apply(t) { t.toll = 2; } },
   noDoctor: { name: 'No doctor', text: 'The first aid stations are empty. Bandages you find still work.', apply(t) { t.aid = false; } },

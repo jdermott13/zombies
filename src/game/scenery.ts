@@ -200,6 +200,9 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   anchorIron: { draw: (put, d) => put('anchorIron', 0, 0, 0, { sx: d.r / 34 }) },
   derrick: { over: true, draw: (put, d) => put('derrick', 0, 0, 70, { sx: d.r / 100, tall: 0.6 }) },
   coil: { draw: (put, d) => put('bgRope', 0, 0, 0, { sx: d.r / 19 }) },
+  // Boards on posts, pointing the way along +x. They would throw shadows like walls if they stood their full height.
+  signBench: { draw: (put) => put('signBench', 0, 0, 6, { tall: 0.15 }) },
+  signWheel: { draw: (put) => put('signWheel', 0, 0, 6, { tall: 0.15 }) },
   nameboard: { draw: (put) => put('nameboard', 0, 0, 8) },
   breach: { draw: (put, d) => put('breach', 0, 0, 0, { sx: d.r / 42 }) },
   silt: { draw: (put, d) => put(oneOf(['silt0', 'silt1'], pick(d.x, d.y)), 0, 0, 0, { sx: d.r / 42 }) },

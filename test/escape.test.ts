@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Camera } from '../src/core/camera';
 import { Rng } from '../src/core/math';
 import { ESCAPE, Escape } from '../src/game/escape';
-import { Game, idle, type Event } from '../src/game/game';
+import { REST, Game, idle, type Event } from '../src/game/game';
 import { generate } from '../src/map/generate';
 import { blockDistance, FIELD } from '../src/map/world';
 import { Plan } from '../src/map/plan';
@@ -78,7 +78,7 @@ describe('starting the truck', () => {
     wait(r, 0.1);
     expect(r.e.phase).toBe('waiting');
     r.g.foes = [];
-    wait(r, 13);
+    wait(r, REST + 3);
     expect(r.log.some((q) => q.t === 'clear')).toBe(true);
     expect(r.g.round).toBe(ESCAPE.round + 1);
     r.g.foes = [];

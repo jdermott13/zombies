@@ -131,7 +131,7 @@ const pips = (id: string, n: number) => { $(id).replaceChildren(...Array.from({ 
 pips('hp', MAX_HP);
 let shown = '';
 function hud() {
-  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, g.given, g.terms.dark, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.lit, g.shop.lit, g.arsenal.gunGear.name, g.arsenal.bladeGear.name].join();
+  const g = game, at = g.near, block = at ? undefined : g.barrier, offer = g.offer, status = g.status, ammo = g.arsenal.ammo, key = [g.player.hp, g.given, g.terms.dark, ammo, g.weapon, g.round, g.scrip, at?.id, block?.x, offer?.label, offer?.blocked, status, g.aboard, g.waiting, g.lit, g.shop.lit, g.arsenal.gunGear.name, g.arsenal.bladeGear.name].join();
   $('pain').style.opacity = String(Math.max(view.pain * (view.soft ? 0.45 : 1), g.player.hp === 1 ? 0.35 : 0));
   $('view').style.opacity = String(1 - g.dim);
   if (key === shown) return;
@@ -145,6 +145,7 @@ function hud() {
   $('btn-light').classList.toggle('off', !g.lit);
   $('btn-light').hidden = g.terms.dark;
   $('scrip').textContent = g.solo ? '' : `${g.scrip} scrip`;
+  $('btn-call').hidden = !g.waiting;
   $('btn-use').hidden = !at && !block && !offer;
   if (offer) { $('btn-use').textContent = offer.label; $('btn-use').classList.toggle('poor', offer.blocked === true); }
   if (block) {
@@ -206,7 +207,7 @@ function step() {
   if (counts()) {
     unlockUi.tell(watcher.hear(events));
     // The phone can close the game without warning, so what was counted is kept as each round ends.
-    if (events.some((e) => e.t === 'clear' || e.t === 'escape')) store();
+    if (events.some((e) => e.t === 'clear' || e.t === 'round' || e.t === 'escape')) store();
   }
   view.react(events);
   view.update(STEP, r.mag > 0);
@@ -337,6 +338,7 @@ const keep = () => { if (playing && counts()) store(); };
 const pause = () => { keep(); if (!playing || game.over) return; if (base) menu('base', 'Weigh station', best(), 'Resume'); else menu('run', 'Paused', best(), 'Resume'); };
 press('btn-pause', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); pause(); } });
+press('btn-call', () => { if (playing) game.call(); });
 press('btn-light', () => { if (playing && !game.over && !game.terms.dark) { game.lit = !game.lit; sound.click(); } });
 const foundUi = new FoundUi(() => { playing = false; input.reset(); $('controls').hidden = true; }, () => { playing = true; $('controls').hidden = false; });
 /** Everything found so far, with the latest last. Test runs add to it until the game is closed, but never to the save. */

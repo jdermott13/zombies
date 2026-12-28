@@ -129,6 +129,8 @@ describe('playing on the camp', () => {
       for (const f of [...g.foes]) if (Math.hypot(f.x - p.x, f.y - p.y) < 90) g.damage(f, { n: 99, a: 0, zone: 'head', side: 1, blade: false });
       g.corpses.length = 0;
       g.events.length = 0;
+      // Nothing is learned from the quiet, so every round is brought straight on.
+      g.call();
       if (g.toSpawn === 0 && g.foes.length && g.foes.length <= 3) wait += STEP;
       else if (wait) { waits.push(wait); wait = 0; }
     }

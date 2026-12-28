@@ -9,6 +9,7 @@ import type { Frame } from './figures';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
 import { diverPart } from './diverview';
+import { Quiet } from './quiet';
 import { Still } from './still';
 import { Storm } from './storm';
 import { Growth } from './growth';
@@ -66,4 +67,5 @@ export const PARTS: ((g: Game) => Part)[] = [
   (g) => new River(g),
   (g) => new Beasts(g),
   (g) => new Storm(g),
+  (g) => new Quiet(g),
 ];

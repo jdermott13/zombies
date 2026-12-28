@@ -5,6 +5,7 @@ import { audit } from './audit';
 import { berth } from './deck';
 import { dig } from './dig';
 import { raise } from './lofts';
+import { signs } from './signs';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
 import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
@@ -23,6 +24,8 @@ const WIDE = 90;
 /** Half the width of a string of floating logs. */
 const RAFT = 34;
 const PRICES = [500, 750, 1000, 1250, 1500];
+/** The most that opening the way to both the workbench and the grindstone should cost. */
+const REACH = 1250;
 
 export class Reject extends Error {}
 const need = (ok: unknown, why: string) => { if (!ok) throw new Reject(why); };
@@ -374,7 +377,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })), rafts, cast: pack.cast, weather: pack.weather, art: pack.art,
     places: sites.map((s) => ({ id: s.id, name: s.name, x: s.x, y: s.y, rx: s.rx, ry: s.ry, fog: pack.landmarks[s.id].fog ?? 1 })),
   };
-  map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, rng, (x, y) => blocks.reduce((d, b) => Math.abs(b.x - x) < 200 && Math.abs(b.y - y) < 200 ? Math.min(d, blockDistance(b, x, y)) : d, sample(terrain, terrain.walk, x, y)));
+  map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, tolls(pack, links), rng, (x, y) => blocks.reduce((d, b) => Math.abs(b.x - x) < 200 && Math.abs(b.y - y) < 200 ? Math.min(d, blockDistance(b, x, y)) : d, sample(terrain, terrain.walk, x, y)));
   for (const s of map.stations) {
     const wide = s.id === 'bench' ? [43, 17] : s.id === 'grindstone' ? [23, 20] : s.id === 'still' ? [48, 27] : [21, 14];
     blocks.push({ kind: s.id, x: s.x, y: s.y, r: 0, hw: wide[0], hh: wide[1], a: s.a ?? 0, low: true });
@@ -407,7 +410,10 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   if (terrain.flood) { shoal(map, true); shoal(map, false); }
   drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links, uppers);
-  return { map, uppers, arena: new Arena(map) };
+  const arena = new Arena(map);
+  // After the flip, so no arrow points the wrong way.
+  map.decor.push(...signs(map, arena));
+  return { map, uppers, arena };
 }
 /**
  * Opens the thin tongues and scraps of growth that stick out over open ground. Too narrow for a tree, they looked like
@@ -510,12 +516,15 @@ function shoal(map: WorldMap, shut: boolean) {
 const scaled = (f: Float32Array) => { for (let i = 0; i < f.length; i++) f[i] *= FIELD; return f; };
 
 /** How many blockages stand between the start and each place. */
-function distances(pack: MapPack, links: Link[]) {
+function distances(pack: MapPack, links: Link[]) { return spreadOut(pack, links, () => 1); }
+/** What it costs at the least to open the way to each place, once every blockage has its price. */
+const tolls = (pack: MapPack, links: Link[]) => spreadOut(pack, links, (l) => l.gate!.price);
+function spreadOut(pack: MapPack, links: Link[], step: (l: Link) => number) {
   const out = new Map<string, number>([[pack.start, 0], ...pack.free.map((id) => [id, 0] as [string, number])]);
   for (let changed = true; changed;) {
     changed = false;
-    const relax = (a: string, b: string, d: number) => { const v = (out.get(a) ?? 99) + d; if (v < (out.get(b) ?? 99)) { out.set(b, v); changed = true; } };
-    for (const l of links) { relax(l.a, l.b, l.open ? 0 : 1); relax(l.b, l.a, l.open ? 0 : 1); }
+    const relax = (a: string, b: string, d: number) => { const v = (out.get(a) ?? Infinity) + d; if (v < (out.get(b) ?? Infinity)) { out.set(b, v); changed = true; } };
+    for (const l of links) { const d = l.open ? 0 : step(l); relax(l.a, l.b, d); relax(l.b, l.a, d); }
     for (const [id, m] of Object.entries(pack.landmarks)) if (m.shore) { relax(id, m.shore, 0); relax(m.shore, id, 0); }
   }
   return out;
@@ -539,11 +548,13 @@ function choke(l: Link, t: Terrain, blocks: Block[], land: Land, bridge: boolean
 }
 
 /** One station within a single blockage, the other further out, first aid wherever the map keeps it, and the still far from all of them. */
-function stock(pack: MapPack, places: { id: string; spots: (Pt & { a: number; only?: string })[] }[], depth: Map<string, number>, rng: Rng, space: (x: number, y: number) => number): Station[] {
+function stock(pack: MapPack, places: { id: string; spots: (Pt & { a: number; only?: string })[] }[], depth: Map<string, number>, toll: Map<string, number>, rng: Rng, space: (x: number, y: number) => number): Station[] {
   const pick = <T,>(v: T[]) => v[Math.floor(rng.next() * v.length)], out: Station[] = [];
   const spots = (ok: (id: string) => boolean, only?: string) => places.filter((p) => ok(p.id)).flatMap((p) => p.spots.filter((s) => s.only === only).map((s) => ({ ...s, place: p.id })));
   const upgrades = rng.chance(0.5) ? ['bench', 'grindstone'] as const : ['grindstone', 'bench'] as const;
-  const close = spots((id) => depth.get(id) === 1), far = spots((id) => (depth.get(id) ?? 0) >= 2 && id !== pack.exit.id);
+  const close = spots((id) => depth.get(id) === 1), beyond = spots((id) => (depth.get(id) ?? 0) >= 2 && id !== pack.exit.id);
+  // The second is never dearer to reach than it has to be, so both can be had early. Where nothing is near enough, the cheapest will do.
+  const most = Math.max(REACH, Math.min(...beyond.map((q) => toll.get(q.place)!))), far = beyond.filter((q) => toll.get(q.place)! <= most);
   need(close.length && far.length, 'no spot for a station');
   // Places first, then a spot there, so a place with many spots isn't chosen more often.
   const spread = (v: typeof close) => { const place = pick([...new Set(v.map((q) => q.place))]); return pick(v.filter((q) => q.place === place)); };

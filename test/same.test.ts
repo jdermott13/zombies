@@ -12,8 +12,8 @@ import { station } from '../src/maps/station';
  * If one is meant to change, put the new print here.
  */
 const PRINTS: Record<string, string> = {
-  camp1: '536f05b22fd1fa06', camp2: 'b6d1ca3ea3f21a5b', camp3: 'f108eb4ed0249faa', camp4: '869a4492025da69b',
-  tunnels1: 'f9d968a8285ae414', tunnels2: '0ddb9cf482aa7e0b', base: '415d7707ef9b9869',
+  camp1: '14b422f7173c5053', camp2: 'e3caf3bc834bf0a9', camp3: '5ebd4eeab9e81bee', camp4: 'bc365d831837420e',
+  tunnels1: '26caa2af421059b7', tunnels2: 'ea7972582343ee5e', base: '415d7707ef9b9869',
 };
 const print = (map: WorldMap) => {
   const h = createHash('sha1'), t = map.terrain;

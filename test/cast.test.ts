@@ -15,7 +15,7 @@ const run = (seed: number, round: number, map: (rng: Rng) => WorldMap) => {
   for (let i = 0; i < 60 * 50; i++) { g.player.hp = 5; g.update(1 / 60, reader(g)); if (i % 30 === 0) h.update(g.foes.map((f) => `${f.kind}${f.x.toFixed(2)},${f.y.toFixed(2)}`).join() + g.scrip); g.events.length = 0; }
   return h.digest('hex').slice(0, 12);
 };
-const PRINTS: Record<string, string> = { clearing1: '725b4f2c454d', clearing9: 'f1dc7f67efa0', clearing12: 'bccc60b584ad', camp1: '1780b3248c73', camp9: '4448b7aac025', camp12: '6846bc572d3f' };
+const PRINTS: Record<string, string> = { clearing1: '7566f1cf72b7', clearing9: 'f1dc7f67efa0', clearing12: 'bccc60b584ad', camp1: '979ecc5be60d', camp9: '4448b7aac025', camp12: '6846bc572d3f' };
 describe('who comes', () => {
   it.each([1, 9, 12])('runs without a cast of their own never change by accident: round %i', (round) => {
     expect(run(round, round, clearing)).toBe(PRINTS[`clearing${round}`]);

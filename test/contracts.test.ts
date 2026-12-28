@@ -50,11 +50,11 @@ describe('terms', () => {
     for (const round of [1, 2, 5, 9, 10, 11, 20]) expect(begin(run(['heavyFog'], round)).thick, `round ${round}`).toBe(!bossRound(round));
     expect(begin(run([], 2)).thick).toBe(fogRound(2));
   });
-  it('double shift leaves three seconds between rounds', () => {
+  it('double shift leaves nine seconds between rounds', () => {
     const g = begin(run(['doubleShift']));
     g.toSpawn = 0; g.foes = [];
     g.update(STEP, idle());
-    expect(g.rest).toBeCloseTo(3);
+    expect(g.rest).toBeCloseTo(9);
   });
   it('full crew brings half as many again for the same pay', () => {
     for (const round of [1, 4, 9, 14]) {
