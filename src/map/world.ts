@@ -10,7 +10,7 @@ export interface Station extends Pt { id: StationId; a?: number }
 /** A paid blockage. Infected climb over or push through it, unless it is `shut` to them too. */
 export interface Gate extends Pt { kind: string; a: number; span: number; price: number; blocks: Block[]; shut?: boolean }
 /** Paint on the ground: floorboards, planks, stains. */
-export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; /** Drawn as floorboards, not paint. */ boards?: boolean; /** Part of a room nobody can get into when a run begins. */ closed?: boolean }
+export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; /** Drawn as floorboards, not paint. */ boards?: boolean; /** Part of a room nobody can get into when a run begins. */ closed?: boolean; /** Has a roof over it. */ roof?: boolean }
 /** Scenery that is only ever looked at. */
 export interface Decor extends Pt { kind: string; r: number; a: number }
 export interface Lamp extends Pt { radius: number; r: number; g: number; b: number; /** Sweeps in a circle this wide. */ sweep?: number }
@@ -21,6 +21,17 @@ export interface HatchEnd { block: Block; stand: Pt; lamp: Lamp }
 export interface Hatch { price: number; open: boolean; top: HatchEnd; foot: HatchEnd }
 /** A floor beneath the map. It is laid out past the bottom edge, from `y` down, and only hatches join the two. */
 export interface Below { y: number; hatches: Hatch[]; /** The middle line of every gallery. */ galleries: Pt[][] }
+
+/** What stands over one place, drawn round the same middle, before it is laid out. */
+export interface Upper { id: string; blocks: Block[]; paint: Paint[]; lamps: Lamp[]; decor: Decor[] }
+/** An upper floor, laid out past the bottom edge. Take `dx` and `dy` off any point on it to get what it stands over. */
+export interface Loft { id: string; dx: number; dy: number; /** The stretch of the sheet that is its own. */ x0: number; x1: number }
+/** A flight of stairs: its middle on the ground, the way it climbs, and which upper floor it comes out on. */
+export interface Stairs extends Pt { a: number; loft: number }
+/** A line down from an upper floor. `from` is over the ground and `high` is the same post upstairs. */
+export interface Line { from: Pt; high: Pt; to: Pt; stand: Pt; land: Pt; name: string }
+/** Everything above the ground. The sheet belongs to it from `y` down. */
+export interface Over { y: number; floors: Loft[]; stairs: Stairs[]; lines: Line[] }
 
 export const FIELD = 10;
 /** The shape of the land, sampled every FIELD pixels. */
@@ -37,7 +48,15 @@ export interface Terrain {
   pixels: Uint8Array;
   /** For drawing the road's ruts, two values a cell: how far to one side of its middle, and how much of it is road. */
   tracks: Uint8Array;
+  /** On a map that floods: how far inside the low ground each cell is, in pixels, up to SWELL. Negative stays dry. */
+  flood?: Float32Array;
+  /** Distance to the edge of whatever floats up in a flood and can be walked on; negative elsewhere. */
+  raft?: Float32Array;
 }
+/** How far the edge of the water travels between low water and the height of a flood. */
+export const SURGE = 170;
+/** The most `flood` ever holds, so nothing at all is under water when the tide is out. */
+export const SWELL = SURGE - 40;
 export interface WorldMap {
   w: number;
   h: number;
@@ -53,7 +72,13 @@ export interface WorldMap {
   road?: Pt[];
   terrain?: Terrain;
   below?: Below;
+  over?: Over;
+  /** The middle line of each string of logs that floats up in a flood. */
+  rafts?: Pt[][];
 }
+
+/** The upper floor a point is on, if it is on one. */
+export const loftAt = ({ over }: WorldMap, p: Pt) => over && p.y > over.y ? over.floors.find((f) => p.x < f.x1) ?? over.floors[over.floors.length - 1] : undefined;
 
 /** Distance from a point to a block's surface; negative inside. */
 export function blockDistance(b: Block, x: number, y: number) {

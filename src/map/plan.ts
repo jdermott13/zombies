@@ -21,6 +21,8 @@ export class Plan {
   clearings: { x: number; y: number; r: number }[] = [];
   /** Where a station could stand, and which way it faces. */
   spots: (Pt & { a: number; only?: StationId })[] = [];
+  /** Draws the floor above, round the same middle. */
+  above?: (p: Plan) => void;
   /** Doorways: the middle of each, how wide, and which way is indoors. */
   private doors: { x: number; y: number; wide: number; into: Side }[] = [];
   constructor(readonly rng: Rng, /** Clear ground left around everything. */ public margin = 78) {}
@@ -46,8 +48,9 @@ export class Plan {
       }
       run(from, half);
     }
+    const n = this.paint.length;
     if (floor) this.floor(x, y, w, h, floor);
-    return this;
+    return kind === 'wall' ? this.roofed(n) : this;
   }
   /** A doorway in a wall. What is left of its door is worked out once everything else is in place. */
   door(x: number, y: number, wide: number, into: Side) {
@@ -107,6 +110,8 @@ export class Plan {
     }
     return this;
   }
+  /** Puts a roof over the floors laid so far, or over those since the nth board. */
+  roofed(from = 0) { for (const f of this.paint.slice(from)) f.roof = true; return this; }
   /** Moves everything so far, to put a lopsided place back in the middle of its ground. */
   shift(dx: number, dy: number) {
     for (const list of [this.blocks, this.paint, this.lamps, this.decor, this.clearings, this.spots, this.doors]) for (const o of list) { o.x += dx; o.y += dy; }
@@ -145,7 +150,7 @@ export class Plan {
   placed(x: number, y: number, a: number, flip: boolean) {
     const c = Math.cos(a), s = Math.sin(a), m = flip ? -1 : 1;
     const at = <T extends Pt>(o: T): T => ({ ...o, x: x + o.x * m * c - o.y * s, y: y + o.x * m * s + o.y * c });
-    const turned = <T extends Pt & { a?: number }>(o: T): T => ({ ...at(o), a: a + (o.a ?? 0) * m });
+    const turned = <T extends Pt & { a?: number }>(o: T): T => ({ ...at(o), a: a + (o.a ?? 0) * m + (flip && (o as { kind?: string }).kind === 'stairs' ? Math.PI : 0) });
     return { blocks: this.blocks.map(turned), paint: this.paint.map(turned), lamps: this.lamps.map(at), decor: this.decor.map(turned), clearings: this.clearings.map(at), spots: this.spots.map(turned) };
   }
 }

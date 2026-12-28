@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { Rng } from '../src/core/math';
+import { Game, idle } from '../src/game/game';
+import { FLOOD, Tide } from '../src/game/tide';
+import { audit } from '../src/map/audit';
+import { generate, type Draft } from '../src/map/generate';
+import { blockDistance } from '../src/map/world';
+import { drawn } from '../src/game/scenery';
+import { landing } from '../src/maps/landing';
+import { plain } from './unseen';
+
+const STEP = 1 / 60;
+const made = new Map<number, Draft>();
+const make = (seed: number) => { if (!made.has(seed)) made.set(seed, generate(landing, new Rng(seed))); return made.get(seed)!; };
+const run = (seed: number, round = 1) => new Game(seed, round, (rng) => generate(landing, rng).map);
+const tide = (g: Game) => g.parts.find((q): q is Tide => q instanceof Tide)!;
+const SEEDS = [1, 2, 3, 4, 5, 6];
+
+describe('landing maps', () => {
+  it.each(SEEDS)('seed %i passes every check', (seed) => { expect(audit(make(seed))).toEqual([]); }, 20000);
+  it.each(SEEDS)('nothing stops you that you can\'t see: seed %i', (seed) => plain(make(seed).map), 30000);
+  it('everything on it has something to be drawn with', () => {
+    for (const seed of SEEDS) for (const o of [...make(seed).map.blocks, ...make(seed).map.decor]) if (!make(seed).map.stations.some((q) => q.id === o.kind)) expect(drawn(o.kind), o.kind).toBe(true);
+  });
+  it('every place moves from run to run', () => {
+    for (const id of Object.keys(landing.landmarks)) expect(new Set(SEEDS.map((s) => { const q = make(s).sites.find((o) => o.id === id)!; return `${Math.round(q.x / 90)},${Math.round(q.y / 90)}`; })).size, id).toBeGreaterThan(3);
+  });
+});
+
+describe('the flood', () => {
+  it('comes with a warning every few rounds, and goes away again', () => {
+    const g = run(1);
+    g.calm = true;
+    g.round = FLOOD.every;
+    const levels: number[] = [];
+    for (let i = 0; i < 60 * 95; i++) { g.update(STEP, idle()); levels.push(g.arena.tide); }
+    expect(Math.max(...levels.slice(0, FLOOD.warn * 60 - 2))).toBe(0);
+    expect(Math.max(...levels)).toBe(1);
+    expect(levels[levels.length - 1]).toBe(0);
+    // It never jumps.
+    for (let i = 1; i < levels.length; i++) expect(Math.abs(levels[i] - levels[i - 1])).toBeLessThan(0.03);
+  });
+  it.each(SEEDS)('carries nobody off and shuts nobody in: seed %i', (seed) => {
+    const { map, arena } = make(seed), rng = new Rng(seed), t = map.terrain!, foot = arena.footprint();
+    const start = { ...map.start };
+    arena.flood(start.x, start.y);
+    // Everywhere the player could have walked to, with every blockage cleared.
+    const at = Math.floor(start.y / 20) * arena.cols + Math.floor(start.x / 20), walked = new Set([at]);
+    for (const c of walked) for (const o of [c - 1, c + 1, c - arena.cols, c + arena.cols]) if (foot.free[o]) walked.add(o);
+    let tried = 0, pinned = 0;
+    for (let i = 0; i < 4000 && tried < 60; i++) {
+      const p = { x: Math.floor(rng.range(60, map.w - 60) / 20) * 20 + 10, y: Math.floor(rng.range(60, map.h - 60) / 20) * 20 + 10 }, cell = Math.floor(p.y / 20) * arena.cols + Math.floor(p.x / 20);
+      // Nobody can be standing inside a blockage that is still closed.
+      if (map.blocks.some((b) => b.gate && blockDistance(b, p.x, p.y) < 14) || !walked.has(cell) || t.flood![Math.floor(p.y / 10) * t.cols + Math.floor(p.x / 10)] < 20 ) continue;
+      tried++;
+      for (let k = 0; k < 5; k++) arena.push(p, 12);
+      for (let k = 0; k <= 16 * 60; k++) {
+        arena.setTide(k / (16 * 60), [p]);
+        const was = { ...p };
+        arena.push(p, 12);
+        expect(Math.hypot(p.x - was.x, p.y - was.y), 'moved gently').toBeLessThan(20);
+      }
+      // Left alone he is either on dry ground or stuck in the water, and from there he can still walk to dry ground.
+      const dry = () => arena.field('walk', p.x, p.y) >= 11;
+      if (!dry()) {
+        pinned++;
+        const cell = 20, from = [Math.floor(p.x / cell), Math.floor(p.y / cell)], queue = [-1, 0, 1].flatMap((v) => [-1, 0, 1].map((u) => [from[0] + u, from[1] + v])).filter(([x, y]) => foot.free[y * arena.cols + x]), seen = new Set(queue.map((q) => q.join()));
+        let out = false;
+        for (const [x, y] of queue) {
+          const q = { x: (x + 0.5) * cell, y: (y + 0.5) * cell };
+          if (arena.field('walk', q.x, q.y) >= 12) { out = true; break; }
+          for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = [x + u, y + v].join(); if (!seen.has(k) && foot.free[(y + v) * arena.cols + x + u]) { seen.add(k); queue.push([x + u, y + v]); } }
+        }
+        // In a corner too tight for the grid, he has to be able to walk out of it.
+        for (let k = 0; k < 16 && !out; k++) {
+          const q = { ...p }, a = k * Math.PI / 8;
+          for (let i = 0; i < 240; i++) { q.x += Math.cos(a) * 1.25; q.y += Math.sin(a) * 1.25; arena.push(q, 12); }
+          out = Math.hypot(q.x - p.x, q.y - p.y) > 60;
+        }
+        expect(out, `no way out at ${p.x | 0},${p.y | 0}`).toBe(true);
+      }
+      arena.flood(p.x, p.y);
+      expect(arena.reachable(start.x, start.y), 'nothing can come for him').toBe(true);
+      arena.setTide(0);
+    }
+    expect(tried).toBeGreaterThan(30);
+    expect(pinned / tried).toBeLessThan(0.85);
+  }, 60000);
+  it('nobody can wade or dodge into high water', () => {
+    const g = run(3), p = g.player, rng = new Rng(4), { arena } = g;
+    g.calm = true;
+    // Twice, so that it stands rather than rises.
+    arena.setTide(1);
+    arena.setTide(1);
+    let a = 0;
+    for (let i = 0; i < 60 * 120; i++) {
+      if (i % 50 === 0) a = rng.range(0, 6.28);
+      g.update(STEP, { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1, dodge: i % 90 === 0 });
+      expect(arena.field('walk', p.x, p.y)).toBeGreaterThan(3);
+    }
+  }, 30000);
+  it('floats up a way along the river that is not there at low water', () => {
+    for (const seed of SEEDS) {
+      const { map, arena } = make(seed);
+      for (const line of map.rafts!) {
+        expect(line.filter((p) => arena.field('walk', p.x, p.y) < 0).length / line.length).toBeGreaterThan(0.3);
+        arena.setTide(1);
+        for (let k = 0; k < line.length; k += 3) {
+          const p = line[k], blocked = map.blocks.filter((b) => !b.gate && blockDistance(b, p.x, p.y) < 12).map((b) => b.kind);
+          expect(arena.field('walk', p.x, p.y), `seed ${seed} ${k}/${line.length}`).toBeGreaterThan(11);
+          expect(blocked, `seed ${seed} ${k}/${line.length}`).toEqual([]);
+        }
+        arena.setTide(0);
+      }
+    }
+  });
+  it('logs stay up under whoever is standing on them', () => {
+    const g = run(2), line = g.arena.map.rafts![0], p = g.player;
+    g.calm = true;
+    tide(g).begin();
+    for (let i = 0; i < 60 * 40; i++) g.update(STEP, idle());
+    Object.assign(p, line[Math.floor(line.length / 2)]);
+    const at = { x: p.x, y: p.y };
+    for (let i = 0; i < 60 * 70; i++) g.update(STEP, idle());
+    expect(Math.hypot(p.x - at.x, p.y - at.y)).toBeLessThan(2);
+    Object.assign(p, g.arena.map.start);
+    for (let i = 0; i < 10; i++) g.update(STEP, idle());
+    expect(g.arena.tide).toBe(0);
+    expect(g.arena.field('walk', at.x, at.y)).toBeLessThan(0);
+  }, 30000);
+});

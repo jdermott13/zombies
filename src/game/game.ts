@@ -1,8 +1,9 @@
 import type { Load } from './holds';
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from '../map/arena';
-import { blockDistance, type Gate, type Station, type WorldMap } from '../map/world';
+import { blockDistance, loftAt, type Gate, type Pt, type Station, type WorldMap } from '../map/world';
 import { SEAM } from '../map/dig';
+import { along, onFlight } from '../map/lofts';
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
 import { Shop } from './shop';
@@ -133,6 +134,8 @@ export class Game {
   aboard = false;
   /** Set while something is carried. He can still walk, aim and dodge, but the weapon stays on his back. */
   load?: Load;
+  /** Where he will be shortly, while something is carrying him there. The infected make for it. */
+  bound?: Pt;
   /** From 0 to 1, how far the picture has faded to black. */
   dim = 0;
   readonly parts: Part[];
@@ -230,7 +233,7 @@ export class Game {
     this.arsenal.update(dt);
     this.movePlayer(dt, c);
     if ((this.navClock -= dt) <= 0) {
-      this.arena.flood(this.player.x, this.player.y);
+      this.seek();
       this.navClock = 0.2;
       for (const f of this.foes) this.regroup(f);
     }
@@ -559,19 +562,32 @@ export class Game {
   /** Whether the player is under the map rather than on it. */
   get below() { const { below } = this.arena.map; return !!below && this.player.y > below.y; }
   /** The part of the world the player's floor takes up, from top to bottom. */
-  get floor() { const { arena } = this, y = arena.map.below?.y; return y === undefined ? { y: 0, h: arena.h } : this.below ? { y: y + SEAM, h: arena.h - y - SEAM } : { y: 0, h: y }; }
+  get floor() { const { arena } = this, { over } = arena.map; if (over) return { y: 0, h: over.y }; const y = arena.map.below?.y; return y === undefined ? { y: 0, h: arena.h } : this.below ? { y: y + SEAM, h: arena.h - y - SEAM } : { y: 0, h: y }; }
+  private seek() { const to = this.bound ?? this.player; this.arena.flood(to.x, to.y); }
+  /** The upper floor the player is on. */
+  get loft() { return loftAt(this.arena.map, this.player); }
+  /** What an upper floor stands over at some point of it. Points on the ground stay where they are. */
+  ground(q: Pt): Pt { const l = loftAt(this.arena.map, q); return l ? { x: q.x - l.dx, y: q.y - l.dy } : q; }
+  /** The upper floor in view: his own, or the one at the top of the stairs he is on. */
+  get aloft() {
+    const { over } = this.arena.map;
+    if (!over) return undefined;
+    const s = over.stairs.find((q) => onFlight(along(q, this.player.x, this.player.y)));
+    return this.loft ?? (s && over.floors[s.loft]);
+  }
   /** Sends everyone left on another floor to find a way to this one, at once. */
-  resettle() { this.arena.flood(this.player.x, this.player.y); for (const f of this.foes) this.regroup(f); }
+  resettle() { this.seek(); for (const f of this.foes) this.regroup(f); }
   /** Whether a spot is on screen or just off its edge, allowing for the camera stopping at the edge of the world. */
   seen(q: { x: number; y: number }) {
-    const { arena, player: p, view, floor: { y, h } } = this;
+    const { arena, view, floor: { y, h } } = this, p = this.ground(this.player), on = loftAt(arena.map, q);
+    if (on) { if (on !== this.aloft) return false; q = this.ground(q); }
     return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh, y + h - view.hh)) < view.hh + 60;
   }
   /** A spot out of view, no more than so many steps' walk away. */
   hidden(radius: number, steps = 110) {
-    const { rng, arena, player: p } = this;
+    const { rng, arena } = this, p = this.ground(this.player), foot = arena.map.over?.y ?? arena.h;
     for (let i = 0; i < 60; i++) {
-      const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(arena.h - 24, p.y + 780)) };
+      const at = { x: rng.range(Math.max(24, p.x - 780), Math.min(arena.w - 24, p.x + 780)), y: rng.range(Math.max(24, p.y - 780), Math.min(foot - 24, p.y + 780)) };
       if (this.seen(at) || Math.hypot(at.x - p.x, at.y - p.y) > 780 || arena.steps(at.x, at.y) > steps) continue;
       arena.push(at, radius, true);
       if (!this.seen(at)) return at;
@@ -583,8 +599,8 @@ export class Game {
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
     if (f.prop || f.climb !== undefined || this.seen(f)) return;
-    const far = this.arena.steps(f.x, f.y);
-    if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(f.x - this.player.x, f.y - this.player.y) < 1500) return;
+    const far = this.arena.steps(f.x, f.y), here = this.ground(f), p = this.ground(this.player);
+    if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(here.x - p.x, here.y - p.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);
     if (at) Object.assign(f, at, { vx: 0, vy: 0, stuck: 0 });
   }

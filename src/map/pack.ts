@@ -63,6 +63,12 @@ export interface MapPack {
   /** Names a kind from BARRIERS. */
   barrier(c: Crossing, rng: Rng): string;
   finds: ((p: Plan) => void)[];
+  /** Whether this ground is low enough to flood, given how far it is from the nearest wide river and which place it is in. Boards and the road always stay dry. */
+  low?(at: { river: number; place?: string; noise: number }): boolean;
+  /** How deep water stands on low ground between floods, up to 1. Anything under 0.55 is waded slowly. */
+  pools?(at: { place?: string; noise: number }): number;
+  /** Where loose logs float up in a flood, as lines from one deck to another. */
+  rafts?(land: Land, sites: readonly Site[]): Pt[][];
   /** What lies beneath, if anything does this run. Asked once the map above is finished, and never changes it. */
   under?(): Under | undefined;
 }

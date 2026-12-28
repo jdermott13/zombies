@@ -2,13 +2,16 @@ import { BLADE_HOLDS, GUN_HOLDS } from './holds';
 import { Camera } from '../core/camera';
 import { MAX_LIGHTS, type Light, type Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
-import { angleTo, TAU } from '../core/math';
+import { angleTo, clamp, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
 import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
 import { Effects } from './effects';
 import { Scenery } from './scenery';
+import { gloom } from './lofts';
 import { CLIMB } from './tunnels';
+import { along, onFlight } from '../map/lofts';
+import { loftAt, type Loft, type Pt } from '../map/world';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 import type { Canvas } from './parts';
@@ -80,6 +83,8 @@ export class View {
   /** From 0 to 1, how far a fog round has closed in. */
   private murk = 0;
   private hush = 0;
+  /** The upper floor being shown, and from 0 to 1 how much of it. */
+  private storey?: { loft: Loft; k: number };
 
   constructor(private g: Game, private gfx: Renderer, private sound: Sound) {
     this.camera.snap(g.player.x, g.player.y);
@@ -207,8 +212,9 @@ export class View {
       const k = this.camera.roam ** 2 * (3 - 2 * this.camera.roam), { x, y } = this.door;
       this.camera.update(dt, x + (p.x + Math.cos(p.a) * AHEAD - x) * k, y + (p.y + Math.sin(p.a) * AHEAD - y) * k, p.a, false);
     } else {
+      const at = this.g.ground(p);
       this.door = { x: p.x, y: p.y };
-      this.camera.update(dt, p.x, p.y, p.a, aiming);
+      this.camera.update(dt, at.x, at.y, p.a, aiming);
     }
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
@@ -226,7 +232,7 @@ export class View {
       // Once settled it becomes part of the ground, so gore can pile up all run at no cost.
       if ((b.life -= dt) <= 0 && b.art) {
         this.drops.push({ x: b.x, y: b.y, hw: 0, hh: 0, a: b.a, c: BLOOD, art: 'pool0', size: rand(0.12, 0.26) });
-        this.remains.push({ x: b.x, y: b.y, art: b.art, a: b.a, size: b.size ?? 1 });
+        this.remains.push(this.drop({ x: b.x, y: b.y, art: b.art, a: b.a, size: b.size ?? 1 }));
       } else if (b.life <= 0) this.drops.push(...(b.dry ? [] : [{ x: b.x, y: b.y, hw: b.hw + 2, hh: b.hh + 2, a: b.a, c: [0.2, 0.02, 0.02] as const }]), { ...b });
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
@@ -235,7 +241,8 @@ export class View {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
     }
-    const g = this.g, here = g.arena.map.places.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < Math.min(q.rx, q.ry) + 60);
+    this.climb(dt);
+    const g = this.g, foot = g.ground(p), here = g.arena.map.places.find((q) => Math.hypot(q.x - foot.x, q.y - foot.y) < Math.min(q.rx, q.ry) + 60);
     this.fog += ((g.below ? BURIED : here?.fog ?? 1.1) - this.fog) * Math.min(1, dt * 0.7);
     const close = Number(g.thick) - this.murk;
     this.murk += Math.sign(close) * Math.min(Math.abs(close), dt / 9);
@@ -266,6 +273,20 @@ export class View {
       if ('body' in q) this.settle(q.body); else this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.a, c: BLOOD, art: q.art, size: q.size, dark: 0.8 });
     }
   }
+  /** An upper floor fades in on the way up its stairs and is all there by the top. */
+  private climb(dt: number) {
+    const { g } = this, { over } = g.arena.map, p = g.player;
+    if (!over) return;
+    const on = g.loft, s = on ? undefined : over.stairs.find((q) => onFlight(along(q, p.x, p.y))), loft = on ?? (s && over.floors[s.loft]);
+    const want = on ? 1 : s ? clamp((along(s, p.x, p.y).u + 40) / 42, 0, 1) : 0, k = Math.max(want, on ? 1 : (this.storey?.k ?? 0) - dt * 2.5);
+    this.storey = k > 0 && (loft ?? this.storey) ? { loft: loft ?? this.storey!.loft, k } : undefined;
+  }
+  /** What goes over the edge of an upper floor lands in the yard. */
+  private drop<T extends Pt>(q: T) {
+    const { map } = this.g.arena, l = loftAt(map, q);
+    if (l && this.g.arena.field('walk', q.x, q.y) < -4) { q.x -= l.dx; q.y -= l.dy; }
+    return q;
+  }
   private settle(k: Corpse) {
     this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95 });
     this.pressed.push(k);
@@ -273,31 +294,31 @@ export class View {
 
   draw() {
     const { g, gfx } = this, p = g.player, time = g.time + this.drift;
-    for (const d of this.drops.splice(0)) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
+    for (const d of this.drops.splice(0).map((q) => this.drop(q))) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
     for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 1, [0.55, 0.55, 0.55]));
-    const cam = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y);
+    const yard = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y), up = this.storey, lights: Light[] = [];
+    const high = up && { x: yard.x + up.loft.dx, y: yard.y + up.loft.dy }, cam = high && g.loft ? high : yard, canvas: Canvas = { gfx, cam, yard, time, lights };
     gfx.begin();
-    this.scenery.floor(gfx, cam);
+    gfx.tide = g.arena.tide;
+    this.scenery.floor(gfx, yard);
     gfx.marks();
-    this.scenery.draw(gfx, cam, time, false);
-    const lights: Light[] = [], canvas: Canvas = { gfx, cam, time, lights };
-    for (const q of g.parts) q.below?.(canvas);
-    this.effects.ground(gfx, cam);
-    for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
+    this.standing({ ...canvas, cam: yard });
     // Rings spread from anyone wading, stronger the faster they go, so shallow water reads as something to walk through.
-    gfx.wades = [p, ...g.foes].filter((q) => Math.abs(q.x - cam.x - gfx.width / 2) < gfx.width / 2 + 60 && Math.abs(q.y - cam.y - gfx.height / 2) < gfx.height / 2 + 60 && g.arena.field('wet', q.x, q.y) > 0.15)
+    gfx.wades = [p, ...g.foes].filter((q) => Math.abs(q.x - yard.x - gfx.width / 2) < gfx.width / 2 + 60 && Math.abs(q.y - yard.y - gfx.height / 2) < gfx.height / 2 + 60 && g.arena.field('wet', q.x, q.y) > 0.15)
       .map((q) => [q.x, q.y, 0.35 + 0.65 * Math.min(1, Math.hypot(q.vx, q.vy) / 60)]);
-    // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
-    for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
-    for (const k of g.corpses) this.bleed(cam, k, this.fell.get(k) ?? 0);
-    for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
-    for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
-    for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
-    for (const f of g.foes) this.foe(cam, f);
+    if (up && high) {
+      this.scenery.draw(gfx, yard, time, true);
+      gfx.storeyFrom(high.x, high.y, up.k);
+      this.scenery.floor(gfx, high, true);
+      gfx.marks();
+      this.standing({ ...canvas, cam: high });
+      // While he is still under it, it fades in and out around him.
+      if (cam === yard) { this.scenery.draw(gfx, high, time, true); gfx.level(); }
+    }
     for (const b of this.gibs) if (b.art) place(gfx, b.art, b.x - cam.x, b.y - cam.y, b.a, 14 + b.life * 30, { sx: b.size }); else gfx.shape(0, b.x - cam.x, b.y - cam.y, b.hw, b.hh, b.a, 14 + b.life * 30, b.c[0], b.c[1], b.c[2], 0.6);
     if (!g.aboard && (!g.over || g.escaped)) this.playerShape(canvas);
     this.effects.solids(gfx, cam);
-    this.scenery.draw(gfx, cam, time, true);
+    if (!up || cam === high) this.scenery.draw(gfx, cam, time, true);
     for (const q of g.parts) q.above?.(canvas);
     const at = (d: number) => ({ x: p.x - cam.x + Math.cos(p.a) * d, y: p.y - cam.y + Math.sin(p.a) * d });
     // Brightest at the instant of the shot, and gone before the eye settles.
@@ -316,15 +337,33 @@ export class View {
     }
     // Lamps belonging to the map. Some flicker, and some turn.
     g.arena.map.lamps.forEach((q, i) => {
+      // From upstairs, a lamp down in the yard lights only the yard.
+      const under = cam !== yard && q.y < g.arena.map.over!.y;
+      if (under && g.arena.field('walk', q.x + up!.loft.dx, q.y + up!.loft.dy) > -q.radius * 0.6) return;
       const f = 0.86 + 0.09 * Math.sin(time * 7 + i * 3) + 0.05 * Math.sin(time * 23 + i), turn = time * 0.35 + i;
-      const x = q.x - cam.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - cam.y + Math.sin(turn) * (q.sweep ?? 0);
+      const from = under ? yard : cam, x = q.x - from.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - from.y + Math.sin(turn) * (q.sweep ?? 0);
       if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f, clear: 19 });
     });
     for (const q of this.puffs) gfx.shape(0, q.x - cam.x, q.y - cam.y, q.size * q.life, q.size * q.life, 0, 40, 0.62, 0.72, 0.55);
     this.arms(cam, lights);
-    gfx.draw(cam.x, cam.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, g.below ? 0 : this.murk * this.murk * (3 - 2 * this.murk), g.below ? 0.42 : 1);
+    gfx.draw(yard.x, yard.y, time, { ...at(g.aboard ? 26 : LAMP), angle: p.a, on: g.lit || g.aboard }, lights, this.fog, g.below ? 0 : this.murk * this.murk * (3 - 2 * this.murk), g.below ? 0.42 : 1);
   }
 
+  /** Whatever stands or lies on one floor, all but the player. */
+  private standing(canvas: Canvas) {
+    const { g, gfx } = this, { cam, time } = canvas;
+    this.scenery.draw(gfx, cam, time, false);
+    for (const q of g.parts) q.below?.(canvas);
+    this.effects.ground(gfx, cam);
+    for (const q of g.arena.stations) if (q.id !== 'still') this.station(q.id, q.x - cam.x, q.y - cam.y, q.a ?? 0);
+    // Blood spreads from under the dead, then everything they lost, then the bodies themselves.
+    for (const q of this.remains) if ('body' in q) this.bleed(cam, q.body, q.age);
+    for (const k of g.corpses) this.bleed(cam, k, this.fell.get(k) ?? 0);
+    for (const q of this.remains) if ('art' in q) place(gfx, q.art, q.x - cam.x, q.y - cam.y, q.a, 0.5, { sx: q.size });
+    for (const q of this.remains) if ('body' in q) this.fallen(cam, q.body, q.age, 0);
+    for (const k of g.corpses) this.fallen(cam, k, this.fell.get(k) ?? 0, k.rise < 1.4 ? 1 : 0);
+    for (const f of g.foes) this.foe(cam, f);
+  }
   /** Everything the weapons have put into the world. */
   private arms(cam: { x: number; y: number }, lights: Light[]) {
     const { g, gfx } = this;
@@ -377,7 +416,7 @@ export class View {
     // Whoever set it up draws it. Only what the weapons left standing in it is drawn here.
     if (f.prop) { this.quills(f, f.x - cam.x, f.y - cam.y, 8); return; }
     // Someone climbing out of a hatch comes up out of the dark.
-    const out = f.climb === undefined ? 1 : 1 - f.climb / CLIMB;
+    const out = f.climb === undefined ? gloom(this.g.arena.map, f) : 1 - f.climb / CLIMB;
     if (out < 0) return;
     // Rot yellows whatever it has touched.
     const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * out * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
