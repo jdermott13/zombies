@@ -329,9 +329,39 @@ function manrope() {
   line(q, [[44, 0, 22], [48, 3, 12], [50, 6, 1]], 1.4, hex('9a8759'));
   return q;
 }
+/** Two shallow treads up to a raised foredeck, right across it, the lower deck toward -x. `half` is that of the bulwark's middle line. */
+function foresteps(half: number, seed: number) {
+  const l = half - SIDE.out, q = new Clay(40, l * 2 + 4), d = new Dice(seed), foot = (y: number) => Math.exp(-(((Math.abs(y) - half * 0.6) / 21) ** 2));
+  // The dark each tread throws on what is below it.
+  q.slab(0, 0, 18.5, l, 0, 0.5, 0.2, hex('060505'), { id: 1 });
+  for (const [k, x] of [-8.6, 5.4].entries()) {
+    const z = 3 + k * 4;
+    for (let y = -l, n = 0; y < l - 1; n++) {
+      const to = l - y < 88 ? l : y + d.in(48, 74), wood = grain(dim(mix(hex('5c472f'), hex('756145'), d.next()), 0.66 + k * 0.3), 80 + seed % 7 + k * 9 + n), mid = (y + to) / 2;
+      q.slab(x, mid, 5.7, (to - y) / 2 - 0.5, 0, z, 0.9, (px, py, t) => mix(wood(py, px, t), hex('a8946f'), foot(py) * (0.16 + k * 0.12)), { id: 2 + k, rough: 0.6 });
+      for (const e of [y + 5, to - 5]) rivet(q, x + 2, e, z, 0.9);
+      y = to;
+    }
+    // An iron nosing, rubbed bright where boots land.
+    q.slab(x - 5.4, 0, 1.5, l - 1, 0, z + 1.4, 0.5, (px, py, t) => mix(iron(hex('43494b'))(px, py, t), hex('a9afac'), foot(py) * 0.75), { id: 5 + k, gloss: 0.55 });
+  }
+  // The edge of the upper deck.
+  q.slab(15.2, 0, 3.2, l, 0, 10.5, 0.8, grain(hex('76603f'), 91), { id: 8, rough: 0.5 });
+  q.slab(12.6, 0, 1.4, l - 1, 0, 11.8, 0.5, (px, py, t) => mix(iron(hex('43494b'))(px, py, t), hex('a9afac'), foot(py) * 0.75), { id: 9, gloss: 0.55 });
+  for (const s of [-1, 1]) q.slab(1, s * (l - 1.6), 17, 1.8, 0, 11, 0.6, grain(hex('4b3a28'), 93), { id: 10 });
+  return q;
+}
+/** A deck beam over the joint where one run of planks meets another. It runs along x. 60 long and 9 across. */
+function deckbeam() {
+  const q = new Clay(62, 14);
+  q.slab(0, 0, 30, 4.6, 0, 3.4, 0.9, grain(hex('5f4b34'), 97), { id: 1, rough: 0.6 });
+  for (const x of [-24, 0, 24]) { q.slab(x, 0, 3, 5, 0, 4.4, 0.5, iron(hex('43494b')), { id: 2, gloss: 0.5 }); for (const y of [-2.6, 2.6]) rivet(q, x, y, 4.4, 0.8); }
+  return q;
+}
 /** Shared by both of the company's barges. Everything the river side of faces -y. */
 export const pieces: Record<string, Clay> = {
   deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(),
   bgBits: bitts(false), bgBitsTied: bitts(true), bgRope: coil(), bgTire: fender(), bgHatch: hatchCover(), bgCabin: cabinRoof(), bgSweep: sweep(), bulkhead0: bulkhead(0), bulkhead1: bulkhead(1), bulkhead2: bulkhead(2), cabinPost: cabinPost(), nameboard: nameboard(), breach: breach(), silt0: silt(0), silt1: silt(1),
+  bgSteps: foresteps(HULL.half, 1341), escSteps: foresteps(ESCAPE_HULL.half, 1342), deckbeam: deckbeam(),
   bgBow: halved(hullEnd('bow', HULL.bow, HULL.half)), bgStern: halved(hullEnd('stern', HULL.stern, HULL.half)), escBow: halved(hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half)), escStern: halved(hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half)), bulwark: bulwark(), gangPost: gangPost(), gangplank: gangplank(), manrope: manrope(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
 };
