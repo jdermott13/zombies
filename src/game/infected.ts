@@ -1,7 +1,9 @@
 import { angleTo } from '../core/math';
 import type { Game, Foe } from './game';
+import { BEASTS, type BeastKind } from './beasts';
+import { RIVER, type RiverKind } from './river';
 
-export type Kind = 'shambler' | 'runner' | 'hound' | 'listener' | 'haul';
+export type Kind = 'shambler' | 'runner' | 'hound' | 'listener' | 'haul' | RiverKind | BeastKind;
 /** The boss comes on every tenth round. */
 export const bossRound = (round: number) => round > 0 && round % 10 === 0;
 
@@ -116,6 +118,8 @@ export const INFECTED: Record<Kind, InfectedDef> = {
     weight: () => 0,
     move: (f) => ({ a: f.a, speed: 0 }),
   },
+  ...RIVER,
+  ...BEASTS,
 };
 /** The camp's crowd, and that of any map without a cast of its own. */
 export const CROWD: readonly Kind[] = ['shambler', 'runner', 'hound', 'listener'];

@@ -174,6 +174,11 @@ export class View {
           for (let i = 0; i < 9; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.6, 1.5));
         }
         break;
+      case 'burst':
+        camera.kick(Math.atan2(p.y - e.y, p.x - e.x), Math.max(0, 6 - dist(e) / 60));
+        for (let a = 0; a < TAU; a += 0.7) this.spray(e.x, e.y, a, 5);
+        for (let i = 0; i < 9; i++) this.fling(e.x, e.y, i * 0.7, GORE[i % 3], rand(0.5, 1.3));
+        break;
       case 'death': sound.voice('listener', 0, 0); break;
       case 'floor': camera.snap(p.x, p.y); this.fog = BURIED; break;
     }
@@ -231,7 +236,7 @@ export class View {
     }
     this.gibs = this.gibs.filter((b) => b.life > 0);
     for (const f of this.g.foes) if (f.bleed > 0 && !f.prop && Math.random() < dt * 5) this.drops.push({ x: f.x + rand(-7, 7), y: f.y + rand(-7, 7), hw: rand(1, 2.6), hh: rand(1, 2), a: rand(0, TAU), c: BLOOD });
-    for (const f of this.g.foes) if (f.windup > 0 && Math.random() < dt * 34) {
+    for (const f of this.g.foes) if (f.windup > 0 && Math.random() < dt * 34 * Math.min(1, (INFECTED[f.kind].radius / 11) ** 2)) {
       const a = rand(0, TAU), v = rand(10, 34);
       this.puffs.push({ x: f.x + Math.cos(a) * 6, y: f.y + Math.sin(a) * 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, size: rand(1, 2.2) });
     }
