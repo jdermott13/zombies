@@ -2,10 +2,11 @@ import { BLADE_HOLDS, GUN_HOLDS } from './holds';
 import { Camera } from '../core/camera';
 import { MAX_LIGHTS, type Light, type Renderer } from '../core/renderer';
 import type { Sound } from '../core/audio';
-import { angleTo, clamp, TAU } from '../core/math';
+import { clamp, TAU } from '../core/math';
 import type { Corpse, Event, Foe, Game } from './game';
 import { INFECTED } from './infected';
-import { HaulRig, drawCrest, drawDeadHaul, drawHaul } from './bossview';
+import { drawCrest } from './bossview';
+import { LOOKS, type Rig } from './looks';
 import { Effects } from './effects';
 import { Scenery } from './scenery';
 import { gloom } from './lofts';
@@ -13,7 +14,7 @@ import { CLIMB } from './tunnels';
 import { along, onFlight } from '../map/lofts';
 import { loftAt, type Loft, type Pt } from '../map/world';
 import { place, print, type Art, type Look, type Tint } from './art';
-import { BUILDS, DEAD, HoundRig, PersonRig, PlayerRig, SIZE, drawDeadHound, drawHound, drawLying, drawPerson, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
+import { DEAD, PlayerRig, SIZE, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 import type { Canvas } from './parts';
 
 type Rgb = readonly [number, number, number];
@@ -30,8 +31,6 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Most bodies and pieces kept as solid things. Older ones, out of sight first, are flattened into the ground. */
 const KEEP = 90;
-/** How long a body takes to fold, and then to hit the ground and settle. */
-const FOLD = 0.13, LAND = 0.3;
 /** How far in front of the player's middle the flashlight sits: against the chest, so the beam leaves the body itself. */
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
@@ -67,7 +66,7 @@ export class View {
   private lays = new WeakMap<Corpse, Lay>();
   /** Bodies that got up again, and how they had been lying. */
   private risen = new Map<number, Lay>();
-  private rigs = new WeakMap<Foe, PersonRig | HoundRig | HaulRig>();
+  private rigs = new WeakMap<Foe, Rig>();
   private me = new PlayerRig();
   /** A freeze that waits until the blade is seen to land. */
   private bite = 0;
@@ -138,10 +137,10 @@ export class View {
         break;
       case 'wound': this.spray(e.x, e.y, e.a, e.heavy ? 14 : 8); break;
       case 'sever': {
-        if (e.kind === 'haul') break;
+        const part = LOOKS[e.kind].part(e.limb);
+        if (!part) break;
         this.spray(e.x, e.y, e.a, 12);
-        if (e.kind === 'hound') this.fling(e.x, e.y, e.a, e.limb === 'head' ? 'hdHead' : 'hdLeg', SIZE);
-        else { const b = BUILDS[e.kind]; this.fling(e.x, e.y, e.a, e.limb === 'arm' ? b.arm : e.limb === 'leg' ? b.loose : b.head, b.size); }
+        this.fling(e.x, e.y, e.a, part.art, part.size);
         for (let i = 0; i < 4; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.45, 1));
         sound.gore();
         break;
@@ -163,10 +162,10 @@ export class View {
         }
         break;
       case 'round': sound.whistle(); break;
-      case 'voice': case 'rise': if (e.kind !== 'haul') sound.voice(e.kind, pan(e.x), dist(e)); break;
+      case 'voice': case 'rise': LOOKS[e.kind].voice?.(sound, pan(e.x), dist(e)); break;
       case 'lunge': sound.snap(pan(e.x)); break;
       case 'strike': if (!e.hit) sound.miss(pan(e.x)); break;
-      case 'windup': if (e.kind !== 'haul') sound.coil(e.kind, pan(e.x), INFECTED[e.kind].windup); break;
+      case 'windup': LOOKS[e.kind].coil?.(sound, pan(e.x), INFECTED[e.kind].windup); break;
       case 'haul':
         if (e.what === 'crash' || e.what === 'torn' || e.what === 'fall') { camera.kick(e.a, 6); this.freeze = e.what === 'crash' ? 0 : 0.07; }
         else if (e.what === 'miss' && e.move === 'maul') camera.kick(e.a, 3);
@@ -174,6 +173,10 @@ export class View {
           this.spray(e.x, e.y, e.a, 26);
           for (let i = 0; i < 9; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.6, 1.5));
         }
+        break;
+      case 'diver':
+        if (e.what === 'cut' || e.what === 'fall') { camera.kick(e.a, 6); this.freeze = 0.07; this.spray(e.x, e.y, e.a, 20); for (let i = 0; i < 7; i++) this.fling(e.x, e.y, e.a, GORE[i % 3], rand(0.5, 1.3)); }
+        else if (e.what === 'miss' && e.move === 'boot') camera.kick(e.a, 4);
         break;
       case 'death': sound.voice('listener', 0, 0); break;
       case 'floor': camera.snap(p.x, p.y); this.fog = BURIED; break;
@@ -187,10 +190,8 @@ export class View {
   }
   /** A blow from the front throws a body onto its back, and one from behind drops it on its face. The head always goes the way it was hit. */
   private falls(k: Corpse, a: number, blade: boolean): Lay {
-    // A dog just rolls onto its side where it was heading.
-    if (k.foe.kind === 'hound') return { a: k.a + (k.foe.trait - 0.5) * 0.5, up: false, pose: Math.floor(k.foe.trait * 997) };
-    // The boss drops where it stands.
-    if (k.foe.boss) return { a: k.a, up: false, pose: 0 };
+    const own = LOOKS[k.foe.kind].lay?.(k);
+    if (own) return own;
     const front = Math.cos(a - k.a) < 0.2, slump = front && blade && k.foe.trait < 0.35;
     return { a: (slump ? k.a : a) + (k.foe.trait - 0.5) * 0.7, up: front && !slump, pose: Math.floor(k.foe.trait * 997) };
   }
@@ -221,10 +222,7 @@ export class View {
     this.sinceShot += dt;
     if (this.bite > 0 && (this.bite -= dt) <= 0) this.freeze = 0.05;
     this.me.update(dt, this.stance(), (this.sinceShot - 0.17) / 0.33);
-    for (const f of this.g.foes) if (!f.prop) {
-      const rig = this.rig(f);
-      if (rig instanceof HaulRig) { rig.look = angleTo(f.a, Math.atan2(p.y - f.y, p.x - f.x)); rig.update(dt, f); } else rig.update(dt, f, this.doing(f));
-    }
+    for (const f of this.g.foes) if (!f.prop) LOOKS[f.kind].move(this.rig(f), dt, f, this.doing(f), this.g);
     for (const b of this.gibs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.spin * dt;
       b.vx *= 1 - 3 * dt; b.vy *= 1 - 3 * dt;
@@ -288,14 +286,14 @@ export class View {
     return q;
   }
   private settle(k: Corpse) {
-    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95 });
+    this.drops.push({ x: k.x, y: k.y, hw: 0, hh: 0, a: k.foe.trait * 6, c: BLOOD, art: 'pool1', size: LOOKS[k.foe.kind].pool });
     this.pressed.push(k);
   }
 
   draw() {
     const { g, gfx } = this, p = g.player, time = g.time + this.drift;
     for (const d of this.drops.splice(0).map((q) => this.drop(q))) if (d.art) print(gfx, d.art, d.x, d.y, d.a, d.size, d.dark); else gfx.stamp(d.x, d.y, d.hw, d.hh, d.a, d.c[0], d.c[1], d.c[2], d.box ? 1 : 0);
-    for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 1, [0.55, 0.55, 0.55]));
+    for (const k of this.pressed.splice(0)) gfx.onGround(() => this.resting(k.x, k.y, k, 99, [0.55, 0.55, 0.55]));
     const yard = this.camera.corner(gfx.width, gfx.height, g.arena.w, g.floor.h, g.floor.y), up = this.storey, lights: Light[] = [];
     const high = up && { x: yard.x + up.loft.dx, y: yard.y + up.loft.dy }, cam = high && g.loft ? high : yard, canvas: Canvas = { gfx, cam, yard, time, lights };
     gfx.begin();
@@ -381,20 +379,13 @@ export class View {
   private coil(f: Foe) { return f.boss ? f.boss.coil : f.lunge > 0 ? 1 : f.windup > 0 ? 1 - f.windup / (f.elite?.act === 'crouch' ? f.elite.long : INFECTED[f.kind].windup) : 0; }
   /** Darkens under a body until the ground around it is soaked. */
   private bleed(cam: { x: number; y: number }, k: Corpse, age: number) {
-    const size = (k.foe.boss ? 2 : k.foe.kind === 'hound' ? 0.6 : 0.95) * (1 - Math.exp(-age * 0.9)) + 0.12;
+    const size = LOOKS[k.foe.kind].pool * (1 - Math.exp(-age * 0.9)) + 0.12;
     place(this.gfx, k.foe.trait > 0.5 ? 'pool0' : 'pool1', k.x - cam.x + Math.cos(this.lay(k).a) * 8, k.y - cam.y + Math.sin(this.lay(k).a) * 8, k.foe.trait * 6, 0, { sx: size });
   }
   private fallen(cam: { x: number; y: number }, k: Corpse, age: number, stir: number) {
-    const f = k.foe, rig = this.rigs.get(f), x = k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, y = k.y - cam.y;
-    // Knees go first, then the body lands.
-    if (rig instanceof PersonRig && age < FOLD) drawPerson(this.gfx, x, y, { ...f, x: k.x, y: k.y, a: k.a }, rig, { arms: f.arms, legs: f.legs, head: k.head }, DEAD, age / FOLD, this.lay(k).a - k.a);
-    else this.resting(x, y, k, Math.min(1, (age - (rig instanceof PersonRig ? FOLD : 0)) / LAND), DEAD);
+    this.resting(k.x - cam.x + stir * Math.sin(this.g.time * 40) * 0.9, k.y - cam.y, k, age, DEAD);
   }
-  private resting(x: number, y: number, k: Corpse, flat: number, tint: Tint) {
-    const has = { arms: k.foe.arms, legs: k.foe.legs, head: k.head };
-    if (k.foe.kind === 'haul') { const rig = this.rigs.get(k.foe); drawDeadHaul(this.gfx, x, y, k.foe, rig instanceof HaulRig ? rig : undefined, this.lay(k).a, flat, tint); }
-    else if (k.foe.kind === 'hound') drawDeadHound(this.gfx, x, y, this.lay(k), flat, has, tint); else drawLying(this.gfx, x, y, k.foe.kind, this.lay(k), flat, has, tint);
-  }
+  private resting(x: number, y: number, k: Corpse, age: number, tint: Tint) { LOOKS[k.foe.kind].dead(this.gfx, x, y, k, this.rigs.get(k.foe), this.lay(k), age, tint); }
   private lay(k: Corpse): Lay {
     let lay = this.lays.get(k);
     if (!lay) this.lays.set(k, lay = this.falls(k, k.a + Math.PI, false));
@@ -402,7 +393,7 @@ export class View {
   }
   private rig(f: Foe) {
     let rig = this.rigs.get(f);
-    if (!rig) this.rigs.set(f, rig = f.kind === 'haul' ? new HaulRig() : f.kind === 'hound' ? new HoundRig() : new PersonRig(f.kind));
+    if (!rig) this.rigs.set(f, rig = LOOKS[f.kind].rig(f));
     return rig;
   }
   private doing(f: Foe): Doing { return { coil: f.lunge > 0 ? 0 : this.coil(f), leap: f.lunge > 0 || f.swipe > 0, reel: this.waking(f) ? 0 : Math.min(1, f.stagger / 0.16), call: f.elite?.calling ?? 0 }; }
@@ -420,16 +411,11 @@ export class View {
     if (out < 0) return;
     // Rot yellows whatever it has touched.
     const rot = f.rot > 0 ? 0.6 : 0, tint = [1 + rot * 0.1, 1 + rot * 0.15, 1 - rot * 0.7].map((v, i) => v * out * DEAD[i] * (f.flash > 0 ? this.soft ? 1.25 : 1.7 : 1)) as unknown as Tint, rig = this.rig(f), x = f.x - cam.x, y = f.y - cam.y, wake = this.waking(f);
-    if (rig instanceof HaulRig) { if (!rig.walk.feet.length) rig.update(1 / 60, f); drawHaul(this.gfx, x, y, f, rig, tint); this.quills(f, x, y, 24); return; }
-    if (!rig.walk.feet.length) rig.update(1 / 60, f, this.doing(f));
-    if (rig instanceof HoundRig) drawHound(this.gfx, x, y, f, rig, true, tint);
-    else {
-      const has = { arms: f.arms, legs: f.legs, head: true }, lay = this.risen.get(f.trait);
-      if (wake > 0.45 && lay) drawLying(this.gfx, x, y, rig.kind, lay, (wake - 0.45) / 0.4, has, tint);
-      else drawPerson(this.gfx, x, y, f, rig, has, tint, wake / 0.45, lay ? lay.a - f.a : 0);
-    }
+    const look = LOOKS[f.kind], lay = this.risen.get(f.trait);
+    if (!rig.walk.feet.length) look.move(rig, 1 / 60, f, this.doing(f), this.g);
+    look.draw(this.gfx, x, y, f, rig, tint, lay && { left: wake, lay });
     if (f.elite) drawCrest(this.gfx, x, y, f, this.g.time, tint);
-    this.quills(f, x, y, 8);
+    this.quills(f, x, y, look.hide);
   }
   /** Barbs left standing in a body. */
   private quills(f: Foe, x: number, y: number, r: number) {

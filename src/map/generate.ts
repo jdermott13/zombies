@@ -366,7 +366,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   }
 
   const map: WorldMap = {
-    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })), rafts,
+    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })), rafts, cast: pack.cast,
     places: sites.map((s) => ({ id: s.id, name: s.name, x: s.x, y: s.y, rx: s.rx, ry: s.ry, fog: pack.landmarks[s.id].fog ?? 1 })),
   };
   map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, rng, (x, y) => blocks.reduce((d, b) => Math.abs(b.x - x) < 200 && Math.abs(b.y - y) < 200 ? Math.min(d, blockDistance(b, x, y)) : d, sample(terrain, terrain.walk, x, y)));

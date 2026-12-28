@@ -462,7 +462,7 @@ export class Arsenal {
       if (Math.hypot(f.x - p.x, f.y - p.y) > 20 + blade.reach * 0.5 + girth(f, Math.atan2(p.y - f.y, p.x - f.x))) continue;
       if (dash.met.has(f)) continue;
       dash.met.add(f);
-      if (f.boss) this.bit = true;
+      if (f.boss || f.prop?.boss) this.bit = true;
       this.slash(f, dash.m, dash.a, false, true);
     }
     if (p.rush > 0) return;
@@ -494,7 +494,7 @@ export class Arsenal {
       }
       if (!g.arena.clear(p.x, p.y, f.x, f.y)) continue;
       hit = true;
-      if (f.boss) this.bit = true;
+      if (f.boss || f.prop?.boss) this.bit = true;
       // Whoever a full turn adds is only wounded, and less than those ahead, like everything else an upgrade adds.
       const out = Math.atan2(f.y - p.y, f.x - p.x), ahead = Math.hypot(f.x - p.x, f.y - p.y) < 16 || Math.abs(angleTo(a, out)) < arc;
       this.slash(f, power * (ahead ? 1 : blade.turnPower), round ? out : a, false, light || !ahead, !ahead);
