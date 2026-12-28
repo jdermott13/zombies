@@ -212,7 +212,7 @@ export class Arena {
   ray(x: number, y: number, a: number, max: number) {
     const ux = Math.cos(a), uy = Math.sin(a);
     // Nothing flies from one floor to another.
-    const { over } = this.map, loft = loftAt(this.map, { x, y }), x0 = loft?.x0 ?? 0, x1 = loft?.x1 ?? this.w, y0 = loft ? over!.y : 0, y1 = loft || !over ? this.h : over.y;
+    const { over } = this.map, loft = loftAt(this.map, { x, y }), x0 = loft?.x0 ?? 0, x1 = loft?.x1 ?? this.w, deck = over?.deck, y0 = loft ? loft === deck ? deck.y : over!.y : 0, y1 = loft ? loft !== deck && deck ? deck.y : this.h : over?.y ?? this.h;
     let best = Math.min(max, ux > 0 ? (x1 - x) / ux : ux < 0 ? (x0 - x) / ux : max, uy > 0 ? (y1 - y) / uy : uy < 0 ? (y0 - y) / uy : max);
     // Visit only the buckets the ray passes through.
     let bx = Math.floor(x / BUCKET), by = Math.floor(y / BUCKET);

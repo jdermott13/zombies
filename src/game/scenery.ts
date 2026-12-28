@@ -127,6 +127,9 @@ const SOLID: Record<string, Draw> = {
   dockCrane: round(['craneRing'], 44.6, 4),
   freight: (put, b) => put(oneOf(['freight0', 'freight1', 'freight2', 'freight3', 'freight0'], pick(b.x, b.y)), 0, 0, 14, { sx: b.hw / 21.8, rot: Math.floor(pick(b.y, b.x) * 4) * HALF }),
   pile: (put, b) => put(oneOf(['pile0', 'pile1'], pick(b.x, b.y)), 0, 0, 50, { sx: Math.max(b.hw, b.r) / 11 }),
+  // The barge that can be cut loose. All of it is drawn with its deck, so in the river there is nothing more to draw.
+  scow: () => {},
+  deckhouse: boxed('bgCabin', 42, 39, 60),
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
@@ -134,7 +137,7 @@ const SOLID: Record<string, Draw> = {
  * What stands taller than a man, and so is drawn over anyone beside it. People are drawn on top of everything else,
  * whether or not it stops a bullet. That goes for a giant too: the trunk keeps people off, so all they ever stand on is its roots. An infected climbing over something is then seen on it, too.
  */
-export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut', 'pitpost']);
+export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut', 'pitpost', 'deckhouse']);
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
@@ -160,6 +163,12 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   // The river side of these is toward -y.
   wale: { draw: (put, d) => run(put, d.r, ['bgWale', 'bgWale1'], 58, 1, { sy: 1.75 }, d.x) },
+  // The low side round a deck. It is cut short where the hull curves.
+  gunwale: { draw: (put, d) => put(pick(d.x, d.y) < 0.7 ? 'bgWale' : 'bgWale1', 0, 0, 1, { sx: d.r / 28, sy: 1.5 }) },
+  transom: { draw: (put, d) => put('bgHead', 0, 0, 0, { sx: d.r / 36, sy: 0.8, tall: 0.7 }) },
+  sweep: { draw: (put, d) => put('bgSweep', 0, 0, 12, { sx: d.r / 80 }) },
+  // Where one lies until the map is laid out.
+  mooring: { draw: () => {} },
   headlog: { draw: (put, d) => run(put, d.r, ['bgHead', 'bgHead1'], 74, 0, { tall: 0.7 }, d.x) },
   gutter: { draw: (put, d) => run(put, d.r, ['deck0', 'deck2', 'deck3'], 72, 0, { sy: 1.5 }, d.x) },
   hullCorner: { draw: (put) => put('bgCorner', 0, 0, 2) },

@@ -3,6 +3,7 @@ import type { Light, Renderer } from '../core/renderer';
 import { After } from './after';
 import { Clues } from './clues';
 import { truck } from './escape';
+import { barge } from './barge';
 import type { Frame } from './figures';
 import type { Event, Game } from './game';
 import { haulPart } from './bossview';
@@ -50,6 +51,7 @@ export const PARTS: ((g: Game) => Part)[] = [
   (g) => new Clues(g),
   (g) => new After(g),
   truck,
+  barge,
   haulPart,
   diverPart,
   (g) => new Tunnels(g),

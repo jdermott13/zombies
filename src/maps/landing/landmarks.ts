@@ -67,6 +67,7 @@ export const dock: Version[] = [
     p.lamp(-120, -130, 240).lamp(190, -200, 210).lamp(0, 110, 180);
     p.spot(-330, 110, 0).spot(120, 130, 0);
     anchor(p, -340, -150);
+    p.dress('mooring', 735, -290, 320);
   },
   // Two narrow piers with a slip of black water between them.
   (p) => {
@@ -79,6 +80,7 @@ export const dock: Version[] = [
     p.lamp(-240, -90, 230).lamp(230, -150, 230).lamp(0, 100, 180); barrel(p, 90, 110); crate(p, -110, 120);
     p.spot(-250, 120, 0).spot(230, 120, 0);
     anchor(p, -330, -320);
+    p.dress('mooring', 705, -290, 320);
   },
 ];
 

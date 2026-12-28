@@ -8,6 +8,8 @@ export class Camera {
   y = 0;
   /** From 0 to 1, how far the view may follow someone out of the world. */
   roam = 0;
+  /** From 0 to 1, how far it may follow someone past the sides of the world, but not its top or bottom. */
+  adrift = 0;
   /** How much of each nudge is felt, from 0 to 1. */
   shake = 1;
   private lx = 0;
@@ -16,6 +18,8 @@ export class Camera {
   private ky = 0;
 
   snap(x: number, y: number) { this.x = x; this.y = y; this.lx = this.ly = this.kx = this.ky = 0; }
+  /** Moves it along with whatever it is on. */
+  shift(dx: number, dy: number) { this.x += dx; this.y += dy; }
   /** A small directional nudge, for recoil and heavy hits. */
   kick(angle: number, pixels: number) { this.kx += Math.cos(angle) * pixels * this.shake; this.ky += Math.sin(angle) * pixels * this.shake; }
 
@@ -32,9 +36,9 @@ export class Camera {
   }
   /** Top-left corner of the view, kept inside the world unless it is roaming. */
   corner(viewW: number, viewH: number, worldW: number, worldH: number, /** Where the floor being looked at begins. */ top = 0) {
-    const clamp = (v: number, max: number) => { const kept = max < 0 ? max / 2 : Math.max(0, Math.min(max, v)); return kept + (v - kept) * this.roam; };
+    const clamp = (v: number, max: number, roam = this.roam) => { const kept = max < 0 ? max / 2 : Math.max(0, Math.min(max, v)); return kept + (v - kept) * roam; };
     return {
-      x: Math.round(clamp(this.x + this.lx - viewW / 2, worldW - viewW) + this.kx),
+      x: Math.round(clamp(this.x + this.lx - viewW / 2, worldW - viewW, Math.max(this.roam, this.adrift)) + this.kx),
       y: Math.round(top + clamp(this.y + this.ly - viewH / 2 - top, worldH - viewH) + this.ky),
     };
   }

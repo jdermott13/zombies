@@ -45,6 +45,8 @@ export class View {
   readonly camera = new Camera();
   /** Where the player last stood before climbing into the truck. */
   private door = { x: 0, y: 0 };
+  /** Where the deck he rides on lay a step ago. */
+  private berth?: { dx: number; dy: number };
   /** Brief freeze on heavy hits, in seconds. */
   freeze = 0;
   /** Keeps a grinding saw from stacking dozens of the same sound. */
@@ -218,9 +220,13 @@ export class View {
       const k = this.camera.roam ** 2 * (3 - 2 * this.camera.roam), { x, y } = this.door;
       this.camera.update(dt, x + (p.x + Math.cos(p.a) * AHEAD - x) * k, y + (p.y + Math.sin(p.a) * AHEAD - y) * k, p.a, false);
     } else {
-      const at = this.g.ground(p);
+      const at = this.g.focus, deck = this.g.deck;
       this.door = { x: p.x, y: p.y };
-      this.camera.update(dt, at.x, at.y, p.a, aiming);
+      // The deck carries the picture along by exactly as much as it moves, so on screen it is the river that goes by.
+      if (deck && this.berth) this.camera.shift(this.berth.dx - deck.dx, this.berth.dy - deck.dy);
+      this.berth = deck && { dx: deck.dx, dy: deck.dy };
+      this.camera.adrift = deck ? 1 : 0;
+      this.camera.update(dt, at.x, at.y, p.a, aiming && !deck);
     }
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
@@ -311,7 +317,7 @@ export class View {
       .map((q) => [q.x, q.y, 0.35 + 0.65 * Math.min(1, Math.hypot(q.vx, q.vy) / 60)]);
     if (up && high) {
       this.scenery.draw(gfx, yard, time, true);
-      gfx.storeyFrom(high.x, high.y, up.k);
+      gfx.storeyFrom(high.x, high.y, up.k, up.loft === g.arena.map.over?.deck ? g.arena.map.over.deck.dark : undefined);
       this.scenery.floor(gfx, high, true);
       gfx.marks();
       this.standing({ ...canvas, cam: high });
@@ -335,14 +341,14 @@ export class View {
     for (const q of g.arena.stations) {
       // The still has a fire of its own, or none.
       if (q.id === 'still') continue;
-      const x = q.x - cam.x, y = q.y - cam.y;
+      const from = g.deck ? yard : cam, x = q.x - from.x, y = q.y - from.y;
       if (x > -80 && y > -80 && x < gfx.width + 80 && y < gfx.height + 80) lights.push({ x, y, radius: 95, r: 0.75, g: 0.5, b: 0.24 });
     }
     // Lamps belonging to the map. Some flicker, and some turn.
     g.arena.map.lamps.forEach((q, i) => {
       // From upstairs, a lamp down in the yard lights only the yard.
       const under = cam !== yard && q.y < g.arena.map.over!.y;
-      if (under && g.arena.field('walk', q.x + up!.loft.dx, q.y + up!.loft.dy) > -q.radius * 0.6) return;
+      if (under && !g.deck && g.arena.field('walk', q.x + up!.loft.dx, q.y + up!.loft.dy) > -q.radius * 0.6) return;
       const f = 0.86 + 0.09 * Math.sin(time * 7 + i * 3) + 0.05 * Math.sin(time * 23 + i), turn = time * 0.35 + i;
       const from = under ? yard : cam, x = q.x - from.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - from.y + Math.sin(turn) * (q.sweep ?? 0);
       if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f, clear: 19 });

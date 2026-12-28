@@ -376,7 +376,7 @@ export class Renderer {
   /** Everything queued before this lies flat, under the marks. */
   private flat = 0;
   /** An upper floor drawn over the rest: where in the queue it starts, where its own marks go, where it ends, its corner of the world, and how much of it shows. */
-  private storey?: { from: number; flat: number; to: number; x: number; y: number; k: number };
+  private storey?: { from: number; flat: number; to: number; x: number; y: number; k: number; dark: number };
   private painting = false;
   private sheet: ImageBitmap[] = [];
   private art: WebGLTexture[] = [];
@@ -549,8 +549,8 @@ export class Renderer {
   begin() { this.storm = undefined; this.count = this.flat = this.glow = 0; this.storey = undefined; this.air.begin(this.width, this.height); }
   /** Marks go on top of everything queued so far, and under everything queued after. */
   marks() { if (this.storey) this.storey.flat = this.count; else this.flat = this.count; }
-  /** Everything queued so far is on the ground. What follows, up to `level`, is a floor over it, and the ground is seen dimly past its edges. `k` from 0 to 1 is how much of it shows. */
-  storeyFrom(x: number, y: number, k: number) { this.storey = { from: this.count, flat: this.count, to: Infinity, x, y, k }; }
+  /** Everything queued so far is on the ground. What follows, up to `level`, is a floor over it, and the ground is seen dimly past its edges. `k` from 0 to 1 is how much of it shows, and `dark` how much of its light the ground loses. */
+  storeyFrom(x: number, y: number, k: number, dark = 0.62) { this.storey = { from: this.count, flat: this.count, to: Infinity, x, y, k, dark }; }
   /** What follows is never faded. */
   level() { if (this.storey) this.storey.to = this.count; }
   /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
@@ -638,7 +638,7 @@ export class Renderer {
     this.batch(this.flat, up?.from ?? this.count);
     if (up) {
       // The yard sinks into the dark, and everything on it is far below whatever stands up here.
-      const dim = 1 - 0.62 * up.k, to = Math.min(up.to, this.count);
+      const dim = 1 - up.dark * up.k, to = Math.min(up.to, this.count);
       gl.enable(gl.BLEND);
       gl.blendColor(dim, dim, dim, 1 - up.k);
       gl.blendFuncSeparate(gl.ZERO, gl.CONSTANT_COLOR, gl.ZERO, gl.CONSTANT_ALPHA);

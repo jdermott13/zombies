@@ -33,8 +33,18 @@ export interface Loft { id: string; dx: number; dy: number; /** The stretch of t
 export interface Stairs extends Pt { a: number; loft: number }
 /** A line down from an upper floor. `from` is over the ground and `high` is the same post upstairs. */
 export interface Line { from: Pt; high: Pt; to: Pt; stand: Pt; land: Pt; name: string }
+/** The deck of something afloat. Its `dx` and `dy` change as it moves, and everyone and everything on it goes with it. Its own row of the sheet starts at `y`. */
+export interface Deck extends Loft {
+  y: number;
+  /** Its middle on the sheet. */
+  cx: number; cy: number;
+  /** Which way along x it heads, and which way along y the open water lies. */
+  way: 1 | -1; out: 1 | -1;
+  /** From 0 to 1, how far it has settled under someone's feet, and how much of the ground's light is lost beside it. */
+  held: number; dark: number;
+}
 /** Everything above the ground. The sheet belongs to it from `y` down. */
-export interface Over { y: number; floors: Loft[]; stairs: Stairs[]; lines: Line[] }
+export interface Over { y: number; floors: Loft[]; stairs: Stairs[]; lines: Line[]; deck?: Deck }
 
 export const FIELD = 10;
 /** The shape of the land, sampled every FIELD pixels. */
@@ -85,7 +95,7 @@ export interface WorldMap {
 }
 
 /** The upper floor a point is on, if it is on one. */
-export const loftAt = ({ over }: WorldMap, p: Pt) => over && p.y > over.y ? over.floors.find((f) => p.x < f.x1) ?? over.floors[over.floors.length - 1] : undefined;
+export const loftAt = ({ over }: WorldMap, p: Pt): Loft | undefined => over && p.y > over.y ? over.deck && p.y > over.deck.y ? over.deck : over.floors.find((f) => p.x < f.x1) ?? over.floors[over.floors.length - 1] : undefined;
 
 /** Distance from a point to a block's surface; negative inside. */
 export function blockDistance(b: Block, x: number, y: number) {

@@ -2,6 +2,7 @@ import { Rng, clamp } from '../core/math';
 import { Arena } from './arena';
 import { BARRIERS } from './barriers';
 import { audit } from './audit';
+import { berth } from './deck';
 import { dig } from './dig';
 import { raise } from './lofts';
 import type { Land, MapPack, Site } from './pack';
@@ -36,7 +37,8 @@ export function generate(pack: MapPack, rng: Rng, onReject?: (why: string) => vo
         if (draft.uppers.length) {
           const map = raise(draft.map, draft.uppers);
           if (!map) { onReject?.('no way upstairs'); continue; }
-          return { ...draft, map, arena: new Arena(map) };
+          const afloat = berth(map);
+          return { ...draft, map: afloat, arena: new Arena(afloat) };
         }
         const under = pack.under?.();
         if (!under) return draft;
