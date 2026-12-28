@@ -127,6 +127,7 @@ const SOLID: Record<string, Draw> = {
   // The straight sides of a hull, a post at each end. Its curved ends are one drawing on the deck, so nothing is drawn where they stop people.
   bulwark: (put, b) => { run(put, b.hw, ['bulwark'], 116, 0); for (const s of [-1, 1]) put('gangPost', s * (b.hw - 5), 0, 1); },
   hullSide: () => {},
+  manrope: boxed('manrope', 48, 2.5),
   hold: boxed('hold', 118, 62),
   windlass: boxed('windlass', 15, 42),
   mast: round(['mast'], 14.4, 20),
@@ -159,7 +160,7 @@ export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg'
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
-const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern' };
+const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern', gangplank: 'gangplank' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still below people. */ atop?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },
@@ -252,6 +253,7 @@ export class Scenery {
   floor(gfx: Renderer, cam: { x: number; y: number }, /** An upper floor, with no ground of its own. */ bare = false) {
     if (!bare) this.scatter(gfx, cam);
     for (const p of this.boards) {
+      if (p.look === 'none') continue;
       const c = Math.cos(p.a), s = Math.sin(p.a), L = 72.4, reach = p.hw + p.hh;
       if (p.x < cam.x - reach || p.y < cam.y - reach || p.x > cam.x + gfx.width + reach || p.y > cam.y + gfx.height + reach) continue;
       gfx.shape(1, p.x - cam.x, p.y - cam.y, p.hw, p.hh + 1, p.a, 0, 0.035, 0.028, 0.022);

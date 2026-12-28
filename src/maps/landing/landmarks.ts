@@ -57,6 +57,14 @@ const hull = (p: Plan, from: number, to: number, gaps: [side: -1 | 1, at: number
   if (from < x0) { round('stern', x0, -1, stern); const r = at(-532, 0), t = at(-462, -11); p.box('rudder', r.x, r.y, 30, 5, a, LOW).box('tiller', t.x, t.y, 28, 5, a - 0.36, LOW); }
   return at;
 };
+/** The way ashore from a gap in the barge's side, with a rope down each edge of it. The ground under it is dry, but only the planks are drawn. */
+const gangplank = (p: Plan, x: number, y: number, a = 0) => {
+  const n = p.paint.length, c = Math.cos(a), s = Math.sin(a);
+  walk(p, x, y, 78, 110, a);
+  for (const f of p.paint.slice(n)) f.look = 'none';
+  for (const v of [-37, 37]) p.box('manrope', x + v * c - 4 * s, y + v * s + 4 * c, 46, 2.5, a + UP, LOW);
+  p.dress('gangplank', x + 6 * s, y - 6 * c, 66, a + UP);
+};
 /** The crew's deckhouse: four bunks round the walls, a door toward the hold and one on the land side. */
 const deckhouse = (p: Plan) => {
   p.room(-255, 0, 250, 150, [['s', -35, 80], ['e', 0, 78]]).lamp(-268, 4, 220);
@@ -70,7 +78,7 @@ export const barge: Version[] = [
     p.box('hold', 62, 0, 118, 62, 0, LOW).round('mast', 194, 0, 14).box('windlass', 330, 0, 15, 42, 0, LOW);
     for (const s of [-1, 1]) p.box('bitts', 286, s * 128, 20, 9, 0, LOW);
     p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96); crate(p, 60, 124, 17);
-    walk(p, -90, 206, 78, 110); walk(p, 196, 206, 78, 110);
+    gangplank(p, -90, 206); gangplank(p, 196, 206);
     p.lamp(150, 78, 190).lamp(352, 66, 170);
     p.spot(-90, -92, 0).spot(262, -78, 0);
   },
@@ -81,7 +89,7 @@ export const barge: Version[] = [
     const at = hull(p, 12, 490, [[1, 196, 84], [-1, 168, 110]], 14, 20, 0.12), set = (kind: string, x: number, y: number, hw: number, hh: number, a = 0) => { const q = at(x, y); p.box(kind, q.x, q.y, hw, hh, 0.12 + a, LOW); };
     set('hold', 146, 0, 118, 62); set('windlass', 340, 0, 15, 42); for (const s of [-1, 1]) set('bitts', 286, s * 128, 20, 9);
     p.floor(-8, 10, 110, 118); p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96);
-    walk(p, -88, 206, 76, 110); const w = at(196, 206); walk(p, w.x, w.y, 78, 110, 0.12);
+    gangplank(p, -88, 206); const w = at(196, 206); gangplank(p, w.x, w.y, 0.12);
     const l = at(300, 72); p.lamp(l.x, l.y, 200).lamp(-70, 92, 170);
     p.spot(-90, -88, 0).spot(262, -60, 0);
   },
