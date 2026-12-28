@@ -29,6 +29,8 @@ export class Arena {
   private rising = false;
   /** Whether loose logs are up and can be walked on. */
   private afloat = false;
+  /** From 0 to 1. Above 0 the river can't be relied on to be deep water. */
+  ebb = 0;
 
   constructor(readonly map: WorldMap) {
     this.w = map.w;
@@ -150,7 +152,7 @@ export class Arena {
   /** Whoever the water rose around with nowhere to back away to. They can struggle out through it, but nobody can wade in. */
   private caught = new WeakSet<object>();
   private land(o: { x: number; y: number }, r: number) {
-    if (!(this.level > 0) || !this.map.terrain!.flood) { this.caught.delete(o); return (x: number, y: number) => this.field('walk', x, y); }
+    if (!(this.level > 0) || !this.map.terrain!.flood || loftAt(this.map, o)) { this.caught.delete(o); return (x: number, y: number) => this.field('walk', x, y); }
     const d = this.field('walk', o.x, o.y), low = this.read(this.map.terrain!.walk, o.x, o.y) > 0;
     // Someone who steps off the edge of dry ground is only turned back.
     if (d < (this.rising ? 0 : -14) && low) this.caught.add(o); else if (d >= r) this.caught.delete(o);
@@ -158,7 +160,7 @@ export class Arena {
   }
   /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low, and one that wades walks along the bottom of deep water. */
   push(o: { x: number; y: number }, r: number, foe = false, climbing = false, wades = false) {
-    const x = o.x, y = o.y, tidal = !foe && this.level > 0;
+    const x = o.x, y = o.y, tidal = !foe && this.level > 0 && !loftAt(this.map, o);
     const held = this.press(o, r, foe, climbing, tidal, wades);
     if (!tidal || !this.rising || this.caught.has(o)) return;
     // Squeezed against something by the water: better to stand in it than to be forced through a wall, or shut in behind one.
