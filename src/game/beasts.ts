@@ -20,7 +20,7 @@ export interface Wait { phase: 'walk' | 'post' | 'draw' | 'stab' | 'stuck'; t: n
 const waits = new WeakMap<Foe, Wait>();
 export function wait(f: Foe): Wait {
   let m = waits.get(f);
-  if (!m) waits.set(f, m = { phase: 'walk', t: 0, a: f.a, far: 0, hit: false, cool: 0.5 });
+  if (!m) waits.set(f, m = { phase: 'walk', t: 9, a: f.a, far: 0, hit: false, cool: 0.5 });
   return m;
 }
 const heron: InfectedDef = {
@@ -38,6 +38,9 @@ const heron: InfectedDef = {
     if (f.stagger > 0) { if (m.phase !== 'walk') { m.cool = Math.max(m.cool, 0.5); go('walk'); } return undefined; }
     if (m.phase === 'walk' || m.phase === 'post') {
       f.stuck = 0;
+      if (m.phase === 'post') { f.vx *= 0.8; f.vy *= 0.8; }
+      // The moment it is seen, it stops.
+      else if (!g.seen(f)) m.t = 9;
       const open = g.arena.clear(f.x, f.y, p.x, p.y), facing = Math.abs(angleTo(f.a, at)) < 0.6;
       if (open && d < STAB.from) f.a = turn(f.a, at, dt * 3.2);
       if (open && facing && d < STAB.from && m.cool <= 0 && !g.aboard && !g.bound && g.mayAttack() && p.safe < this.windup) {
