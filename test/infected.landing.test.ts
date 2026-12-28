@@ -263,7 +263,7 @@ describe('on the river landing', () => {
   }, 60000);
   it('the Drowned lie in the water, stand up when someone is near, and never wait for ever', () => {
     let lay = 0;
-    for (const seed of [1, 2, 3]) {
+    for (const seed of [1, 2, 3, 4, 5]) {
       const g = land(seed, 1);
       g.calm = true;
       for (let k = 0; k < 6; k++) {
