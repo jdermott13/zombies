@@ -1,5 +1,5 @@
 import { artFiles, type Art } from './game/art';
-import { ATLAS } from './game/atlas';
+import { ATLAS, HOME, SHEETS, type SheetName } from './game/atlas';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -29,7 +29,7 @@ export class FoundUi {
       b.append(c);
       b.classList.toggle('on', id === art);
       b.addEventListener('click', () => { this.art = id; for (const o of small) o.classList.toggle('on', o === b); void this.draw(); });
-      void loadSheets().then((s) => light(s, id, c, 0.3, 0.15));
+      void loadSheets(id).then((s) => light(s, id, c, 0.3, 0.15));
       return b;
     });
     $('found-strip').replaceChildren(...small);
@@ -41,25 +41,28 @@ export class FoundUi {
     void this.draw();
   }
   private async draw() {
-    const ask = ++this.asked, { art } = this, sheets = await loadSheets();
-    if (art && ask === this.asked) light(sheets, art, $<HTMLCanvasElement>('found-view'), this.light.x, this.light.y);
+    const ask = ++this.asked, { art } = this;
+    if (!art) return;
+    const sheets = await loadSheets(art);
+    if (ask === this.asked) light(sheets, art, $<HTMLCanvasElement>('found-view'), this.light.x, this.light.y);
   }
 }
-let sheets: Promise<ImageData[]> | undefined;
-/** The baked art, read back once so any screen can light it the way the game does. */
-export function loadSheets() {
-  return sheets ??= Promise.all(artFiles.map(async (src) => {
+const sheets: Partial<Record<SheetName, Promise<ImageData[]>>> = {};
+/** The sheet a piece is on, read back once so any screen can light it the way the game does. */
+export function loadSheets(art: Art) {
+  const name = HOME[art] ?? 'all';
+  return sheets[name] ??= Promise.all(artFiles(name).map(async (src) => {
     const img = new Image();
     img.src = src;
     await img.decode();
     const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), q = c.getContext('2d', { willReadFrequently: true })!;
     q.drawImage(img, 0, 0);
     return q.getImageData(0, 0, c.width, c.height);
-  })).catch((e) => { sheets = undefined; throw e; });
+  })).catch((e) => { sheets[name] = undefined; throw e; });
 }
 /** Draws one piece as if a lamp stood over it, at a point given as fractions of its size. */
 export function light([color, form, extra]: ImageData[], art: Art, canvas: HTMLCanvasElement, u: number, v: number) {
-  const [ox, oy, w, h] = ATLAS[art], g = canvas.getContext('2d')!;
+  const [ox, down, w, h] = ATLAS[art], oy = down - SHEETS[HOME[art] ?? 'all'].y, g = canvas.getContext('2d')!;
   canvas.width = w;
   canvas.height = h;
   const out = g.createImageData(w, h), lx = u * w, ly = v * h;

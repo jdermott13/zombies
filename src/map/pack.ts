@@ -1,4 +1,5 @@
 import type { Rng } from '../core/math';
+import type { SheetName } from '../game/atlas';
 import type { Noise } from './shape';
 import type { Plan } from './plan';
 import type { Cast, Pt, Weather } from './world';
@@ -73,6 +74,8 @@ export interface MapPack {
   rafts?(land: Land, sites: readonly Site[]): Pt[][];
   /** What the sky does, where it is more than fog. */
   weather?: Weather;
+  /** Its own sheet of art, if it isn't the camp's. */
+  art?: SheetName;
   /** What lies beneath, if anything does this run. Asked once the map above is finished, and never changes it. */
   under?(): Under | undefined;
 }
