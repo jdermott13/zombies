@@ -16,6 +16,7 @@ import { pieces as arms } from './arms.ts';
 import { pieces as still } from './still.ts';
 import { pieces as station } from './station.ts';
 import { pieces as tunnels } from './tunnels.ts';
+import { pieces as landing } from './landing.ts';
 import { pieces as landingClues } from './landingclues.ts';
 import { pieces as river } from './river.ts';
 import { pieces as beasts } from './beasts.ts';
@@ -23,7 +24,7 @@ import { pieces as beasts } from './beasts.ts';
 /** Art from parts of the game that keep their own files. Each exports `pieces`. These can be seen on any map. */
 const anywhere: Record<string, Clay>[] = [effects, arms, still, escape];
 /** Art seen on one map only, by the name the map gives as its `art`. A run loads its own map's and no other's. */
-const only: Record<string, Record<string, Clay>[]> = { camp: [clues, B.pieces, tunnels], station: [station], landing: [landingClues, river, beasts, diver] };
+const only: Record<string, Record<string, Clay>[]> = { camp: [clues, B.pieces, tunnels], station: [station], landing: [landing, landingClues, river, beasts, diver] };
 /** Pieces from those files that turn up on other maps too: worn, carried, or kept at the base. */
 const TRAVELS = ['lever', 'paper0', 'paper1', 'paper2', 'thimble', 'haulHead', 'haulJaw', 'haulPike', 'haulSaw', 'haulArm1', 'haulArm2', 'crest', 'hanger', 'sheet', 'shackle', 'doorFast',
   'diverHose', 'diverHoseEnd', 'diverLamp', 'diverBoot', 'nipper0', 'nipper1'];

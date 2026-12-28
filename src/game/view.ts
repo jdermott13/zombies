@@ -11,8 +11,9 @@ import { Effects } from './effects';
 import { Scenery } from './scenery';
 import { gloom } from './lofts';
 import { CLIMB } from './tunnels';
+import { HULL, beam } from '../map/deck';
 import { along, onFlight } from '../map/lofts';
-import { loftAt, type Loft, type Pt } from '../map/world';
+import { blockDistance, loftAt, type Block, type Deck, type Loft, type Pt } from '../map/world';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { DEAD, PlayerRig, SIZE, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 import type { Canvas } from './parts';
@@ -21,7 +22,7 @@ type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
 interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb; box?: boolean; art?: Art; size?: number; dark?: number }
 /** Something left lying where it fell. */
-type Remains = { x: number; y: number; body: Corpse; age: number } | { x: number; y: number; art: Art; a: number; size: number }
+type Remains = { x: number; y: number; body: Corpse; age: number; /** Which way it is sliding over the side of a deck, and how fast. */ slide?: { a: number; v: number } } | { x: number; y: number; art: Art; a: number; size: number }
 
 const BLOOD: Rgb = [0.15, 0.012, 0.012];
 const FLESH: Rgb = [0.36, 0.05, 0.05];
@@ -31,6 +32,8 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Most bodies and pieces kept as solid things. Older ones, out of sight first, are flattened into the ground. */
 const KEEP = 90;
+/** Most bodies left lying on a moving deck. */
+const CROWDED = 14;
 /** How far in front of the player's middle the flashlight sits: against the chest, so the beam leaves the body itself. */
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
@@ -45,6 +48,8 @@ export class View {
   readonly camera = new Camera();
   /** Where the player last stood before climbing into the truck. */
   private door = { x: 0, y: 0 };
+  /** Where the deck he rides on lay a step ago. */
+  private berth?: { dx: number; dy: number };
   /** Brief freeze on heavy hits, in seconds. */
   freeze = 0;
   /** Keeps a grinding saw from stacking dozens of the same sound. */
@@ -95,7 +100,7 @@ export class View {
   /** Puts this run's ground on screen. Only one map is loaded at a time. */
   show() {
     const { map } = this.g.arena;
-    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm', art: map.art ?? 'camp' });
+    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm', art: map.art ?? 'camp', flow: map.over?.deck ? -map.over.deck.way : 1 });
   }
 
   react(events: Event[]) {
@@ -218,9 +223,14 @@ export class View {
       const k = this.camera.roam ** 2 * (3 - 2 * this.camera.roam), { x, y } = this.door;
       this.camera.update(dt, x + (p.x + Math.cos(p.a) * AHEAD - x) * k, y + (p.y + Math.sin(p.a) * AHEAD - y) * k, p.a, false);
     } else {
-      const at = this.g.ground(p);
+      const at = this.g.focus, deck = this.g.deck;
       this.door = { x: p.x, y: p.y };
-      this.camera.update(dt, at.x, at.y, p.a, aiming);
+      // The deck carries the picture along by exactly as much as it moves, so on screen it is the river that goes by.
+      if (deck && this.berth) this.camera.shift(this.berth.dx - deck.dx, this.berth.dy - deck.dy);
+      this.berth = deck && { dx: deck.dx, dy: deck.dy };
+      this.camera.adrift = deck ? 1 : 0;
+      this.camera.slack = this.g.slack;
+      this.camera.update(dt, at.x, at.y, p.a, aiming && !deck);
     }
     this.pain = Math.max(0, this.pain - dt * 1.4);
     this.muzzle = Math.max(0, this.muzzle - dt);
@@ -271,6 +281,7 @@ export class View {
     }
     for (const k of this.g.corpses) this.risen.set(k.foe.trait, this.lay(k));
     for (const q of this.remains) if ('body' in q) q.age += dt;
+    if (g.deck) this.roll(dt);
     while (this.remains.length > KEEP) {
       const far = this.remains.findIndex((q) => !this.g.seen(q)), [q] = this.remains.splice(Math.max(0, far), 1);
       if ('body' in q) this.settle(q.body); else this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.a, c: BLOOD, art: q.art, size: q.size, dark: 0.8 });
@@ -283,6 +294,42 @@ export class View {
     const on = g.loft, s = on ? undefined : over.stairs.find((q) => onFlight(along(q, p.x, p.y))), loft = on ?? (s && over.floors[s.loft]);
     const want = on ? 1 : s ? clamp((along(s, p.x, p.y).u + 40) / 42, 0, 1) : 0, k = Math.max(want, on ? 1 : (this.storey?.k ?? 0) - dt * 2.5);
     this.storey = k > 0 && (loft ?? this.storey) ? { loft: loft ?? this.storey!.loft, k } : undefined;
+  }
+  /** A small deck would soon be deep in the dead, so as it rolls the oldest slide over the side. Each leaves its blood behind. */
+  private roll(dt: number) {
+    const { g } = this, deck = g.deck!;
+    const lying = this.remains.filter((q) => q.y > deck.y && 'body' in q) as Extract<Remains, { body: Corpse }>[];
+    let over = lying.filter((q) => !q.slide).length - CROWDED;
+    for (const q of lying) {
+      if (!q.slide && over-- > 0 && lying.filter((o) => o.slide).length < 2) {
+        const a = this.overboard(q, deck);
+        // Wedged in where nothing gets past, so the next oldest goes instead.
+        if (a === undefined) { over++; continue; }
+        q.slide = { a, v: 4 };
+        this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.body.foe.trait * 6, c: BLOOD, art: 'pool1', size: LOOKS[q.body.foe.kind].pool * 0.9 });
+      }
+      if (!q.slide) continue;
+      q.age = 0;
+      q.slide.v += 80 * dt;
+      q.x = q.body.x += Math.cos(q.slide.a) * q.slide.v * dt;
+      q.y = q.body.y += Math.sin(q.slide.a) * q.slide.v * dt;
+      if (Math.abs(q.y - deck.cy) < beam((q.x - deck.cx) * deck.way) + 16 && Math.abs(q.x - deck.cx) < HULL.long + 16) continue;
+      q.slide = undefined;
+      this.drop(q);
+      q.body.x = q.x; q.body.y = q.y;
+      this.sound.burst('lowpass', 1000, 0.3, 0.5, Math.max(-1, Math.min(1, (q.x - g.ground(g.player).x) / 300)), 220);
+    }
+  }
+  /** The way a body slides to go over the nearer side, slanting past whatever stands in between. */
+  private overboard(q: Pt, deck: Deck) {
+    const near = q.y < deck.cy ? -1 : 1, blocks = this.g.arena.blocks.filter((b) => b.y > deck.y);
+    for (const room of [18, 8]) for (const side of [near, -near]) for (const tilt of [0, 0.35, -0.35, 0.7, -0.7, 1, -1]) {
+      const a = side * Math.PI / 2 + tilt, c = Math.cos(a), s = Math.sin(a);
+      // Whatever it lies against already doesn't hold it, as long as it slides away from it.
+      const clear = (b: Block) => { for (let d = 12, last = blockDistance(b, q.x, q.y); d < HULL.wide * 2.2; d += 12) { const now = blockDistance(b, q.x + c * d, q.y + s * d); if (now < room && now < last) return false; last = now; } return true; };
+      if (blocks.every(clear)) return a;
+    }
+    return undefined;
   }
   /** What goes over the edge of an upper floor lands in the yard. */
   private drop<T extends Pt>(q: T) {
@@ -311,7 +358,7 @@ export class View {
       .map((q) => [q.x, q.y, 0.35 + 0.65 * Math.min(1, Math.hypot(q.vx, q.vy) / 60)]);
     if (up && high) {
       this.scenery.draw(gfx, yard, time, true);
-      gfx.storeyFrom(high.x, high.y, up.k);
+      gfx.storeyFrom(high.x, high.y, up.k, up.loft === g.arena.map.over?.deck ? g.arena.map.over.deck.dark : undefined);
       this.scenery.floor(gfx, high, true);
       gfx.marks();
       this.standing({ ...canvas, cam: high });
@@ -335,14 +382,14 @@ export class View {
     for (const q of g.arena.stations) {
       // The still has a fire of its own, or none.
       if (q.id === 'still') continue;
-      const x = q.x - cam.x, y = q.y - cam.y;
+      const from = g.deck ? yard : cam, x = q.x - from.x, y = q.y - from.y;
       if (x > -80 && y > -80 && x < gfx.width + 80 && y < gfx.height + 80) lights.push({ x, y, radius: 95, r: 0.75, g: 0.5, b: 0.24 });
     }
     // Lamps belonging to the map. Some flicker, and some turn.
     g.arena.map.lamps.forEach((q, i) => {
       // From upstairs, a lamp down in the yard lights only the yard.
       const under = cam !== yard && q.y < g.arena.map.over!.y;
-      if (under && g.arena.field('walk', q.x + up!.loft.dx, q.y + up!.loft.dy) > -q.radius * 0.6) return;
+      if (under && !g.deck && g.arena.field('walk', q.x + up!.loft.dx, q.y + up!.loft.dy) > -q.radius * 0.6) return;
       const f = 0.86 + 0.09 * Math.sin(time * 7 + i * 3) + 0.05 * Math.sin(time * 23 + i), turn = time * 0.35 + i;
       const from = under ? yard : cam, x = q.x - from.x + Math.cos(turn) * (q.sweep ?? 0), y = q.y - from.y + Math.sin(turn) * (q.sweep ?? 0);
       if (lights.length < MAX_LIGHTS && x > -q.radius && y > -q.radius && x < gfx.width + q.radius && y < gfx.height + q.radius) lights.push({ x, y, radius: q.radius, r: q.r * f, g: q.g * f, b: q.b * f, clear: 19 });

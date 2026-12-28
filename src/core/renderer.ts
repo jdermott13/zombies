@@ -15,6 +15,8 @@ export interface Ground {
   w: number; h: number;
   paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean; roof?: boolean }[];
   land?: { cols: number; rows: number; pixels: Uint8Array; tracks: Uint8Array; flood?: Float32Array };
+  /** Which way quick water runs along x: 1 toward the left, which is usual, or -1. */
+  flow?: number;
   /** It storms here. The light pass that can draw that is only built for a map that needs it. */
   stormy?: boolean;
   /** From this far down, everything is underground: bare rock with floors cut into it. */
@@ -52,7 +54,7 @@ export const MAX_WADES = 6;
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep,uTide; uniform sampler2D uLand,uTracks,uFlood; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
+uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep,uTide,uFlow; uniform sampler2D uLand,uTracks,uFlood; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
 ${NOISE}
 // The road as wheels leave it: how deep the rut is here, how far from the middle, and how much of this is road.
 vec3 rut(vec2 w){
@@ -121,7 +123,7 @@ void main(){
   if(water>0.){
     float swift=smoothstep(.55,.75,g.g), depth=clamp(g.g/.45,0.,1.);
     // Swift: black, broken and shining.
-    vec2 f=w*.085+vec2(uTime*1.44,uTime*.56); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
+    vec2 f=w*.085+vec2(uTime*1.44*uFlow,uTime*.56); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
     vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*3.;
     // Shallow: brown pond water, clear enough at the rim to see sunk stones and leaves, then thick with silt that hangs in slow clouds.
     float cloud=noise(w*.013+vec2(uTime*.02,-uTime*.012))*.6+noise(w*.034-uTime*.016)*.4, thick=clamp(depth*1.15-.1+(cloud-.5)*.75,0.,1.);
@@ -380,7 +382,7 @@ export class Renderer {
   /** Everything queued before this lies flat, under the marks. */
   private flat = 0;
   /** An upper floor drawn over the rest: where in the queue it starts, where its own marks go, where it ends, its corner of the world, and how much of it shows. */
-  private storey?: { from: number; flat: number; to: number; x: number; y: number; k: number };
+  private storey?: { from: number; flat: number; to: number; x: number; y: number; k: number; dark: number };
   private painting = false;
   private book?: Book;
   /** The sheet that stays, and the one this map needs, which is missing while it loads. */
@@ -589,8 +591,8 @@ export class Renderer {
   begin() { this.storm = undefined; this.count = this.flat = this.glow = 0; this.storey = undefined; this.air.begin(this.width, this.height); }
   /** Marks go on top of everything queued so far, and under everything queued after. */
   marks() { if (this.storey) this.storey.flat = this.count; else this.flat = this.count; }
-  /** Everything queued so far is on the ground. What follows, up to `level`, is a floor over it, and the ground is seen dimly past its edges. `k` from 0 to 1 is how much of it shows. */
-  storeyFrom(x: number, y: number, k: number) { this.storey = { from: this.count, flat: this.count, to: Infinity, x, y, k }; }
+  /** Everything queued so far is on the ground. What follows, up to `level`, is a floor over it, and the ground is seen dimly past its edges. `k` from 0 to 1 is how much of it shows, and `dark` how much of its light the ground loses. */
+  storeyFrom(x: number, y: number, k: number, dark = 0.62) { this.storey = { from: this.count, flat: this.count, to: Infinity, x, y, k, dark }; }
   /** What follows is never faded. */
   level() { if (this.storey) this.storey.to = this.count; }
   /** Queue a piece of baked art. `r` is where it sits on the sheet as fractions, and a negative half-size mirrors it. */
@@ -662,6 +664,7 @@ export class Renderer {
     gl.uniform2f(g.u('uWorld'), this.world.w, this.world.h);
     gl.uniform1f(g.u('uDeep'), this.world.deep ?? 1e9);
     gl.uniform1f(g.u('uTime'), time % 3600);
+    gl.uniform1f(g.u('uFlow'), this.world.flow ?? 1);
     this.bind(1, this.land, g.u('uLand'));
     this.bind(2, this.tracks, g.u('uTracks'));
     this.bind(3, this.flood ?? this.tracks, g.u('uFlood'));
@@ -678,7 +681,7 @@ export class Renderer {
     this.batch(this.flat, up?.from ?? this.count);
     if (up) {
       // The yard sinks into the dark, and everything on it is far below whatever stands up here.
-      const dim = 1 - 0.62 * up.k, to = Math.min(up.to, this.count);
+      const dim = 1 - up.dark * up.k, to = Math.min(up.to, this.count);
       gl.enable(gl.BLEND);
       gl.blendColor(dim, dim, dim, 1 - up.k);
       gl.blendFuncSeparate(gl.ZERO, gl.CONSTANT_COLOR, gl.ZERO, gl.CONSTANT_ALPHA);

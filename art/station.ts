@@ -8,7 +8,7 @@ const steel = iron(hex('5c6265')), brass: Fill = (x, y, t) => dim(mix(hex('8d723
 const paper = (c: Rgb): Fill => (x, y) => dim(c, 0.74 + fbm(x * 0.35, y * 0.35) * 0.4);
 const rust = hex('5e3a22');
 /** Old company paint: dull green, flaking to grey wood. */
-const painted = (seed: number, c = hex('39483c')): Fill => (x, y, t) => { const bare = smooth(0.52, 0.6, fbm(x * 0.12 + seed * 7, y * 0.45 + seed)); return dim(mix(c, hex('5d5546'), bare), 0.72 + noise(x * 0.5, y * 3 + seed) * 0.28 + t.dome * 0.12); };
+export const painted = (seed: number, c = hex('39483c')): Fill => (x, y, t) => { const bare = smooth(0.52, 0.6, fbm(x * 0.12 + seed * 7, y * 0.45 + seed)); return dim(mix(c, hex('5d5546'), bare), 0.72 + noise(x * 0.5, y * 3 + seed) * 0.28 + t.dome * 0.12); };
 const pin = (q: Clay, x: number, y: number, z: number, c = hex('7c2620')) => q.blob(x, y, 0.8, 0.8, z, 1, c, { gloss: 0.8 });
 
 /** Letters for painted signs, five wide and seven high. */
@@ -17,7 +17,7 @@ const LETTERS: Record<string, string> = {
   A: '01110100011000111111100011000110001', C: '01110100011000010000100001000101110', E: '11111100001000011110100001000011111', G: '01110100011000010111100011000101110', H: '10001100011000111111100011000110001', I: '11111001000010000100001000010011111',
   N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100', W: '10001100011000110101101011101110001', '.': '00000000000000000000000000110001100',
 };
-const write = (q: Clay, text: string, cx: number, cy: number, size: number, c: Rgb) => {
+export const write = (q: Clay, text: string, cx: number, cy: number, size: number, c: Rgb) => {
   const step = size * 6, x0 = cx - (text.length * step - size) / 2;
   q.paint((x, y, was) => {
     const n = Math.floor((x - x0) / step), u = Math.floor((x - x0 - n * step) / size), v = Math.floor((y - cy + size * 3.5) / size), glyph = LETTERS[text[n] ?? ''];
