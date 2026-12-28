@@ -3,6 +3,7 @@ import { gap, nearest, smooth, wobble } from '../../map/shape';
 import type { Pt } from '../../map/world';
 import type { Land, MapPack } from '../../map/pack';
 import * as L from './landmarks';
+import { dressed } from './dressing';
 
 const W = 5600, H = 4080;
 /** Half the river's width. Its middle runs close to the bottom edge, so only the near half is ever seen. */
@@ -42,15 +43,15 @@ export const landing: MapPack = {
     };
   },
   landmarks: {
-    boom: { name: 'Log boom', versions: L.boom, place: (l) => l.fixed.boom },
-    chapel: { name: 'Hill chapel', versions: L.chapel, place: (l) => l.fixed.chapel, fog: 0.7 },
-    lock: { name: 'Lock house', versions: L.lock, place: (l) => l.fixed.lock },
-    drying: { name: 'Drying yard', versions: L.drying, place: (_, rng) => ({ ...near(rng, 2330, 1500, 330, 330), a: rng.range(-0.6, 0.6) }) },
-    barge: { name: 'Stranded barge', versions: L.barge, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.04, 0.08, ry, 'river', 110) },
-    dock: { name: 'Cargo dock', versions: L.dock, road: 'end', upright: true, place: (l) => { const p = l.road[l.road.length - 1]; return { ...p, a: Math.PI }; } },
-    warehouse: { name: 'Warehouse', versions: L.warehouse, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.59, 0.67, ry, 'land') },
-    boatyard: { name: 'Boatyard', versions: L.boatyard, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.42, 0.48, ry, 'river', rng.range(0, 130)) },
-    street: { name: 'Drowned street', versions: L.street, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.23, 0.29, ry, 'land') },
+    boom: { name: 'Log boom', versions: dressed('boom', L.boom), place: (l) => l.fixed.boom },
+    chapel: { name: 'Hill chapel', versions: dressed('chapel', L.chapel), place: (l) => l.fixed.chapel, fog: 0.7 },
+    lock: { name: 'Lock house', versions: dressed('lock', L.lock), place: (l) => l.fixed.lock },
+    drying: { name: 'Drying yard', versions: dressed('drying', L.drying), place: (_, rng) => ({ ...near(rng, 2330, 1500, 330, 330), a: rng.range(-0.6, 0.6) }) },
+    barge: { name: 'Stranded barge', versions: dressed('barge', L.barge), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.04, 0.08, ry, 'river', 110) },
+    dock: { name: 'Cargo dock', versions: dressed('dock', L.dock), road: 'end', upright: true, place: (l) => { const p = l.road[l.road.length - 1]; return { ...p, a: Math.PI }; } },
+    warehouse: { name: 'Warehouse', versions: dressed('warehouse', L.warehouse), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.59, 0.67, ry, 'land') },
+    boatyard: { name: 'Boatyard', versions: dressed('boatyard', L.boatyard), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.42, 0.48, ry, 'river', rng.range(0, 130)) },
+    street: { name: 'Drowned street', versions: dressed('street', L.street), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.23, 0.29, ry, 'land') },
   },
   barrier(c, rng) {
     if (c.road) return rng.chance(0.5) ? 'washout' : 'wreck';

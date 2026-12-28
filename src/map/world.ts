@@ -6,12 +6,12 @@ export interface Pt { x: number; y: number }
  * Anything solid: a box turned by `a` with its corners rounded by `r`. With no box it is a circle.
  * `low` things stop bodies but not bullets, light or sight.
  */
-export interface Block extends Pt { kind: string; r: number; hw: number; hh: number; a?: number; low?: boolean; /** Runs off into the woods: no ground is cleared for it. */ wild?: boolean; gate?: Gate; /** Remembered sine and cosine of `a`, since this is asked millions of times. */ spin?: { a: number; c: number; s: number } }
+export interface Block extends Pt { kind: string; /** Drawn as this instead. It changes nothing but the picture. */ look?: string; r: number; hw: number; hh: number; a?: number; low?: boolean; /** Runs off into the woods: no ground is cleared for it. */ wild?: boolean; gate?: Gate; /** Remembered sine and cosine of `a`, since this is asked millions of times. */ spin?: { a: number; c: number; s: number } }
 export interface Station extends Pt { id: StationId; a?: number }
 /** A paid blockage. Infected climb over or push through it, unless it is `shut` to them too. */
 export interface Gate extends Pt { kind: string; a: number; span: number; price: number; blocks: Block[]; shut?: boolean }
 /** Paint on the ground: floorboards, planks, stains. */
-export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; /** Drawn as floorboards, not paint. */ boards?: boolean; /** Part of a room nobody can get into when a run begins. */ closed?: boolean; /** Has a roof over it. */ roof?: boolean }
+export interface Paint extends Pt { hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; /** Drawn as floorboards, not paint. */ boards?: boolean; /** Part of a room nobody can get into when a run begins. */ closed?: boolean; /** Has a roof over it. */ roof?: boolean; /** What the boards are like, if not plain. */ look?: string }
 /** Scenery that is only ever looked at. */
 export interface Decor extends Pt { kind: string; r: number; a: number }
 export interface Lamp extends Pt { radius: number; r: number; g: number; b: number; /** Sweeps in a circle this wide. */ sweep?: number }
