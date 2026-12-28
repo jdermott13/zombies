@@ -88,12 +88,14 @@ interface Fitting {
 function fit({ box, round, dress, edge, lamp }: Fitting) {
   const { length, half, bow, stern } = ESCAPE_HULL, fore = length / 2 - bow, aft = stern - length / 2, low = { low: true };
   dress('escBow', fore + (bow + 21) / 2, 0, (bow + 25) / 2); dress('escStern', aft - (stern + 21) / 2, 0, (stern + 25) / 2, Math.PI);
+  // Two treads up to the raised foredeck, and a beam over the joint at the stern.
+  dress('escSteps', fore + 17, 0, 20); for (const s of [-1, 1]) dress('escBeam', aft, s * 41, 41, Math.PI / 2);
   for (const s of [-1, 1]) { edge('gunwale', (fore + aft) / 2, s * half, (fore - aft) / 2, s < 0 ? 0 : Math.PI); for (const u of [-150, 10, 120]) edge('tyre', u, s * 114, 15, s < 0 ? 0 : Math.PI); }
   box('rudder', -length / 2 - 42, 0, 30, 5, 0, low); box('tiller', 28 - length / 2, 0, 28, 5, 0, low);
   box('deckhouse', -166, 0, 42, 39);
   // Freight against alternate sides: something to put your back to, and nowhere to be walled in.
   for (const u of [-52, -8]) box('crate', u, -67, 22, 22, 0, { look: 'freight' });
-  box('crate', 112, 67, 22, 22, 0, { look: 'freight' }); round('barrel', 151, 73, 15);
+  box('crate', 104, 67, 22, 22, 0, { look: 'freight' }); round('barrel', 143, 73, 15);
   dress('hatchCover', 20, 0, 62); round('mast', 98, 0, 14);
   // The windlass and the bitts beside it fill the bow from side to side, so nobody is ever shut in past them.
   box('windlass', 262, 0, 15, 42, 0, low);

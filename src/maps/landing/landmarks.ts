@@ -53,8 +53,9 @@ const hull = (p: Plan, from: number, to: number, gaps: [side: -1 | 1, at: number
     for (let i = 0; i + 1 < pts.length; i++) side('hullSide', x + pts[i].x * way, pts[i].y, x + pts[i + 1].x * way, pts[i + 1].y);
     p.dress(end === 'bow' ? 'hullBow' : 'hullStern', q.x, q.y, (length + 25) / 2, a + (way < 0 ? Math.PI : 0));
   };
-  if (to > x1) round('bow', x1, 1, bow);
-  if (from < x0) { round('stern', x0, -1, stern); const r = at(-532, 0), t = at(-462, -11); p.box('rudder', r.x, r.y, 30, 5, a, LOW).box('tiller', t.x, t.y, 28, 5, a - 0.36, LOW); }
+  // The foredeck is raised, with steps right across it. A beam covers the joint at the stern, on each side of the deckhouse.
+  if (to > x1) { round('bow', x1, 1, bow); const q = at(x1 + 17, 0); p.dress('foresteps', q.x, q.y, 20, a); }
+  if (from < x0) { round('stern', x0, -1, stern); for (const s of [-1, 1]) { const q = at(x0, s * 108); p.dress('deckbeam', q.x, q.y, 31, a + UP); } const r = at(-532, 0), t = at(-462, -11); p.box('rudder', r.x, r.y, 30, 5, a, LOW).box('tiller', t.x, t.y, 28, 5, a - 0.36, LOW); }
   return at;
 };
 /** The way ashore from a gap in the barge's side, with a rope down each edge of it. The ground under it is dry, but only the planks are drawn. */
@@ -76,22 +77,22 @@ export const barge: Version[] = [
     hull(p, -490, 490, [[1, -90, 84], [1, 196, 84], [-1, -305, 100], [-1, 182, 110]]);
     deckhouse(p);
     p.box('hold', 62, 0, 118, 62, 0, LOW).round('mast', 194, 0, 14).box('windlass', 330, 0, 15, 42, 0, LOW);
-    for (const s of [-1, 1]) p.box('bitts', 286, s * 128, 20, 9, 0, LOW);
+    for (const s of [-1, 1]) p.box('bitts', 302, s * 124, 20, 9, 0, LOW);
     p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96); crate(p, 60, 124, 17);
     gangplank(p, -90, 206); gangplank(p, 196, 206);
     p.lamp(150, 78, 190).lamp(352, 66, 170);
-    p.spot(-90, -92, 0).spot(262, -78, 0);
+    p.spot(-90, -92, 0).spot(296, -78, 0);
   },
   // Its back broken amidships, and the bow half swung round toward the road.
   (p) => {
     hull(p, -490, -40, [[1, -88, 80], [-1, -305, 100]]);
     deckhouse(p);
     const at = hull(p, 12, 490, [[1, 196, 84], [-1, 168, 110]], 14, 20, 0.12), set = (kind: string, x: number, y: number, hw: number, hh: number, a = 0) => { const q = at(x, y); p.box(kind, q.x, q.y, hw, hh, 0.12 + a, LOW); };
-    set('hold', 146, 0, 118, 62); set('windlass', 340, 0, 15, 42); for (const s of [-1, 1]) set('bitts', 286, s * 128, 20, 9);
+    set('hold', 130, 0, 104, 62); set('windlass', 340, 0, 15, 42); for (const s of [-1, 1]) set('bitts', 302, s * 124, 20, 9);
     p.floor(-8, 10, 110, 118); p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96);
     gangplank(p, -88, 206); const w = at(196, 206); gangplank(p, w.x, w.y, 0.12);
     const l = at(300, 72); p.lamp(l.x, l.y, 200).lamp(-70, 92, 170);
-    p.spot(-90, -88, 0).spot(262, -60, 0);
+    p.spot(-90, -88, 0).spot(296, -60, 0);
   },
 ];
 

@@ -166,7 +166,7 @@ export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b
 /** Both halves of an end of a hull, of which only the one toward -y is on the sheet, with a pixel to spare past the keel. */
 const hull = (art: Art, size: number, each: (fy: number, look: Look) => void) => { for (const flip of [false, true]) each((half(art).h - 1) * size * (flip ? 1 : -1), { sx: size, flip }); };
 const HALVED: ReadonlySet<Art> = new Set(['bgBow', 'bgStern']);
-const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern', gangplank: 'gangplank' };
+const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern', gangplank: 'gangplank', foresteps: 'bgSteps', deckbeam: 'deckbeam' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still below people. */ atop?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },
@@ -190,6 +190,8 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   // The barge that can be cut loose: its ends, and its straight sides.
   escBow: { draw: (put, d) => hull('escBow', d.r / 92.5, (y, look) => put('escBow', 0, y, 0, look)) },
   escStern: { draw: (put, d) => hull('escStern', d.r / 55, (y, look) => put('escStern', 0, y, 0, look)) },
+  escSteps: { atop: true, draw: (put, d) => put('escSteps', 0, 0, 0, { sx: d.r / 20 }) },
+  escBeam: { atop: true, draw: (put, d) => put('deckbeam', 0, 0, 0, { sx: d.r / 31 }) },
   hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
   gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
   // Where one lies until the map is laid out.
@@ -278,11 +280,12 @@ export class Scenery {
         cut(gfx, oneOf(FLOORS[p.look ?? 'plain'], k), p.x + c * mid - cam.x, p.y + s * mid - cam.y, p.a + (k * FLOORS[p.look ?? 'plain'].length * 2 % 1 < 0.5 ? 0 : Math.PI), (to - from) / 2 + 0.7, p.hh * 1.19, (to - from) / L, tint);
       }
     }
-    this.near(cam, gfx.width, gfx.height, (d) => {
+    // The ends of a hull are deck themselves, so they go under whatever else lies there.
+    for (const under of [true, false]) this.near(cam, gfx.width, gfx.height, (d) => {
       const art = LYING[d.kind], x = d.x - cam.x, y = d.y - cam.y;
-      if (!art) return;
+      if (!art || HALVED.has(art) !== under) return;
       const size = d.r / half(art).w;
-      if (HALVED.has(art)) hull(art, size, (fy, look) => place(gfx, art, x - Math.sin(d.a) * fy, y + Math.cos(d.a) * fy, d.a, 0, look));
+      if (under) hull(art, size, (fy, look) => place(gfx, art, x - Math.sin(d.a) * fy, y + Math.cos(d.a) * fy, d.a, 0, look));
       else place(gfx, art, x, y, d.a, 0, { sx: size });
     });
   }
