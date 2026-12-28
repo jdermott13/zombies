@@ -186,6 +186,7 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   // The barge that can be cut loose: its ends, and its straight sides.
   escBow: { draw: (put, d) => put('escBow', 0, 0, 0, { sx: d.r / 92.5 }) },
   escStern: { draw: (put, d) => put('escStern', 0, 0, 0, { sx: d.r / 55 }) },
+  hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
   gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
   // Where one lies until the map is laid out.
   mooring: { draw: () => {} },
