@@ -47,7 +47,8 @@ export const landing: MapPack = {
     chapel: { name: 'Hill chapel', versions: dressed('chapel', L.chapel), place: (l) => l.fixed.chapel, fog: 0.7 },
     lock: { name: 'Lock house', versions: dressed('lock', L.lock), place: (l) => l.fixed.lock },
     drying: { name: 'Drying yard', versions: dressed('drying', L.drying), place: (_, rng) => ({ ...near(rng, 2330, 1500, 330, 330), a: rng.range(-0.6, 0.6) }) },
-    barge: { name: 'Stranded barge', versions: dressed('barge', L.barge), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.04, 0.08, ry, 'river', 70) },
+    barge: { name: 'Stranded barge', versions: dressed('barge', L.barge), road: 'beside', // As far out as the edge of the map leaves room for.
+      place: (l, rng, { ry }) => { const p = beside(l, rng, 0.04, 0.08, ry, 'river', 70); return { ...p, y: Math.min(p.y, H - 140 - ry) }; } },
     dock: { name: 'Cargo dock', versions: dressed('dock', L.dock), road: 'end', upright: true, place: (l) => { const p = l.road[l.road.length - 1]; return { ...p, a: Math.PI }; } },
     warehouse: { name: 'Warehouse', versions: dressed('warehouse', L.warehouse), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.59, 0.67, ry, 'land') },
     boatyard: { name: 'Boatyard', versions: dressed('boatyard', L.boatyard), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.42, 0.48, ry, 'river', rng.range(0, 130)) },

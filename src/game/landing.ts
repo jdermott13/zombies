@@ -70,9 +70,7 @@ function hill(c: Clues, rng: Rng) {
     if (i < 2) c.things.push({ art: 'mound', ...turned(b.x, b.y, a, -26, 0), a, z: 0.2, sx: 0.8 });
     c.things.push({ art: 'cross', x: b.x, y: b.y, a, z: 6, sx: 1 });
   });
-  const walls = c.within(s, 'wall').filter((b) => b.hw > 30).map((b) => ({ b, k: rng.next() })).sort((p, q) => p.k - q.k).map((p) => p.b), by = (r: number) => { for (const b of walls) { const spot = beside(c, b, r); if (spot) return { ...spot.at, a: (b.a ?? 0) + rng.range(-0.3, 0.3) }; } };
-  const heap = by(22) ?? by(15) ?? (() => { const at = c.spot(rng, ['chapel'], (x, y) => c.free({ x, y }, 20)); return at && { ...at, a: rng.range(0, TAU) }; })();
-  if (heap) c.things.push({ art: 'stack', ...heap, z: 0.5, sx: 0.95, look: 'marks' });
+  // The tables first: this has only them to choose from, and the heap keeps clear of it.
   for (const t of c.within(s, 'table').map((b) => ({ b, k: rng.next() })).sort((p, q) => p.k - q.k).map((p) => p.b)) {
     const spot = beside(c, t, 13, 20);
     if (!spot) continue;
@@ -81,6 +79,9 @@ function hill(c: Clues, rng: Rng) {
     c.things.push({ art: 'linen', x: t.x, y: t.y, a: (t.a ?? 0) + Math.PI / 2 + rng.range(-0.2, 0.2), z: 18, sx: 0.8, look: 'cloth', at: near ? spot.at : undefined });
     break;
   }
+  const walls = c.within(s, 'wall').filter((b) => b.hw > 30).map((b) => ({ b, k: rng.next() })).sort((p, q) => p.k - q.k).map((p) => p.b), by = (r: number) => { for (const b of walls) { const spot = beside(c, b, r); if (spot) return { ...spot.at, a: (b.a ?? 0) + rng.range(-0.3, 0.3) }; } };
+  const heap = by(22) ?? by(15) ?? (() => { const at = c.spot(rng, ['chapel'], (x, y) => c.free({ x, y }, 20)); return at && { ...at, a: rng.range(0, TAU) }; })();
+  if (heap) c.things.push({ art: 'stack', ...heap, z: 0.5, sx: 0.95, look: 'marks' });
 }
 function bills(c: Clues, rng: Rng, found: readonly Find[]) {
   const order = BILLS.map((id) => ({ id, k: rng.next() + (found.includes(id) ? 1 : 0) })).sort((p, q) => p.k - q.k), where = ['barge', 'dock', 'boatyard', 'lock', 'street', 'drying'];

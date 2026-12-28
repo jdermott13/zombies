@@ -238,7 +238,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   // Creeks and drops first, so trails can cut through them.
   for (const s of land.streams) for (let k = 0; k < s.pts.length; k++) {
     const p = s.pts[k], r = s.r + 7 * Math.sin(k * 0.21);
-    each(p.x, p.y, r + 12, r + 12, (i, x, y) => { const d = Math.hypot(x - p.x, y - p.y); if (d < r) { hard[i] = 0; swift[i] = 1; } if (d < r + 8) wet[i] = Math.max(wet[i], clamp((r + 8 - d) / 16, 0, 1)); });
+    each(p.x, p.y, r + 12, r + 12, (i, x, y) => { if (swift[i] && wet[i] === 1) return; const d = Math.hypot(x - p.x, y - p.y); if (d < r) { hard[i] = 0; swift[i] = 1; } if (d < r + 8) wet[i] = Math.max(wet[i], clamp((r + 8 - d) / 16, 0, 1)); });
   }
   for (const o of land.ridges) each(o.x, o.y, o.rx * 1.3, o.rx * 1.3, (i, x, y) => {
     const e = oval(o, { x, y }, noise);
@@ -443,14 +443,16 @@ function trim(walk: Uint8Array, hard: Uint8Array, cols: number, rows: number, na
 /** Works out what a flood covers: the low ground and every river, less whatever stands above it. */
 function soak(t: Terrain, pack: MapPack, land: Land, sites: Site[], dry: Uint8Array, swift: Uint8Array, noise: Noise, rafts: Pt[][]) {
   const n = t.cols * t.rows, under = new Uint8Array(n), wide = land.streams.filter((s) => s.r > WIDE), afloat = new Uint8Array(n);
+  // How far from a wide river still matters, and the box around each place, so most cells need no measuring.
+  const banks = wide.map((s) => ({ s, top: Math.min(...s.pts.map((p) => p.y)) - s.r - 500 })), around = sites.map((s) => ({ s, far: Math.hypot(s.rx, s.ry) + 30 }));
   for (let i = 0; i < n; i++) {
     const x = (i % t.cols + 0.5) * FIELD, y = (Math.floor(i / t.cols) + 0.5) * FIELD;
     if (dry[i]) continue;
     if (swift[i]) { under[i] = 1; continue; }
     let river = Infinity;
     // Neighbouring points along a river are close together, so every sixth is near enough.
-    for (const s of wide) for (let k = 0; k < s.pts.length; k += 6) river = Math.min(river, Math.hypot(s.pts[k].x - x, s.pts[k].y - y) - s.r);
-    const place = sites.find((s) => gap(s, { x, y }) < reach(s, { x, y }) + 30)?.id;
+    for (const { s, top } of banks) if (y > top) for (let k = 0; k < s.pts.length; k += 6) river = Math.min(river, Math.hypot(s.pts[k].x - x, s.pts[k].y - y) - s.r);
+    const place = around.find(({ s, far }) => Math.abs(s.x - x) < far && Math.abs(s.y - y) < far && gap(s, { x, y }) < reach(s, { x, y }) + 30)?.s.id;
     if (!pack.low!({ river, place, noise: noise(x / 190 + 5, y / 190 + 90) })) continue;
     under[i] = 1;
     if (pack.pools && t.walk[i] > 0) t.wet[i] = Math.max(t.wet[i], pack.pools({ place, noise: noise(x / 120 + 33, y / 120 + 7) * 0.8 + noise(x / 40, y / 40 + 60) * 0.2 }));

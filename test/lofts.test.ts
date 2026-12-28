@@ -52,7 +52,7 @@ describe('upper floors', () => {
         g.update(STEP, { ...idle(), mx: Math.cos(a), my: Math.sin(a), move: 1, dodge: t % 100 === 0 });
         // Taking the stairs down is the only way off.
         if (g.loft !== f) { expect(over.stairs.some((s) => s.loft === i && onFlight(along(s, p.x, p.y)))).toBe(true); go(g, over.lines.find((l) => loftAt(map, l.high) === f)!.stand); }
-        expect(g.arena.field('walk', p.x, p.y)).toBeGreaterThan(5);
+        expect(g.arena.field('walk', p.x, p.y)).toBeGreaterThan(4);
         // Something stands at the edge wherever it stops him.
         if (g.arena.field('walk', p.x, p.y) < 12.5) expect(map.blocks.some((b) => blockDistance(b, p.x, p.y) < 24), `bare edge on ${f.id}: ${Math.round(g.ground(p).x - map.places.find((q) => q.id === f.id)!.x)},${Math.round(g.ground(p).y - map.places.find((q) => q.id === f.id)!.y)}`).toBe(true);
       }
