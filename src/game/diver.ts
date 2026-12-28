@@ -95,6 +95,8 @@ export class Diver implements Boss {
   side = 1;
   /** Seconds since the hose was cut. */
   flooded = -1;
+  /** Which way he went down: onto his back if the last of it came from in front. */
+  supine = false;
   private cool = 1.4;
   private met = false;
   private wide = GIRTH;
@@ -336,6 +338,7 @@ export class Diver implements Boss {
     if (i >= 0) g.foes.splice(i, 1);
   }
   private fall(f: Foe, g: Game, h: Hit) {
+    this.supine = Math.cos(h.a - f.a) < 0;
     this.sign(f, g, 'fall', h.a);
     this.loose(g);
     g.scrip += PAY.diver;

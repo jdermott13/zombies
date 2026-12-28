@@ -95,7 +95,7 @@ export class View {
   /** Puts this run's ground on screen. Only one map is loaded at a time. */
   show() {
     const { map } = this.g.arena;
-    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm' });
+    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm', art: map.art ?? 'camp' });
   }
 
   react(events: Event[]) {

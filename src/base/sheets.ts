@@ -15,7 +15,7 @@ const make = <K extends 'section' | 'div' | 'p' | 'button' | 'h1' | 'h2' | 'canv
   return e;
 };
 const button = (text: string, fn: () => void, className = '') => { const b = make('button', { textContent: text, className }); b.addEventListener('click', fn); return b; };
-const picture = (art: Art, u = 0.35, v = -0.2) => { const c = make('canvas'); void loadSheets().then((s) => light(s, art, c, u, v)); return c; };
+const picture = (art: Art, u = 0.35, v = -0.2) => { const c = make('canvas'); void loadSheets(art).then((s) => light(s, art, c, u, v)); return c; };
 type ArmId = GunId | BladeId;
 const GEAR = { ...GUNS, ...BLADES }, HOLDS = { ...GUN_HOLDS, ...BLADE_HOLDS };
 const needs = (id: ArmId): UnlockId | undefined => id === 'nailGun' || id === 'fellingAxe' ? id : undefined;

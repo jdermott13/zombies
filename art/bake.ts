@@ -1,6 +1,7 @@
-// Bakes every piece of art into one sheet, in three layers: colour; facing and height; gloss, glow and coverage.
+// Bakes every piece of art into sheets: one that is always loaded, and one more for each map with what is only seen there.
+// Each has three layers: colour; facing and height; gloss, glow and coverage.
 // Run with `npm run art` after changing anything in this folder. The game loads the results from public/art.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { FINE, hex, type Clay } from './clay.ts';
 import { png } from './png.ts';
 import * as F from './figures.ts';
@@ -20,8 +21,13 @@ import { pieces as landingClues } from './landingclues.ts';
 import { pieces as river } from './river.ts';
 import { pieces as beasts } from './beasts.ts';
 
-/** Art from parts of the game that keep their own files. Each exports `pieces`. */
-const more: Record<string, Clay>[] = [clues, B.pieces, diver, escape, effects, arms, still, station, tunnels, landing, landingClues, river, beasts];
+/** Art from parts of the game that keep their own files. Each exports `pieces`. These can be seen on any map. */
+const anywhere: Record<string, Clay>[] = [effects, arms, still, escape];
+/** Art seen on one map only, by the name the map gives as its `art`. A run loads its own map's and no other's. */
+const only: Record<string, Record<string, Clay>[]> = { camp: [clues, B.pieces, tunnels], station: [station], landing: [landing, landingClues, river, beasts, diver] };
+/** Pieces from those files that turn up on other maps too: worn, carried, or kept at the base. */
+const TRAVELS = ['lever', 'paper0', 'paper1', 'paper2', 'thimble', 'haulHead', 'haulJaw', 'haulPike', 'haulSaw', 'haulArm1', 'haulArm2', 'crest', 'hanger', 'sheet', 'shackle', 'doorFast',
+  'diverHose', 'diverHoseEnd', 'diverLamp', 'diverBoot', 'nipper0', 'nipper1'];
 const pieces: Record<string, Clay> = {
   coat: F.playerTorso(), cap: F.playerHead(), arm: F.playerArm(), fist: F.fist(), boot: F.boot(hex('282821'), hex('402917'), 8), rifle: F.rifle(), hatchet: F.hatchet(),
   shBody: F.shamblerTorso(), shHead: F.shamblerHead(), shArm: F.shamblerArm(), shLeg: F.looseLeg(), legs0: F.lyingLegs(0), legs1: F.lyingLegs(1), legs2: F.lyingLegs(2), oneLeg0: F.lyingLegs(0, 1), oneLeg1: F.lyingLegs(2, 1), noLegs: F.lyingLegs(0, 2), shChest: F.shamblerChest(), shFace: F.shamblerFace(), shBoot: F.boot(hex('1e2024'), hex('332417'), 3, true), leg: F.trouser(hex('282821'), 12), shThigh: F.trouser(hex('1e2024'), 13),
@@ -37,43 +43,79 @@ const pieces: Record<string, Clay> = {
   workbench: C.workbench(), grindstone: C.grindstone(), aidbox: C.aidbox(), bandage: C.bandage(), bud0: C.bud(0), bud1: C.bud(1), bud2: C.bud(2), sidearm: C.sidearm(), mouth: C.mouth(), lung: C.lung(), lens: C.lens(), sawbar: C.sawbar(), backblade: C.backblade(), veins: C.veins(), quill: C.quill(),
   pool0: R.splat(0), pool1: R.splat(1), burst0: R.splat(2), burst1: R.splat(3), flash: R.flash(),
 };
-for (const set of more) for (const [name, c] of Object.entries(set)) { if (pieces[name]) throw new Error(`Two pieces of art are called ${name}`); pieces[name] = c; }
-/** The sheet keeps every second texel's worth: exactly what the game samples, at a quarter of the memory. */
+const home: Record<string, string> = {};
+const gather = (sets: Record<string, Clay>[], map?: string) => {
+  for (const set of sets) for (const [name, c] of Object.entries(set)) {
+    if (pieces[name]) throw new Error(`Two pieces of art are called ${name}`);
+    pieces[name] = c;
+    if (map && !TRAVELS.includes(name)) home[name] = map;
+  }
+};
+gather(anywhere);
+for (const [map, sets] of Object.entries(only)) gather(sets, map);
+for (const name of TRAVELS) if (!pieces[name]) throw new Error(`Nothing is called ${name}`);
+/** The sheets keep every second texel's worth: exactly what the game samples, at a quarter of the memory. */
 const KEEP = 2, W = 2048, GAP = 6;
 const size = (c: Clay) => [Math.ceil(c.cols / KEEP), Math.ceil(c.rows / KEEP)] as const;
-const at: Record<string, [number, number, number, number]> = {};
-// Tallest first, each as high up as it will go and then as far left, so small pieces fill the space beside and under big
-// ones. `free` holds every largest empty rectangle, and they overlap. Each piece takes its gap with it, right and below.
-let free: { x: number; y: number; w: number; h: number }[] = [{ x: GAP, y: GAP, w: W - GAP, h: 1e6 }], low = 0;
-for (const [name, c] of Object.entries(pieces).sort(([m, a], [n, b]) => b.rows - a.rows || b.cols - a.cols || (m < n ? -1 : 1))) {
-  const [pw, ph] = size(c), w = pw + GAP, h = ph + GAP;
-  const { x, y } = free.filter((f) => f.w >= w && f.h >= h).reduce((p, q) => q.y < p.y || (q.y === p.y && q.x < p.x) ? q : p);
-  at[name] = [x, y, pw, ph];
-  low = Math.max(low, y + h);
-  const left = free.flatMap((f) => x >= f.x + f.w || x + w <= f.x || y >= f.y + f.h || y + h <= f.y ? [f] : [
-    { ...f, w: x - f.x }, { ...f, h: y - f.y }, { ...f, x: x + w, w: f.x + f.w - x - w }, { ...f, y: y + h, h: f.y + f.h - y - h },
-  ].filter((r) => r.w > 0 && r.h > 0));
-  free = left.filter((f, i) => !left.some((o, j) => j !== i && o.x <= f.x && o.y <= f.y && o.x + o.w >= f.x + f.w && o.y + o.h >= f.y + f.h && (j < i || o.w > f.w || o.h > f.h)));
+type Spot = [x: number, y: number, w: number, h: number];
+/**
+ * Lays pieces out from the top of a sheet, and returns how tall it has to be. Tallest first, each as high up as it will
+ * go and then as far left, so small pieces fill the space beside and under big ones.
+ */
+function pack(set: [string, Clay][], at: Record<string, Spot>) {
+  // Every largest empty rectangle, and they overlap. Each piece takes its gap with it, right and below.
+  let free = [{ x: GAP, y: GAP, w: W - GAP, h: 1e6 }], low = 0;
+  for (const [name, c] of set.sort(([m, a], [n, b]) => b.rows - a.rows || b.cols - a.cols || (m < n ? -1 : 1))) {
+    const [pw, ph] = size(c), w = pw + GAP, h = ph + GAP;
+    const { x, y } = free.filter((f) => f.w >= w && f.h >= h).reduce((p, q) => q.y < p.y || (q.y === p.y && q.x < p.x) ? q : p);
+    at[name] = [x, y, pw, ph];
+    low = Math.max(low, y + h);
+    const left = free.flatMap((f) => x >= f.x + f.w || x + w <= f.x || y >= f.y + f.h || y + h <= f.y ? [f] : [
+      { ...f, w: x - f.x }, { ...f, h: y - f.y }, { ...f, x: x + w, w: f.x + f.w - x - w }, { ...f, y: y + h, h: f.y + f.h - y - h },
+    ].filter((r) => r.w > 0 && r.h > 0));
+    free = left.filter((f, i) => !left.some((o, j) => j !== i && o.x <= f.x && o.y <= f.y && o.x + o.w >= f.x + f.w && o.y + o.h >= f.y + f.h && (j < i || o.w > f.w || o.h > f.h)));
+  }
+  return Math.ceil(low / 64) * 64;
 }
-const H = Math.ceil(low / 128) * 128, layers = [0, 1, 2].map(() => new Uint8Array(W * H * 3));
-for (let i = 0; i < W * H; i++) { layers[1][i * 3] = layers[1][i * 3 + 1] = 128; }
-for (const [name, c] of Object.entries(pieces)) {
-  const f = c.fire(), [ox, oy, w, h] = at[name];
-  [f.color, f.form, f.extra].forEach((src, k) => {
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let e = 0; e < 3; e++) {
-      let sum = 0;
-      for (let v = 0; v < KEEP; v++) for (let u = 0; u < KEEP; u++) sum += src[(Math.min(f.rows - 1, j * KEEP + v) * f.cols + Math.min(f.cols - 1, i * KEEP + u)) * 3 + e];
-      layers[k][((oy + j) * W + ox + i) * 3 + e] = Math.round(sum / KEEP / KEEP);
-    }
-  });
+/** Fires a set of pieces and writes the three layers of their sheet. */
+function write(name: string, at: Record<string, Spot>, H: number) {
+  const layers = [0, 1, 2].map(() => new Uint8Array(W * H * 3));
+  for (let i = 0; i < W * H; i++) { layers[1][i * 3] = layers[1][i * 3 + 1] = 128; }
+  for (const [piece, [ox, oy, w, h]] of Object.entries(at)) {
+    const f = pieces[piece].fire();
+    [f.color, f.form, f.extra].forEach((src, k) => {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let e = 0; e < 3; e++) {
+        let sum = 0;
+        for (let v = 0; v < KEEP; v++) for (let u = 0; u < KEEP; u++) sum += src[(Math.min(f.rows - 1, j * KEEP + v) * f.cols + Math.min(f.cols - 1, i * KEEP + u)) * 3 + e];
+        layers[k][((oy + j) * W + ox + i) * 3 + e] = Math.round(sum / KEEP / KEEP);
+      }
+    });
+  }
+  ['color', 'form', 'extra'].forEach((n, k) => writeFileSync(`public/art/${name}-${n}.png`, png(layers[k], W, H)));
 }
+rmSync('public/art', { recursive: true, force: true });
 mkdirSync('public/art', { recursive: true });
-['color', 'form', 'extra'].forEach((n, k) => writeFileSync(`public/art/${n}.png`, png(layers[k], W, H)));
+const sheets = ['all', ...Object.keys(only)].map((name) => {
+  const at: Record<string, Spot> = {}, h = pack(Object.entries(pieces).filter(([n]) => (home[n] ?? 'all') === name), at);
+  write(name, at, h);
+  return { name, at, h };
+});
+/** In the game's memory a map's sheet hangs below the one that is always there, so every piece has one place, whatever is loaded. */
+const [all, ...maps] = sheets, H = all.h + Math.max(...maps.map((s) => s.h));
+const lines = sheets.flatMap(({ name, at }) => Object.entries(at).map(([n, [x, y, w, h]]) => `  ${n}: [${x}, ${name === 'all' ? y : y + all.h}, ${w}, ${h}],`));
 writeFileSync('src/game/atlas.ts', `// Written by art/bake.ts. Where each piece of art sits on the sheet, in texels: x, y, width, height.
 export const SHEET = { w: ${W}, h: ${H}, fine: ${FINE / KEEP} };
+/** The sheet that is always loaded, and the one for each map, which takes its place below that when its map is played. */
+export const SHEETS = { ${sheets.map((s) => `${s.name}: { y: ${s.name === 'all' ? 0 : all.h}, h: ${s.h} }`).join(', ')} };
+export type SheetName = keyof typeof SHEETS;
 export const ATLAS = {
-${Object.entries(at).map(([n, r]) => `  ${n}: [${r.join(', ')}],`).join('\n')}
+${lines.join('\n')}
 } as const;
 export type Art = keyof typeof ATLAS;
+/** Which map's sheet a piece is on. Anything not listed is always loaded. */
+export const HOME: Partial<Record<Art, SheetName>> = {
+${maps.map(({ name, at }) => Object.keys(at).map((n) => `  ${n}: '${name}',`).join('\n')).join('\n')}
+};
 `);
-console.log(`${Object.keys(pieces).length} pieces on a ${W} x ${H} sheet`);
+for (const s of sheets) console.log(`${s.name}: ${Object.keys(s.at).length} pieces, ${W} x ${s.h}`);
+console.log(`${Object.keys(pieces).length} pieces, and at most ${W} x ${H} loaded at once`);

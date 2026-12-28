@@ -1,5 +1,5 @@
 import type { Renderer } from '../core/renderer';
-import { ATLAS, SHEET, type Art } from './atlas';
+import { ATLAS, SHEET, SHEETS, type Art, type SheetName } from './atlas';
 
 export type { Art };
 export type Tint = readonly [number, number, number];
@@ -26,4 +26,7 @@ export const cut = (gfx: Renderer, art: Art, x: number, y: number, a: number, hw
   const [u, v, u2, v2] = RECT[art];
   gfx.sprite([u, v, u + (u2 - u) * share, v2], x, y, hw, hh, a, 0, tint[0], tint[1], tint[2], 1, 1);
 };
-export const artFiles = ['color', 'form', 'extra'].map((n) => `./art/${n}.png`);
+/** The three layers of one sheet. */
+export const artFiles = (sheet: SheetName) => ['color', 'form', 'extra'].map((n) => `./art/${sheet}-${n}.png`);
+/** How the sheets fit together, for the renderer. */
+export const book = { w: SHEET.w, h: SHEET.h, below: SHEETS.all.h, files: artFiles };
