@@ -214,6 +214,13 @@ export function hullEnd(end: End, length: number, half: number) {
   for (let k = 0; k < 90; k++) { const g = segs[Math.floor(d.next() * segs.length)], u = d.next(), nx = g.dy / g.l, ny = -g.dx / g.l, x = left + g.a.x + g.dx * u + nx * (SIDE.out - 2), y = g.a.y + g.dy * u + ny * (SIDE.out - 2); q.limb(x, y, 0.8, 1, x + nx * 2.4, y + ny * 2.4, 0.3, 0.4, dim(hex('46502c'), d.in(0.5, 1)), { id: 11 }); }
   return q;
 }
+/** Only the upper half of something the same on both sides of its keel, and a pixel more. The game draws it twice, once turned over. */
+function halved(whole: Clay) {
+  const q = new Clay(whole.w, whole.h / 2 + 1), n = q.cols * q.rows * 3;
+  // Lit as a whole first, or the cut would be shaded as an edge.
+  q.fire = () => { const { cols, color, form, extra } = whole.fire(); return { cols, rows: q.rows, color: color.slice(0, n), form: form.slice(0, n), extra: extra.slice(0, n) }; };
+  return q;
+}
 /** The post at each side of a gap in the bulwark. */
 function gangPost() {
   const q = new Clay(24, 32);
@@ -292,5 +299,5 @@ function derrick() {
 export const pieces: Record<string, Clay> = {
   deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(),
   bgBits: bitts(false), bgBitsTied: bitts(true), bgRope: coil(), bgTire: fender(), bgHatch: hatchCover(), bgCabin: cabinRoof(), bgSweep: sweep(), bulkhead0: bulkhead(0), bulkhead1: bulkhead(1), bulkhead2: bulkhead(2), cabinPost: cabinPost(), nameboard: nameboard(), breach: breach(), silt0: silt(0), silt1: silt(1),
-  bgBow: hullEnd('bow', HULL.bow, HULL.half), bgStern: hullEnd('stern', HULL.stern, HULL.half), escBow: hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half), escStern: hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half), bulwark: bulwark(), gangPost: gangPost(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
+  bgBow: halved(hullEnd('bow', HULL.bow, HULL.half)), bgStern: halved(hullEnd('stern', HULL.stern, HULL.half)), escBow: halved(hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half)), escStern: halved(hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half)), bulwark: bulwark(), gangPost: gangPost(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
 };

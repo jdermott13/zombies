@@ -162,6 +162,9 @@ export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg'
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
+/** Both halves of an end of a hull, of which only the one toward -y is on the sheet, with a pixel to spare past the keel. */
+const hull = (art: Art, size: number, each: (fy: number, look: Look) => void) => { for (const flip of [false, true]) each((half(art).h - 1) * size * (flip ? 1 : -1), { sx: size, flip }); };
+const HALVED: ReadonlySet<Art> = new Set(['bgBow', 'bgStern']);
 const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still below people. */ atop?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
@@ -184,8 +187,8 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   // The river side of these is toward -y.
   // The barge that can be cut loose: its ends, and its straight sides.
-  escBow: { draw: (put, d) => put('escBow', 0, 0, 0, { sx: d.r / 92.5 }) },
-  escStern: { draw: (put, d) => put('escStern', 0, 0, 0, { sx: d.r / 55 }) },
+  escBow: { draw: (put, d) => hull('escBow', d.r / 92.5, (y, look) => put('escBow', 0, y, 0, look)) },
+  escStern: { draw: (put, d) => hull('escStern', d.r / 55, (y, look) => put('escStern', 0, y, 0, look)) },
   hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
   gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
   // Where one lies until the map is laid out.
@@ -273,7 +276,13 @@ export class Scenery {
         cut(gfx, oneOf(FLOORS[p.look ?? 'plain'], k), p.x + c * mid - cam.x, p.y + s * mid - cam.y, p.a + (k * FLOORS[p.look ?? 'plain'].length * 2 % 1 < 0.5 ? 0 : Math.PI), (to - from) / 2 + 0.7, p.hh * 1.19, (to - from) / L, tint);
       }
     }
-    this.near(cam, gfx.width, gfx.height, (d) => { const art = LYING[d.kind]; if (art) place(gfx, art, d.x - cam.x, d.y - cam.y, d.a, 0, { sx: d.r / half(art).w }); });
+    this.near(cam, gfx.width, gfx.height, (d) => {
+      const art = LYING[d.kind], x = d.x - cam.x, y = d.y - cam.y;
+      if (!art) return;
+      const size = d.r / half(art).w;
+      if (HALVED.has(art)) hull(art, size, (fy, look) => place(gfx, art, x - Math.sin(d.a) * fy, y + Math.cos(d.a) * fy, d.a, 0, look));
+      else place(gfx, art, x, y, d.a, 0, { sx: size });
+    });
   }
   /** Leaves, stones and small growth. Worked out as it comes into view, so a map of any size costs nothing extra. */
   private scatter(gfx: Renderer, cam: { x: number; y: number }) {
