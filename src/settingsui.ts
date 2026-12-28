@@ -9,9 +9,9 @@ const button = (text: string, fn: () => void, className = '') => { const b = mak
 
 type Row = [key: keyof Settings, name: string, about?: string];
 const ROWS: Record<'Sound' | 'Controls' | 'Picture', Row[]> = {
-  Sound: [['effects', 'Effects', 'Weapons, the infected and everything you do'], ['surroundings', 'Surroundings', 'The wind']],
+  Sound: [['effects', 'Effects', 'Weapons, the infected and everything you do'], ['surroundings', 'Surroundings', 'Wind, rain and thunder']],
   Controls: [['sticks', 'Stick size'], ['buttons', 'Button size'], ['lefty', 'Left-handed', 'Aim with the left thumb and move with the right'], ['assist', 'Aim assist', 'Nudges your aim toward an infected close to it']],
-  Picture: [['brightness', 'Brightness'], ['shake', 'Screen shake'], ['soft', 'Softer flashes', 'Dims muzzle flashes and the red when you are hurt']],
+  Picture: [['brightness', 'Brightness'], ['shake', 'Screen shake'], ['soft', 'Softer flashes', 'Dims muzzle flashes, lightning and the red when you are hurt']],
 };
 /** Pages whose contents belong to other screens, which put their own buttons in. */
 export type Extra = 'Progress' | 'Testing';

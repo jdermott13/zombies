@@ -10,6 +10,9 @@ export class Sound {
   private around!: GainNode;
   private volume = { effects: 1, surroundings: 1 };
   private noise!: AudioBuffer;
+  private sky?: { ctx: AudioContext; out: GainNode; rain: GainNode; tone: BiquadFilterNode; roof: GainNode; roll: GainNode; crack: GainNode };
+  /** How much rain and thunder hide of what is far off, and until when. */
+  private din = { k: 0, until: 0 };
   private suspect = false;
   rebuilds = 0;
 
@@ -44,6 +47,7 @@ export class Sound {
     if (!this.ctx) return;
     this.out.gain.value = 0.8 * effects;
     this.around.gain.value = 0.8 * surroundings;
+    if (this.sky?.ctx === this.ctx) this.sky.out.gain.value = 0.8 * surroundings;
   }
 
   private async recover() {
@@ -124,6 +128,46 @@ export class Sound {
     lfo.start();
   }
 
+  /** Rain and thunder. They sound for as long as this keeps being called, and die away on their own. All of it is from 0 to 1, and `hush` is how far to draw back for a warning. */
+  weather({ rain, thunder, crack, indoors, hush }: { rain: number; thunder: number; crack: number; indoors: number; hush: number }) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const sky = this.sky?.ctx === ctx ? this.sky : this.sky = this.clouds(ctx), t = ctx.currentTime;
+    const to = ({ gain }: GainNode, v: number, pace: number) => { gain.cancelScheduledValues(t); gain.setTargetAtTime(v, t, pace); gain.setTargetAtTime(0, t + 0.3, 0.15); };
+    // Thunder is lower and fuller than rain, so it has further to go before a growl is clear of it.
+    const back = 1 - 0.85 * hush, low = 1 - 0.94 * hush;
+    to(sky.rain, 0.15 * rain * (1 - 0.55 * indoors) * back, 0.05);
+    to(sky.roof, 0.36 * rain * indoors * back, 0.05);
+    to(sky.roll, 1.15 * thunder * low, 0.03);
+    to(sky.crack, 0.34 * crack * low, 0.008);
+    sky.tone.frequency.setTargetAtTime(indoors ? 1500 : 6500, t, 0.12);
+    this.din = { k: Math.min(1, 0.55 * rain + 0.5 * thunder), until: t + 0.3 };
+  }
+  /** Weather has its own way out, past the part that evens out the rest, so thunder never pushes other sounds down. */
+  private clouds(ctx: AudioContext) {
+    const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g; }, out = gain(0.8 * this.volume.surroundings);
+    const filter = (type: BiquadFilterType, hz: number, Q = 0.7) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = Q; return f; };
+    const layer = (rate: number, ...through: BiquadFilterNode[]) => {
+      const src = ctx.createBufferSource(), g = gain();
+      src.buffer = this.noise; src.loop = true; src.playbackRate.value = rate;
+      let last: AudioNode = src;
+      for (const f of through) { last.connect(f); last = f; }
+      last.connect(g).connect(out);
+      src.start(0, Math.random());
+      return g;
+    };
+    out.connect(ctx.destination);
+    const tone = filter('lowpass', 6500);
+    return {
+      ctx, out, tone, rain: layer(0.93, filter('highpass', 1100), tone), roof: layer(0.5, filter('bandpass', 420, 0.5)),
+      // A phone's speaker has nothing below about 200 Hz, so the roll reaches well above it.
+      roll: layer(0.31, filter('lowpass', 520), filter('highpass', 45)), crack: layer(1, filter('bandpass', 1900, 0.4)),
+    };
+  }
+  /** How far off something seems, once rain and thunder have hidden some of it. Pass the distance of anything quiet through this, but never a warning, which is heard whatever the weather. */
+  far(distance: number) { return distance * (1 + 1.1 * this.dull); }
+  private get dull() { return this.ctx && this.ctx.currentTime < this.din.until ? this.din.k : 0; }
+
   shot(kick = 0) {
     if (kick) this.tone('sine', 95, 26, 0.3 + kick * 0.05, Math.min(0.9, 0.3 * kick));
     this.burst('lowpass', 5200, 0.32, 1.1, 0, 220);
@@ -185,7 +229,7 @@ export class Sound {
     this.tone('triangle', 90, 34, 0.6, 0.5);
     for (let i = 0; i < 6; i++) this.burst('bandpass', iron ? 2600 - i * 200 : 1100 - i * 90, 0.07, 0.7, Math.random() - 0.5, iron ? 1800 : 400, 0.06 + i * 0.07);
   }
-  rustle(pan: number, distance: number) { this.burst('highpass', 1900, 0.16, 0.24 * Math.max(0, 1 - distance / 560), pan, 1300); }
+  rustle(pan: number, distance: number) { this.burst('highpass', 1900, 0.16, 0.24 * Math.max(0, 1 - this.far(distance) / 560), pan, 1300); }
   /** Small bright metal, a long way off. */
   collar(pan: number, distance: number) { const near = Math.max(0, 1 - distance / 900); for (let i = 0; i < 2; i++) this.burst('bandpass', 5200 + Math.random() * 1400, 0.05, 0.16 * near, pan, 4600, i * 0.055); this.tone('sine', 3150 + Math.random() * 240, 3100, 0.16, 0.02 * near, pan); }
   wade() { this.burst('bandpass', 520, 0.2, 0.22, 0, 1100); }
@@ -219,7 +263,7 @@ export class Sound {
     this.burst('bandpass', 1800, 1.4, 0.06, 0, 1500);
   }
   voice(kind: 'shambler' | 'runner' | 'hound' | 'listener', pan: number, distance: number) {
-    const near = Math.max(0, 1 - distance / 620), gain = 0.05 + 0.22 * near, cut = 260 + 1100 * near, r = Math.random();
+    const near = Math.max(0, 1 - this.far(distance) / 620), gain = 0.05 * Math.max(0, 1 - 2.2 * this.dull) + 0.22 * near, cut = 260 + 1100 * near, r = Math.random();
     if (kind === 'hound') { this.tone('sawtooth', 210 + r * 60, 120, 0.22, gain, pan, cut * 1.4); this.burst('bandpass', 700, 0.2, gain, pan, 350); }
     else if (kind === 'runner') this.tone('sawtooth', 190 + r * 90, 330 + r * 60, 0.35, gain, pan, cut * 1.5);
     else if (kind === 'listener') for (let i = 0; i < 6; i++) this.burst('bandpass', 1300 + 500 * Math.random(), 0.035, gain * 2.4, pan, 900, i * (0.05 + r * 0.05));
