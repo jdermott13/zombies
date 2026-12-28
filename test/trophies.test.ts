@@ -1,3 +1,4 @@
+import type { Haul } from '../src/game/boss';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Renderer } from '../src/core/renderer';
 import { Frame } from '../src/game/figures';
@@ -29,8 +30,8 @@ function around(owned: UpgradeId[], weapon: 'rifle' | 'hatchet', spots: [number,
 describe('taking a trophy', () => {
   const fell = () => {
     const g = new Game(7, 10), part = g.parts.find((q): q is Trophies => q instanceof Trophies)!;
-    for (let i = 0; i < 60 * 30 && !g.foes.some((f) => f.haul); i++) g.update(STEP, idle());
-    const f = g.foes.find((o) => o.haul)!;
+    for (let i = 0; i < 60 * 30 && !g.foes.some((f) => f.boss); i++) g.update(STEP, idle());
+    const f = g.foes.find((o) => o.boss)!;
     g.foes = [f]; g.toSpawn = 0;
     g.arena.setBlocks([]);
     Object.assign(f, { x: 800, y: 500 });
@@ -227,10 +228,10 @@ describe('trophies keep the rules every upgrade keeps', () => {
   it('does something to the boss, each of them', () => {
     const hurt = (o: UpgradeId[], weapon: 'rifle' | 'hatchet') => [1, 2, 3, 4].reduce((n, seed) => {
       const g = new Game(seed, 10);
-      for (let i = 0; i < 60 * 30 && !g.foes.some((f) => f.haul); i++) g.update(STEP, idle());
-      const f = g.foes.find((q) => q.haul)!;
+      for (let i = 0; i < 60 * 30 && !g.foes.some((f) => f.boss); i++) g.update(STEP, idle());
+      const f = g.foes.find((q) => q.boss)!;
       g.foes = [f]; g.toSpawn = 0; g.weapon = weapon; g.arena.setBlocks([]);
-      f.hp = 1e6; f.haul!.men.forEach((m) => { m.hp = 1e6; });
+      f.hp = 1e6; (f.boss as Haul).men.forEach((m) => { m.hp = 1e6; });
       for (const id of o) g.arsenal.add(id);
       for (let i = 0; i < 60 * 14; i++) { g.arsenal.ammo = 5; g.player.hp = 5; Object.assign(g.player, { x: 800, y: 500 }); Object.assign(f, { x: weapon === 'hatchet' && i % 240 > 120 ? 745 : 855, y: 500, a: 0 }); g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: i % 240 < 80 || i % 240 > 145 }); }
       return n + 1e6 - f.hp;

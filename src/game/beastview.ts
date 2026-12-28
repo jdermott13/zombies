@@ -1,3 +1,4 @@
+import type { Sound } from '../core/audio';
 import type { Renderer } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
 import type { Tint } from './art';
@@ -8,7 +9,7 @@ import type { Look } from './looks';
 import { Spring, Spring2, Walker, ease, mix, type Pt } from './motion';
 
 const has = (k: Corpse): Parts => ({ arms: k.foe.arms, legs: k.foe.legs, head: k.head });
-const carry = (d: number) => { const near = Math.max(0, 1 - d / 620); return { gain: 0.05 + 0.22 * near, cut: 260 + 1100 * near }; };
+const carry = (s: Sound, d: number) => { const near = Math.max(0, 1 - s.far(d) / 620); return { gain: 0.05 + 0.22 * near, cut: 260 + 1100 * near }; };
 
 // --- the Heron ---
 const TALL = 1.02;
@@ -149,7 +150,7 @@ export const heron: Look<HeronRig> = {
   part: (limb) => limb === 'arm' ? { art: 'hrWing', size: TALL } : limb === 'head' ? { art: 'hrHead', size: TALL } : { art: 'hrLeg', size: TALL },
   pool: 0.85, hide: 9,
   // A dry croak, with the bill clapping shut on it.
-  voice(s, pan, d) { const { gain, cut } = carry(d); s.tone('sawtooth', 190 + Math.random() * 40, 92, 0.34, gain * 0.9, pan, cut * 1.6); s.burst('bandpass', 1300, 0.04, gain * 2.4, pan, 700, 0.4); s.burst('bandpass', 1250, 0.04, gain * 1.8, pan, 700, 0.5); },
+  voice(s, pan, d) { const { gain, cut } = carry(s, d); s.tone('sawtooth', 190 + Math.random() * 40, 92, 0.34, gain * 0.9, pan, cut * 1.6); s.burst('bandpass', 1300, 0.04, gain * 2.4, pan, 700, 0.4); s.burst('bandpass', 1250, 0.04, gain * 1.8, pan, 700, 0.5); },
   // The neck drawing back: a creak that climbs, the way a bow does, with clicks that crowd together.
   coil(s, pan, long) { s.tone('triangle', 130, 470, long, 0.26, pan); s.tone('sawtooth', 65, 235, long, 0.12, pan, 900); for (let i = 0; i < 9; i++) s.burst('bandpass', 900 + i * 160, 0.025, 0.34 + i * 0.03, pan, 1600 + i * 120, long * (1 - (1 - i / 9) ** 1.7)); },
 };
@@ -162,7 +163,7 @@ export const rat: Look<RatRig> = {
   part: () => undefined,
   pool: 0.34, hide: 4,
   // Claws on boards, and a squeal now and then.
-  voice(s, pan, d) { const { gain } = carry(d); for (let i = 0; i < 9; i++) s.burst('bandpass', 2300 + Math.random() * 1500, 0.02, gain * 1.1, pan, 2600, i * 0.045 + Math.random() * 0.02); if (Math.random() < 0.5) s.tone('triangle', 1700 + Math.random() * 500, 2300, 0.13, gain * 0.4, pan); },
+  voice(s, pan, d) { const { gain } = carry(s, d); for (let i = 0; i < 9; i++) s.burst('bandpass', 2300 + Math.random() * 1500, 0.02, gain * 1.1, pan, 2600, i * 0.045 + Math.random() * 0.02); if (Math.random() < 0.5) s.tone('triangle', 1700 + Math.random() * 500, 2300, 0.13, gain * 0.4, pan); },
   // A squeal that goes up and up.
   coil(s, pan, long) { s.tone('triangle', 620, 2100, long, 0.13, pan); s.tone('sawtooth', 310, 1050, long, 0.05, pan, 1800); for (let i = 0; i < 6; i++) s.burst('bandpass', 2600, 0.02, 0.2, pan, 2500, long * (1 - (1 - i / 6) ** 1.5)); },
 };

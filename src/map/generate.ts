@@ -366,7 +366,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
   }
 
   const map: WorldMap = {
-    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })), rafts, cast: pack.cast,
+    w: pack.w, h: pack.h, start: { x: 0, y: 0 }, blocks, stations: [], gates, decor, paint, lamps, terrain, road: land.road.map((p) => ({ ...p })), rafts, cast: pack.cast, weather: pack.weather,
     places: sites.map((s) => ({ id: s.id, name: s.name, x: s.x, y: s.y, rx: s.rx, ry: s.ry, fog: pack.landmarks[s.id].fog ?? 1 })),
   };
   map.stations = stock(pack, placed.map((p) => ({ id: p.s.id, spots: p.at.spots })), depth, rng, (x, y) => blocks.reduce((d, b) => Math.abs(b.x - x) < 200 && Math.abs(b.y - y) < 200 ? Math.min(d, blockDistance(b, x, y)) : d, sample(terrain, terrain.walk, x, y)));
@@ -389,6 +389,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
       b.x -= dx / d * 6; b.y -= dy / d * 6;
     }
     blocks.splice(0, blocks.length, ...blocks.filter((b, i) => (i < built && b.kind !== 'rock') || (clear(b) && (b.kind !== 'tree' || sample(terrain, terrain.walk, b.x, b.y) < -b.r - 2))));
+    need(rafts!.every((l) => l.every((p) => blocks.every((b) => b.gate || Math.abs(b.x - p.x) > 400 || Math.abs(b.y - p.y) > 400 || blockDistance(b, p.x, p.y) > 12.5))), 'logs run into something');
   }
   drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links, uppers);

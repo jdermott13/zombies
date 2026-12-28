@@ -1,7 +1,7 @@
 import type { Rng } from '../core/math';
 import type { Noise } from './shape';
 import type { Plan } from './plan';
-import type { Cast, Pt } from './world';
+import type { Cast, Pt, Weather } from './world';
 
 export interface Oval extends Pt { rx: number; ry: number; a: number }
 /** The land before anything is built on it. */
@@ -71,6 +71,8 @@ export interface MapPack {
   pools?(at: { place?: string; noise: number }): number;
   /** Where loose logs float up in a flood, as lines from one deck to another. */
   rafts?(land: Land, sites: readonly Site[]): Pt[][];
+  /** What the sky does, where it is more than fog. */
+  weather?: Weather;
   /** What lies beneath, if anything does this run. Asked once the map above is finished, and never changes it. */
   under?(): Under | undefined;
 }

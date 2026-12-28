@@ -20,6 +20,8 @@ export interface Place extends Pt { id: string; name: string; rx: number; ry: nu
 /** One end of a way between two floors: the thing itself, and where someone stands to use it. */
 export interface HatchEnd { block: Block; stand: Pt; lamp: Lamp }
 export interface Hatch { price: number; open: boolean; top: HatchEnd; foot: HatchEnd }
+/** What the sky does, where it is more than fog. */
+export type Weather = 'storm';
 /** A floor beneath the map. It is laid out past the bottom edge, from `y` down, and only hatches join the two. */
 export interface Below { y: number; hatches: Hatch[]; /** The middle line of every gallery. */ galleries: Pt[][] }
 
@@ -79,6 +81,7 @@ export interface WorldMap {
   over?: Over;
   /** The middle line of each string of logs that floats up in a flood. */
   rafts?: Pt[][];
+  weather?: Weather;
 }
 
 /** The upper floor a point is on, if it is on one. */

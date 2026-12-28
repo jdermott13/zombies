@@ -9,7 +9,7 @@ import { generate } from '../src/map/generate';
 import { camp } from '../src/maps/camp';
 import { STEP, bladeOnly, both, duel, fight, flee, pummel, tells } from './bossbot';
 
-const bosses = (g: Game) => g.foes.filter((f) => f.haul);
+const bosses = (g: Game) => g.foes.filter((f) => f.boss);
 /** Lets a round come round to the boss's, and stops the moment it is there. */
 const summon = (seed: number, round = 10) => { const g = new Game(seed, round); for (let i = 0; i < 3000 && !bosses(g).length; i++) { g.player.hp = 5; g.update(STEP, idle()); } return { g, f: bosses(g)[0] }; };
 
@@ -35,7 +35,7 @@ describe('when The Haul comes', () => {
   it('leaves ordinary rounds alone', () => {
     for (const round of [1, 5, 9]) {
       const g = new Game(3, round);
-      for (let i = 0; i < 1200; i++) { g.player.hp = 5; g.update(STEP, idle()); expect(g.foes.some((f) => f.haul || f.elite)).toBe(false); }
+      for (let i = 0; i < 1200; i++) { g.player.hp = 5; g.update(STEP, idle()); expect(g.foes.some((f) => f.boss || f.elite)).toBe(false); }
     }
   });
   it('finds its way to the player and does not stand off', () => {
@@ -64,7 +64,7 @@ describe('in the camp', () => {
         p.hp = 5;
         g.toSpawn = Math.min(g.toSpawn, 1);
         g.update(STEP, idle());
-        g.foes = g.foes.filter((f) => f.haul);
+        g.foes = g.foes.filter((f) => f.boss);
         hits += tells(g.events.splice(0), 'land').length;
       }
       expect(hits, `at ${Math.round(x)},${Math.round(y)}`).toBe(3);
@@ -247,7 +247,7 @@ describe('elites', () => {
   const lone = (kind: Kind, seed: number, d: number) => {
     const { g, f } = duel(seed, d);
     g.toSpawn = 0;
-    f.haul = undefined;
+    f.boss = undefined;
     Object.assign(f, { kind, hp: INFECTED[kind].hp, elite: new Elite() });
     (f.elite as unknown as { cool: number }).cool = 0;
     return { g, f };

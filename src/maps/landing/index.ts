@@ -20,7 +20,7 @@ function beside(land: Land, rng: Rng, from: number, to: number, ry: number, side
 /** The river landing: a wide river along one side, a levee road beside it, a backwater and its lock, and one hill. */
 export const landing: MapPack = {
   id: 'landing', name: 'River landing', w: W, h: H,
-  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 },
+  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 }, weather: 'storm',
   land(rng) {
     const shore = H - 60 - RIVER, phase = rng.range(0, 6), wave = rng.range(1500, 2300);
     const river = wobble(smooth([{ x: -60, y: H - 60 }, { x: W * 0.35, y: H - 60 + rng.range(-40, 40) }, { x: W * 0.7, y: H - 60 + rng.range(-40, 40) }, { x: W + 60, y: H - 60 }], 14), 46, wave, phase);
@@ -71,7 +71,7 @@ export const landing: MapPack = {
       return smooth([a, ...mid, b], 14);
     };
     const yard = [-290, 290].map((x) => at('boatyard', x, -190)).sort((a, b) => a.x - b.x), dock = [-335, 335].map((x) => at('dock', x, -110)).sort((a, b) => a.x - b.x)[0];
-    const barge = [at('barge', 410, -70), at('barge', -410, -70)].sort((a, b) => b.x - a.x)[0];
+    const barge = [at('barge', 452, -70), at('barge', -452, -70)].sort((a, b) => b.x - a.x)[0];
     return [line(barge, yard[0]), line(yard[1], dock)];
   },
 };

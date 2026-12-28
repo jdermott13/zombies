@@ -1,3 +1,4 @@
+import type { Sound } from '../core/audio';
 import type { Renderer } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
 import { place, type Tint } from './art';
@@ -12,7 +13,7 @@ type Make = (kind: Person, sounds: Sounds, make?: () => PersonRig) => Look<Perso
 const whole = (f: Foe) => ({ arms: f.arms, legs: f.legs, head: true });
 const shade = (t: Tint, r: number, g = r, b = r): Tint => [t[0] * r, t[1] * g, t[2] * b];
 /** How loud something is, and how much of its top end carries, at a distance. */
-const carry = (d: number) => { const near = Math.max(0, 1 - d / 620); return { gain: 0.05 + 0.22 * near, cut: 260 + 1100 * near }; };
+const carry = (s: Sound, d: number) => { const near = Math.max(0, 1 - s.far(d) / 620); return { gain: 0.05 + 0.22 * near, cut: 260 + 1100 * near }; };
 
 // --- the Drowned ---
 /** Keeps the way it lay from the water to its feet. */
@@ -91,14 +92,14 @@ function drawHook(gfx: Renderer, x: number, y: number, f: Foe, rig: PersonRig, t
 export const riverLooks = (person: Make) => {
   const dw = person('drowned', {
     // Air coming up through water.
-    voice(s, pan, d) { const { gain, cut } = carry(d); s.tone('sawtooth', 74 + Math.random() * 26, 52, 0.8, gain * 0.9, pan, cut * 0.7); for (let i = 0; i < 5; i++) s.burst('bandpass', 380 + Math.random() * 420, 0.07, gain * 1.5, pan, 900, i * (0.07 + Math.random() * 0.07)); },
+    voice(s, pan, d) { const { gain, cut } = carry(s, d); s.tone('sawtooth', 74 + Math.random() * 26, 52, 0.8, gain * 0.9, pan, cut * 0.7); for (let i = 0; i < 5; i++) s.burst('bandpass', 380 + Math.random() * 420, 0.07, gain * 1.5, pan, 900, i * (0.07 + Math.random() * 0.07)); },
     coil(s, pan, long) { s.tone('sawtooth', 54, 132, long, 0.22, pan, 620); s.burst('bandpass', 260, long, 0.6, pan, 1250, 0, true); for (let i = 0; i < 7; i++) s.burst('bandpass', 500 + i * 110, 0.05, 0.4, pan, 1100, long * (1 - (1 - i / 7) ** 1.6)); },
   }, () => new DrownedRig()), hk = person('hooker', {
-    voice(s, pan, d) { const { gain, cut } = carry(d); s.tone('sawtooth', 66 + Math.random() * 20, 49, 0.9, gain, pan, cut * 0.8); s.tone('triangle', 1900 + Math.random() * 300, 1850, 0.16, gain * 0.35, pan); },
+    voice(s, pan, d) { const { gain, cut } = carry(s, d); s.tone('sawtooth', 66 + Math.random() * 20, 49, 0.9, gain, pan, cut * 0.8); s.tone('triangle', 1900 + Math.random() * 300, 1850, 0.16, gain * 0.35, pan); },
     // The hook going round, each pass shorter than the last.
     coil(s, pan, long) { s.tone('sawtooth', 50, 104, long, 0.2, pan, 560); for (let i = 0; i < 6; i++) s.burst('bandpass', 380 + i * 130, 0.15, 0.4 + i * 0.07, pan, 1000 + i * 180, long * (1 - (1 - i / 6) ** 1.4), true); },
   }, () => new HookerRig()), bl = person('bloat', {
-    voice(s, pan, d) { const { gain, cut } = carry(d); s.tone('sawtooth', 46 + Math.random() * 12, 38, 1.3, gain * 1.2, pan, cut * 0.6); s.burst('lowpass', 240, 0.9, gain, pan, 120, 0.1, true); },
+    voice(s, pan, d) { const { gain, cut } = carry(s, d); s.tone('sawtooth', 46 + Math.random() * 12, 38, 1.3, gain * 1.2, pan, cut * 0.6); s.burst('lowpass', 240, 0.9, gain, pan, 120, 0.1, true); },
     coil(s, pan, long) { s.tone('sawtooth', 40, 84, long, 0.34, pan, 420); s.burst('lowpass', 260, long, 0.8, pan, 900, 0, true); },
   });
   const drowned: Look<PersonRig> = {

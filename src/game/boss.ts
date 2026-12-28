@@ -1,5 +1,5 @@
 import { angleTo, clamp, turn } from '../core/math';
-import type { Event, Foe, Game, Hit } from './game';
+import type { Boss, Event, Foe, Game, Hit } from './game';
 import { INFECTED, bossRound, girth } from './infected';
 
 /** The three men on its back. Each one swings the tool he died holding, and takes it with him when he is torn out. */
@@ -42,7 +42,7 @@ const PAY = { man: 150, bear: 1000 };
 const inside = (a: number, [from, to]: readonly [number, number]) => { const mid = (from + to) / 2; return Math.abs(angleTo(mid, a)) <= (to - from) / 2; };
 
 /** The mind of The Haul: a bear with three loggers fused into its back. It lives on its entry in `g.foes`. */
-export class Haul {
+export class Haul implements Boss {
   phase: Phase = 'walk';
   move: Move = 'maul';
   /** Time into the current phase. */
@@ -255,6 +255,9 @@ export class Haul {
   }
 }
 
+/** The bear's mind, if this is the bear. */
+export const bear = (f: Foe) => f.boss as Haul;
+
 /** Brings the boss in as its round begins. */
 export function arrive(g: Game) {
   const visit = Math.floor(g.round / 10) - 1, max = INFECTED.haul.hp * (1 + 0.9 * visit);
@@ -270,7 +273,7 @@ export function arrive(g: Game) {
   const f: Foe = {
     kind: 'haul', ...at, vx: 0, vy: 0, a: Math.atan2(g.player.y - at.y, g.player.x - at.x), hp: max, step: 0, trait: g.rng.next(),
     arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: 0, tx: 0, ty: 0, sx: at.x, sy: at.y, stuck: 0,
-    burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0, haul: new Haul(visit, max),
+    burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0, boss: new Haul(visit, max),
   };
   g.foes.push(f);
   g.emit({ t: 'haul', what: 'come', move: 'maul', x: f.x, y: f.y, a: f.a });
