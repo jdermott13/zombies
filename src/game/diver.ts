@@ -29,6 +29,8 @@ export const FIX = { bar: 0.25, boot: 0.2, breath: 0.6, sweep: 0.3 } as const;
 const STEP_IN = 34;
 /** How narrow a gap he can shoulder through, and how small he makes himself for one. */
 const GIRTH = 22, SQUEEZED = 16;
+/** The furthest whatever he is squeezed between may throw him in one step while anyone is watching, on top of his own walking. */
+const NUDGE = 4;
 /** More steps than any walk: there is no route. */
 const LOST = 65535;
 /** How much of his health the hose is worth. What is done to it is done to him. */
@@ -230,6 +232,7 @@ export class Diver implements Boss {
     const on = speed * drag * Math.max(0.12, Math.cos(angleTo(f.a, way)));
     f.vx += (Math.cos(f.a) * on - f.vx) * k;
     f.vy += (Math.sin(f.a) * on - f.vy) * k;
+    const { x, y } = f;
     f.x += f.vx * dt * footing;
     f.y += f.vy * dt * footing;
     if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || speed === 0) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
@@ -239,6 +242,9 @@ export class Diver implements Boss {
     this.squeeze -= dt;
     this.wide += clamp((this.squeeze > 0 ? SQUEEZED : GIRTH) - this.wide, -dt * 30, dt * 12);
     g.arena.push(f, this.wide, true, true, true);
+    // Squeezed out from between two things he comes free over a few steps, not in one jump. The longer he is wedged, the harder it may be.
+    const gone = Math.hypot(f.x - x, f.y - y), most = NUDGE + Math.min(4, f.stuck) + Math.hypot(f.vx, f.vy) * dt;
+    if (gone > most && g.seen(f)) { f.x = x + (f.x - x) * most / gone; f.y = y + (f.y - y) * most / gone; }
   }
   /** Nobody walks through him. */
   private shoulder(f: Foe, g: Game) {
