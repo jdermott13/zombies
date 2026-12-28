@@ -233,6 +233,22 @@ describe('how he moves', () => {
     expect(top.strike).toBeGreaterThan(top.tell * 1.8);
     expect(Math.abs(was - rest)).toBeLessThan(0.35);
   });
+  it('carries the bar on past the blow by its own weight, and holds it there a moment', () => {
+    const { h, rig, run } = live();
+    let end = 0, past = 0, held = 0;
+    Object.assign(h, { phase: 'tell', move: 'bar', t: 0 });
+    for (let i = 0; i < 120; i++) { run(); if (h.phase === 'strike') end = rig.tool.x; else if (h.phase === 'rest') { past = Math.max(past, end - rig.tool.x); if (Math.abs(rig.tool.x - end) < 0.5) held++; } }
+    expect(past).toBeGreaterThan(0.2);
+    expect(held).toBeGreaterThan(10);
+  });
+  it('goes over backwards when finished from in front, and onto his face from behind', () => {
+    for (const [from, back] of [[Math.PI, true], [Math.PI + 0.9, true], [0, false], [0.9, false]] as const) {
+      const { g, f, h } = duel(1, 100);
+      g.damage(f, { n: 9999, a: f.a + from, zone: 'body', side: 0, blade: false });
+      expect(f.hp).toBeLessThanOrEqual(0);
+      expect(h.supine).toBe(back);
+    }
+  });
   it('comes back to rest from any blow, however it is broken off', () => {
     for (const move of Object.keys(DIVES) as DiverMove[]) for (const t of [0.2, 0.6, 1, 1.2, 1.4]) {
       const { h, rig, run } = live(), hands = () => [rig.right, rig.left].map((q) => ({ x: q.x, y: q.y })), rest = hands();

@@ -100,8 +100,9 @@ function drawLegs(root: Frame, f: Foe, rig: DiverRig, dead: number) {
     root.put('diverBoot', x + 2, y, z, { rot: mix(rig.heading.x + side * 0.16 + ahead, Math.PI + side * 0.5, dead), sx: 0.96 * (1 + z * 0.007), flip: side > 0 });
   }
 }
-function drawUpper(root: Frame, f: Foe, rig: DiverRig, dead: number) {
-  const { lean } = rig, h = diver(f), top = root.turned(rig.twist.x * (1 - dead), lean.x + dead * 6, lean.y), back = (p: Pt): Pt => { const c = Math.cos(-rig.twist.x), s = Math.sin(-rig.twist.x), x = p.x - lean.x, y = p.y - lean.y; return { x: x * c - y * s, y: x * s + y * c }; };
+/** `sway` is how far he has gone over backwards while still on his feet. */
+function drawUpper(root: Frame, f: Foe, rig: DiverRig, dead: number, sway = 0) {
+  const lean = { x: rig.lean.x - sway, y: rig.lean.y }, h = diver(f), top = root.turned(rig.twist.x * (1 - dead), lean.x + dead * 6, lean.y), back = (p: Pt): Pt => { const c = Math.cos(-rig.twist.x), s = Math.sin(-rig.twist.x), x = p.x - lean.x, y = p.y - lean.y; return { x: x * c - y * s, y: x * s + y * c }; };
   const right = back({ x: rig.right.x, y: rig.right.y }), a = rig.tool.x - rig.twist.x, c = Math.cos(a), s = Math.sin(a), held = clamp(rig.both.x, 0, 1);
   const along = (d: number): Pt => ({ x: right.x + c * (d - BAR.grip) * BAR.size, y: right.y + s * (d - BAR.grip) * BAR.size });
   const free = back({ x: rig.left.x, y: rig.left.y }), other = along(BAR.other), left = { x: mix(free.x, other.x, held), y: mix(free.y, other.y, held) };
@@ -130,11 +131,35 @@ export function drawDiver(gfx: Renderer, x: number, y: number, f: Foe, rig: Dive
   drawLegs(root, f, rig, 0);
   drawUpper(root, f, rig, 0);
 }
-/** He goes to his knees and then over on his front, and the helmet comes round with the sea running out of it. */
+/** How far into the fall he tips past the point of standing. */
+const TIPS = 0.38;
+/** He goes down away from whatever finished him: to his knees and over on his front, or straight back like a felled tree. The sea runs out of him either way. */
 export function drawDeadDiver(gfx: Renderer, x: number, y: number, f: Foe, rig: DiverRig, a: number, flat: number, tint: Tint) {
   const k = ease(flat), root = new Frame(gfx, x, y, a, tint, BIG);
-  drawLegs(root, f, rig, k);
-  drawUpper(root, f, rig, k);
+  if (!diver(f).supine) { drawLegs(root, f, rig, k); drawUpper(root, f, rig, k); return; }
+  // His knees lock and his heels hold while the weight of the helmet takes him over.
+  if (k < TIPS) { drawLegs(root, f, rig, 0); drawUpper(root, f, rig, 0, (k / TIPS) ** 2 * 17); return; }
+  drawSupine(root, f, rig, ease((k - TIPS) / (1 - TIPS)));
+}
+/** On his back, `k` of the way to flat. Everything is measured with his head toward +x, so his left is on the other side from when he stood. */
+function drawSupine(stood: Frame, f: Foe, rig: DiverRig, k: number) {
+  const root = stood.turned(Math.PI, mix(-6, -4, k), 0), h = diver(f), bar = { x: rig.right.x - Math.cos(rig.tool.x) * BAR.grip * BAR.size, y: rig.right.y - Math.sin(rig.tool.x) * BAR.grip * BAR.size + 6 * k };
+  stood.put('diverBar', bar.x, bar.y, 1, { rot: rig.tool.x, sx: BAR.size });
+  for (const side of [-1, 1]) {
+    const hip = { x: mix(4, -17, k), y: side * 11 }, foot = { x: mix(-4, -52, k), y: side * mix(14, side > 0 ? 24 : 19, k) };
+    root.limb('diverLeg', hip, { x: (hip.x + foot.x) / 2, y: (hip.y + foot.y) / 2 + side * 3 }, { x: foot.x + 4, y: foot.y }, [-20, 16], 2, side > 0);
+    // Toes up, and the weight of the lead turning them out.
+    root.put('diverBoot', foot.x - 4, foot.y + side * 2, 4, { rot: Math.PI - side * 0.95, sx: mix(0.7, 0.92, k), flip: side < 0 });
+  }
+  const shoulder = mix(6, 10, k);
+  for (const side of [-1, 1]) {
+    const left = side > 0, sh = { x: shoulder, y: side * (left ? 26 : 24) }, to = { x: mix(16, left ? 27 : -8, k), y: side * mix(38, left ? 55 : 57, k) };
+    root.limb(left ? 'diverArm0' : 'diverArm1', sh, joint(sh, to, ...ARM, left ? -1 : 1), to, [-24, 18], mix(12, 2, k), side < 0);
+  }
+  root.put('diverChest', mix(4, 0, k), 0, mix(12, 3, k), { sx: mix(0.86, 1, k) });
+  if (h.visit) root.put('diverGrowth', mix(6, 2, k), 0, mix(18, 8, k), { sx: 0.9 });
+  root.put('diverLamp', mix(6, 1, k), -14, mix(20, 14, k), { sx: 0.85 });
+  root.put('diverFace', mix(12, 24, k), mix(0, 3, k), mix(24, 6, k), { rot: mix(0, 0.3, k), sx: 0.96 });
 }
 
 // --- the hose ---
@@ -228,6 +253,18 @@ export function diverPart(g: Game): Part {
     }
     return { line, out };
   };
+  /** The last of a throw, for when it is broken off: it drops from wherever it had got to. `t` is how far it has dropped. */
+  let held: { line: Pt[]; out: number; t: number } | undefined;
+  const spine = (f: Foe): Pt => ({ x: f.x - Math.cos(f.a) * 17, y: f.y - Math.sin(f.a) * 17 });
+  /** The slack as it is now, in the air or on its way down. */
+  const slack = (f: Foe, h: Diver, back: Pt): { line: Pt[]; out: number } | undefined => {
+    const live = thrown(f, h, back);
+    if (live || !held || h.cut) return live;
+    const { line, out } = held, k = ease(held.t), { pts, up } = h.hose, lies = up ? [h.pivot(f), h.pivot(f)] : [...pts.slice(-SLACK - 2, -2), back];
+    return { out: out * (1 - k), line: line.map((q, i) => { const s = i / (line.length - 1) * (lies.length - 1), a = lies[Math.floor(s)], b = lies[Math.min(lies.length - 1, Math.floor(s) + 1)]; return { x: mix(q.x, mix(a.x, b.x, s % 1), k), y: mix(q.y, mix(a.y, b.y, s % 1), k) }; }) };
+  };
+  /** The whole hose from the river to his back, with whatever of it is in the air. */
+  const whole = (hose: Hose): Pt[] => held && !hose.up && held.out > 0.1 ? [...hose.pts.slice(0, -SLACK - 2), ...held.line] : hose.pts;
   /** Up the stairs goes a bend of the same hose, so there are always two of it side by side. */
   const doubled = (line: readonly Pt[]): Pt[] => {
     const side = (s: number) => line.map((q, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, w = s * 6 * (i === line.length - 1 ? 0.4 : 1); return { x: q.x - (b.y - a.y) / d * w, y: q.y + (b.x - a.x) / d * w }; });
@@ -241,7 +278,8 @@ export function diverPart(g: Game): Part {
       if (e.what === 'cut' || e.what === 'fall') {
         const hose = h?.hose ?? undefined;
         if (e.what === 'cut' && hose) part(hose, e);
-        else if (!shed && known) { gone = known.pts.slice(); shed = true; }
+        else if (!shed && known) { gone = whole(known).slice(); shed = true; }
+        held = undefined;
         splash(e.x, e.y, e.a, e.what === 'cut' ? 36 : 70, e.what === 'cut' ? 190 : 150, e.what === 'cut' ? 1 : 3.1);
         if (e.what === 'fall') { stub.length = 0; for (let i = 0; i < 9; i++) crawl(e.x, e.y, rand(0, TAU), rand(20, 90)); }
       } else if (e.what === 'surface') splash(e.x, e.y, 0, 46, 130, 3.1);
@@ -256,6 +294,8 @@ export function diverPart(g: Game): Part {
       const f = him();
       if (!f) return;
       const h = diver(f), v = near(away(f), 950), deep = depth(g, f);
+      const throwing = thrown(f, h, spine(f));
+      if (throwing) held = { ...throwing, t: 0 }; else if (held && (held.t += dt / 0.36) >= 1) held = undefined;
       if (known !== h.hose) { known = h.hose; shed = false; }
       // Lead on the ground, or on the bed of the river.
       if ((paced += Math.hypot(f.vx, f.vy) * dt) > (h.cut ? 44 : 33)) { paced = 0; s.tone('sine', deep > 0.5 ? 46 : 64, 25, 0.24, 0.6 * v, pan(f.x)); s.burst('lowpass', deep > 0.5 ? 160 : 340, 0.14, 0.5 * v, pan(f.x), 90); if (deep < 0.5) s.tone('triangle', 390, 370, 0.12, 0.05 * v, pan(f.x), 1600); }
@@ -284,10 +324,10 @@ export function diverPart(g: Game): Part {
       // They don't last long out of the water, and lie where they stop.
       for (let i = nippers.length; i--;) { const q = nippers[i], art = q.n ? 'nipper1' : 'nipper0'; if (q.t > 2.6) { print(gfx, art, q.x, q.y, q.a, 0.95, 0.5); nippers.splice(i, 1); } else place(gfx, art, q.x - cam.x, q.y - cam.y, q.a, 1, { sx: 0.95 }); }
       if (!f) return;
-      const h = diver(f), back = { x: f.x - Math.cos(f.a) * 17, y: f.y - Math.sin(f.a) * 17 };
+      const h = diver(f), back = spine(f);
       if (cam === c.yard) bubble(f, dt);
       if (!h.cut) {
-        const loop = thrown(f, h, back), { up, pts } = h.hose, taut = h.move === 'sweep' && h.phase === 'tell' ? 1 - h.coil * 0.8 : 1;
+        const loop = slack(f, h, back), { up, pts } = h.hose, taut = h.move === 'sweep' && h.phase === 'tell' ? 1 - h.coil * 0.8 : 1;
         const lies = loop && !up ? [...pts.slice(0, -SLACK - 2), loop.line[0]] : [...pts.slice(0, -2), back];
         lay(c, g, lies, loop && !up ? () => 1 : (k) => 1 + Math.max(0, k - 0.97) * 700, taut);
         // From his shoulder, up the stairwell and on across the floor.
@@ -306,7 +346,7 @@ export function diverPart(g: Game): Part {
       const { gfx, cam, lights, time } = c, f = him();
       const h = f && diver(f);
       if (f && h) {
-        const loop = h.cut ? undefined : thrown(f, h, { x: f.x - Math.cos(f.a) * 17, y: f.y - Math.sin(f.a) * 17 });
+        const loop = h.cut ? undefined : slack(f, h, spine(f));
         if (loop && loop.out > LIFTED) lay(c, g, loop.line, (k) => 6 + 30 * loop.out * Math.max(0, 2 * k - 1), 0, 1.04);
         const deep = depth(g, f), x = f.x - cam.x + Math.cos(f.a + 0.55) * 25, y = f.y - cam.y + Math.sin(f.a + 0.55) * 25, flick = 0.88 + 0.08 * Math.sin(time * 5.1) + 0.04 * Math.sin(time * 17), storey = loftAt(g.arena.map, f) === loftAt(g.arena.map, g.player);
         // The lamp on his chest. Under the river it is all there is of him.
@@ -328,7 +368,7 @@ export function diverPart(g: Game): Part {
   function crawl(x: number, y: number, a: number, v: number) { if (nippers.length < 26) nippers.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, a, t: rand(0, 0.6), n: Math.random() < 0.5 ? 0 : 1 }); }
   /** Splits the hose where it was cut: the river's half goes home, and his stays on his back. */
   function part(hose: Hose, at: Pt) {
-    const line = hose.pts, i = line.reduce((b, q, k) => Math.hypot(q.x - at.x, q.y - at.y) < Math.hypot(line[b].x - at.x, line[b].y - at.y) ? k : b, 0);
+    const line = whole(hose), i = line.reduce((b, q, k) => Math.hypot(q.x - at.x, q.y - at.y) < Math.hypot(line[b].x - at.x, line[b].y - at.y) ? k : b, 0);
     gone = line.slice(0, i + 1);
     stub.length = 0;
     for (let k = 0; k < 9; k++) stub.push({ ...line[Math.max(0, line.length - 1 - k)] });

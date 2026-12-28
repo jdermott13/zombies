@@ -101,6 +101,51 @@ function helm(open = false) {
   for (let i = 0; i < 10; i++) { const a = d.in(1.9, 4.4), r = d.in(9, 13); q.blob(Math.cos(a) * r, Math.sin(a) * r, 1.1, 1, 16 - r * 0.62, 1.7, hex('8f8a72'), { id: 6, gloss: 0.2 }); }
   return q;
 }
+/** His front, for when he goes over backwards. His neck is toward +x, and his left side is +y. */
+function chest() {
+  const q = new Clay(84, 92), d = new Dice(1237);
+  q.blob(-10, 0, 21, 25, 0, 14, canvas, { id: 1, rough: 2 });
+  q.blob(1, 16, 16, 17, 1, 13.5, canvas, { id: 1, rough: 1.8 }); q.blob(1, -16, 14.5, 14.5, 1, 12, canvas, { id: 1, rough: 1.8 });
+  // His belly has swollen until the lacing gave.
+  q.blob(-17, 3, 16, 18, 3, 15, canvas, { id: 1, rough: 1.8 });
+  for (let i = 0; i < 16; i++) { const a = 1.2 + i * 0.25 + d.in(-0.1, 0.1), r = d.in(23, 31); q.crease(Math.cos(a) * 14, Math.sin(a) * 15, Math.cos(a) * r, Math.sin(a) * r, 1.1, i % 2 ? 1.5 : -1.8, 1); }
+  burst(q, d, [[-6, 5], [-13, 6], [-20, 4], [-27, 6]], 5.8, 17);
+  burst(q, d, [[2, 27], [-5, 28], [-12, 25]], 4.2, 11);
+  // The front of the collar, and the two lead weights that hang from it.
+  q.blob(6, 0, 15, 18.4, 9, 9, brass, { id: 2, gloss: 0.75, rough: 0.5 });
+  for (let i = 0; i < 24; i++) { const a = i * TAU / 24, b = a + TAU / 24; q.limb(6 + Math.cos(a) * 14.4, Math.sin(a) * 17.6, 1.5, 11, 6 + Math.cos(b) * 14.4, Math.sin(b) * 17.6, 1.5, 11, brass, { id: 2, gloss: 0.8 }); }
+  for (let i = 0; i < 10; i++) { const a = (i + 0.5) * TAU / 10; bolt(q, 6 + Math.cos(a) * 14.4, Math.sin(a) * 17.6, 12, 1.6); }
+  const strap = leather(hex('3a2c1b'));
+  for (const s of [-1, 1]) {
+    q.path([[2, s * 9, 1.4, 17], [-6, s * 11, 1.4, 17.4], [-11, s * 11.6, 1.4, 17]], strap, { id: 4, gloss: 0.3 });
+    q.slab(-13, s * 12, 5, 6, 15, 4, 2, lead, { id: 3, gloss: 0.4, rough: 0.7 }, s * 0.16);
+    q.crease(-16.6, s * 12 - 2, -9.6, s * 12 - 2, 0.5, -1, 3);
+  }
+  q.path([[-28, -22, 1.7, 7], [-29.6, -8, 1.8, 14], [-30, 6, 1.8, 14.6], [-28, 22, 1.7, 7]], strap, { id: 4, gloss: 0.3 }); q.slab(-29.8, -2, 2.6, 3.2, 14.6, 1.6, 0.6, brass, { id: 5, gloss: 0.9 });
+  shelf(q, -8, -20, 3.6, -1.8, 12, d); shelf(q, -12, -22, 2.6, -2, 11, d);
+  colony(q, [[-22, -12, 3.2], [8, 27, 3], [-2, -28, 2.6]], 11, d);
+  threads(q, -12, 8, 7, 18, 0, d, VEIN); threads(q, -4, 25, 5, 14, 0, d, VEIN);
+  for (let i = 0; i < 9; i++) { const x = d.in(-26, 6), y = (d.next() < 0.5 ? -1 : 1) * d.in(16, 27), a = d.in(0, TAU); q.path([[x, y, 0.9, 14], [x + Math.cos(a) * 5, y + Math.sin(a) * 5, 1.1, 12.6], [x + Math.cos(a + 0.5) * 10, y + Math.sin(a + 0.5) * 10, 0.4, 7]], dim(hex('3b4c22'), d.in(0.55, 1.15)), { id: 8, gloss: 0.7 }); }
+  return q;
+}
+/** The helmet lying with its face to the sky, the plate gone and what is left of him looking out. The top of it is toward +x. */
+function face() {
+  const q = new Clay(44, 42), d = new Dice(1239);
+  q.blob(0, 0, 14.6, 14, 2, 15, brass, { id: 1, gloss: 0.85, rough: 0.35 });
+  q.crease(9, -4, 11, 5, 0.6, 0.9, 1); q.crease(4, 8, 8, 5, 1.4, -1.3, 1);
+  const ring = (x: number, y: number, r: number, z: number, w: number) => { for (let i = 0; i < 20; i++) { const u = i * TAU / 20, v = u + TAU / 20; q.limb(x + Math.cos(u) * r, y + Math.sin(u) * r, w, z, x + Math.cos(v) * r, y + Math.sin(v) * r, w, z, brass, { id: 2, gloss: 0.9 }); } };
+  // A window each side, over the edge of what can be seen, and one above his brow.
+  for (const s of [-1, 1]) { ring(1, s * 12, 2.8, 9, 1); q.blob(1, s * 12, 2.4, 2.4, 8.8, 0.8, GLASS, { id: 4, gloss: 1 }); }
+  ring(10.6, 0, 2.7, 11, 0.9); q.blob(10.6, 0, 2.3, 2.3, 10.8, 0.8, GLASS, { id: 4, gloss: 1 });
+  // The way in. What is inside has no face any more, only teeth round the dark and one eye the river has turned white.
+  q.blob(-1.4, 0, 7.2, 7.2, 15, 1.2, hex('120506'), { id: 7, gloss: 1 }); ring(-1.4, 0, 7.4, 16, 1.7);
+  for (let i = 0; i < 16; i++) { const a = i * TAU / 16 + d.in(-0.1, 0.1), l = d.in(2.2, 4.2); q.limb(-1.4 + Math.cos(a) * 6.2, Math.sin(a) * 6.2, 0.8, 16.8, -1.4 + Math.cos(a) * (6.2 - l), Math.sin(a) * (6.2 - l), 0.15, 17, bone, { id: 6, gloss: 0.5 }); }
+  q.blob(1.6, 2.4, 1.7, 1.6, 16, 1.4, hex('b7b49c'), { id: 6, gloss: 1 }); q.blob(1.8, 2.5, 0.5, 0.5, 17.2, 0.4, hex('3a3f38'), { id: 6, gloss: 1 });
+  for (let i = 0; i < 4; i++) bolt(q, -1.4 + Math.cos(i * 1.57 + 0.78) * 10, Math.sin(i * 1.57 + 0.78) * 10, 13, 1.4);
+  threads(q, -5, 5, 5, 9, 0, d, VEIN);
+  for (let i = 0; i < 8; i++) { const a = d.in(-1.2, 1.2), r = d.in(9, 13); q.blob(Math.cos(a) * r, Math.sin(a) * r, 1.1, 1, 15 - r * 0.62, 1.7, hex('8f8a72'), { id: 6, gloss: 0.2 }); }
+  return q;
+}
 /** The faceplate, seen nearly edge-on where it is shut. */
 function plate(q: Clay, x: number, y: number, z: number) {
   q.slab(x, y, 2, 5.6, z, 3.4, 1.2, brass, { id: 3, gloss: 0.9 });
@@ -219,5 +264,5 @@ const tinted = (c: Rgb): Fill => cloth(c, dim(c, 1.5));
 
 export const pieces: Record<string, Clay> = {
   diverBody: body(), diverHelm: helm(), diverOpen: helm(true), diverVisor: visor(), diverArm0: arm(true), diverArm1: arm(false), diverLeg: leg(), diverBoot: boot(), diverBar: bar(),
-  diverHose: hose(), diverHoseEnd: hoseEnd(), diverLamp: lamp(), nipper0: nipper(0), nipper1: nipper(1), diverGrowth: growth(),
+  diverHose: hose(), diverHoseEnd: hoseEnd(), diverLamp: lamp(), nipper0: nipper(0), nipper1: nipper(1), diverGrowth: growth(), diverChest: chest(), diverFace: face(),
 };
