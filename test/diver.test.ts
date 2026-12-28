@@ -188,7 +188,7 @@ describe('no build is wasted on him', () => {
       // Only him: what reaches past him to the hose as well would hide what the upgrade does.
       g.foes = [f];
       for (let i = 0; i < 540; i++) {
-        Object.assign(p, { x: 800, y: 500, hp: 5 }); Object.assign(f, { x: weapon === 'rifle' ? 940 : 860, y: 500, a, hp: h.max, vx: 0, vy: 0 }); still(h);
+        Object.assign(p, { x: 800, y: 500, hp: 5 }); Object.assign(f, { x: weapon === 'rifle' ? 910 : 860, y: 500, a, hp: h.max, vx: 0, vy: 0 }); still(h);
         const swap = i % 120 === 118 || i % 120 === 119;
         if (g.arsenal.ammo < 8) g.arsenal.ammo = 8;
         g.update(STEP, { ...idle(), ax: 1, aim: 1, fire: !swap, swap });

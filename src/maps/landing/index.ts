@@ -70,7 +70,7 @@ export const landing: MapPack = {
       return smooth([a, ...mid, b], 14);
     };
     const yard = [-290, 290].map((x) => at('boatyard', x, -190)).sort((a, b) => a.x - b.x), dock = [-335, 335].map((x) => at('dock', x, -110)).sort((a, b) => a.x - b.x)[0];
-    const barge = [at('barge', 410, -70), at('barge', -410, -70)].sort((a, b) => b.x - a.x)[0];
+    const barge = [at('barge', 452, -70), at('barge', -452, -70)].sort((a, b) => b.x - a.x)[0];
     return [line(barge, yard[0]), line(yard[1], dock)];
   },
 };
