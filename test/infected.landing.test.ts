@@ -199,7 +199,7 @@ describe('on the river landing', () => {
       g.player.hp = 5;
       const before = new Set(g.foes);
       g.update(STEP, fighter(g));
-      for (const f of g.foes) if (!before.has(f) && !f.risen) { met.add(f.kind); expect(g.seen(f), `${f.kind} made in view`).toBe(false); }
+      for (const f of g.foes) if (!before.has(f) && !f.risen) { met.add(f.kind); expect(g.seen({ x: f.sx, y: f.sy }), `${f.kind} made in view`).toBe(false); }
       // Someone who can't be reached is somebody else's test.
       if (i % 30 === 0 && g.foes.length && i > 600) { const f = g.foes[i % g.foes.length]; if (g.seen(f)) g.damage(f, { n: 3, a: 0, zone: 'body', side: 0, blade: true }); }
       round = Math.max(round, g.round);
