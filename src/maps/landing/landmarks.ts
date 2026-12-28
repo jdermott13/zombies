@@ -231,7 +231,7 @@ export const chapel: Version[] = [
     p.above = (q) => {
       loft(q, -360, -90, 180, 214, [['e', 0, 100], ['s', 26, 84], ['w', -72, 64, true]]);
       q.floor(-487, -167, 78, 66).box('rail', -487, -200, 39, 2, 0, LOW).box('rail', -526, -167, 33, 2, UP, LOW);
-      q.lamp(-350, -90, 210); anchor(q, -292, -90);
+      q.lamp(-350, -90, 210).round('bell', -294, -7, 18, LOW); anchor(q, -292, -90);
     };
   },
   // The roof is gone. Only the tower still stands whole, at the far end.
@@ -246,7 +246,7 @@ export const chapel: Version[] = [
     p.above = (q) => {
       loft(q, 260, -70, 190, 214, [['w', 0, 100], ['s', -26, 84], ['e', -72, 64, true]]);
       q.floor(392, -147, 78, 66).box('rail', 392, -180, 39, 2, 0, LOW).box('rail', 431, -147, 33, 2, UP, LOW);
-      q.lamp(250, -70, 210); anchor(q, 190, -70);
+      q.lamp(250, -70, 210).round('bell', 189, 13, 18, LOW); anchor(q, 190, -70);
     };
   },
 ];

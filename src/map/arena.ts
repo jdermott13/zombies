@@ -29,6 +29,8 @@ export class Arena {
   private rising = false;
   /** Whether loose logs are up and can be walked on. */
   private afloat = false;
+  /** From 0 to 1. Above 0 the river can't be relied on to be deep water. */
+  ebb = 0;
 
   constructor(readonly map: WorldMap) {
     this.w = map.w;
@@ -98,6 +100,8 @@ export class Arena {
       this.cost[i] = c;
     }
   }
+  /** Works out these cells again, after the land under them has changed. */
+  rechart(cells: readonly number[]) { this.chart(cells); }
   private around(x: number, y: number) {
     return this.buckets[clamp(Math.floor(y / BUCKET), 0, Math.ceil(this.h / BUCKET) - 1) * this.bw + clamp(Math.floor(x / BUCKET), 0, this.bw - 1)];
   }

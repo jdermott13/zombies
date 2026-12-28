@@ -22,17 +22,17 @@ const FIGURES: Record<string, readonly (readonly P[])[]> = {
   3: [[[0.1, 0.2], [0.6, 0], [0.9, 0.4], [0.4, 0.9], [0.95, 1.4], [0.5, 2], [-0.1, 1.8]]], 4: [[[0.3, 0], [0.05, 1.1], [1.1, 1.05]], [[0.8, 0.4], [0.7, 2.2]]], 5: [[[0.9, 0], [0.25, 0.05], [0.15, 0.8], [0.8, 0.9], [0.85, 1.6], [0.4, 2], [-0.1, 1.8]]],
   6: [[[0.8, 0], [0.2, 0.8], [0.1, 1.6], [0.5, 2], [0.9, 1.5], [0.5, 1.1], [0.15, 1.5]]], 7: [[[0, 0.1], [1, 0], [0.4, 2]], [[0.2, 1.05], [0.95, 0.95]]], 8: [[[0.8, 0.3], [0.4, 0], [0.15, 0.4], [0.85, 1.4], [0.5, 2], [0.1, 1.5], [0.85, 0.35]]], 9: [[[0.85, 0.4], [0.4, 0.1], [0.1, 0.6], [0.5, 1], [0.85, 0.4], [0.6, 2.1]]],
 };
-const figures = (q: Clay, d: Dice, text: string, x: number, y: number, size: number, w = 0.42, c = INK) => [...text].forEach((ch, i) => FIGURES[ch]?.forEach((l) => pen(q, d, l.map(([u, v]): P => [x + (i * 1.5 + u + (2 - v) * 0.16) * size, y + v * size]), w, c)));
+export const figures = (q: Clay, d: Dice, text: string, x: number, y: number, size: number, w = 0.42, c = INK) => [...text].forEach((ch, i) => FIGURES[ch]?.forEach((l) => pen(q, d, l.map(([u, v]): P => [x + (i * 1.5 + u + (2 - v) * 0.16) * size, y + v * size]), w, c)));
 /** A scribbled mark. */
 const LOOP: readonly P[] = [[0, 1.1], [0.5, 0.2], [0.9, 0], [0.8, 0.8], [0.4, 1.5], [0.2, 1.1], [0.9, 0.7], [1.5, 0.9], [1.3, 1.5], [1.1, 1], [1.8, 0.8], [2.9, 0.95], [2.2, 1.7], [0.3, 1.9]];
-const sign = (q: Clay, d: Dice, x: number, y: number, size: number, w = 0.42, c = INK) => {
+export const sign = (q: Clay, d: Dice, x: number, y: number, size: number, w = 0.42, c = INK) => {
   const g = (i: number) => LOOP[clamp(i, 0, LOOP.length - 1)], out: P[] = [];
   for (let i = 0; i + 1 < LOOP.length; i++) for (let k = 0; k < 6; k++) { const t = k / 6, m = [0, 1].map((e) => 0.5 * (2 * g(i)[e] + (g(i + 1)[e] - g(i - 1)[e]) * t + (2 * g(i - 1)[e] - 5 * g(i)[e] + 4 * g(i + 1)[e] - g(i + 2)[e]) * t * t + (3 * g(i)[e] - g(i - 1)[e] - 3 * g(i + 1)[e] + g(i + 2)[e]) * t ** 3)); out.push([x + m[0] * size, y + m[1] * size]); }
   pen(q, d, out, w, c);
 };
 /** Block capitals off a printing press, three wide and five high. */
-const PRINT: Record<string, string> = { A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', L: '100100100100111', M: '101111111101101', N: '110101101101101', O: '111101101101111', R: '110101110101101', S: '011100010001110', T: '111010010010010', U: '101101101101111', W: '101101111111101', 1: '010110010010111', 6: '011100111101111' };
-const print = (q: Clay, text: string, x0: number, y0: number, size: number, c: Rgb, much = 0.85) => q.paint((x, y, was) => {
+const PRINT: Record<string, string> = { A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', K: '101101110101101', L: '100100100100111', M: '101111111101101', N: '110101101101101', O: '111101101101111', R: '110101110101101', S: '011100010001110', T: '111010010010010', U: '101101101101111', W: '101101111111101', P: '110101110100100', X: '101101010101101', Y: '101101010010010', Z: '111001010100111', V: '101101101101010', 1: '010110010010111', 6: '011100111101111' };
+export const print = (q: Clay, text: string, x0: number, y0: number, size: number, c: Rgb, much = 0.85) => q.paint((x, y, was) => {
   const n = Math.floor((x - x0) / size / 4), u = Math.floor((x - x0) / size - n * 4), v = Math.floor((y - y0) / size), g = PRINT[text[n] ?? ''];
   return g && u >= 0 && u < 3 && v >= 0 && v < 5 && g[v * 3 + u] === '1' ? mix(was, c, much * (0.6 + 0.4 * smooth(0.3, 0.5, fbm(x * 1.1, y * 1.1)))) : undefined;
 }, [x0, y0, x0 + text.length * size * 4, y0 + size * 5]);
