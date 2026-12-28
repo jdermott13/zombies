@@ -107,7 +107,9 @@ function drawUpper(root: Frame, f: Foe, rig: DiverRig, dead: number) {
   const free = back({ x: rig.left.x, y: rig.left.y }), other = along(BAR.other), left = { x: mix(free.x, other.x, held), y: mix(free.y, other.y, held) };
   // The claw end scrapes along the ground until he lifts it.
   const mid = along(0), high = mix(6, 24, held);
-  if (dead < 0.2) top.put('diverBar', mid.x, mid.y, high, { rot: a, sx: BAR.size, gloss: 0.9 });
+  // It falls where he was holding it.
+  if (!dead) top.put('diverBar', mid.x, mid.y, high, { rot: a, sx: BAR.size, gloss: 0.9 });
+  else root.put('diverBar', rig.right.x - Math.cos(rig.tool.x) * BAR.grip * BAR.size, rig.right.y - Math.sin(rig.tool.x) * BAR.grip * BAR.size + 6 * dead, mix(high, 1, Math.min(1, dead * 2)), { rot: rig.tool.x, sx: BAR.size });
   [left, right].forEach((hand, i) => {
     const side = i ? 1 : -1, sh = ROOT[i], to = { x: mix(hand.x, i ? 26 : -8, dead), y: mix(hand.y, side * (i ? 34 : 46), dead), }, far = Math.hypot(to.x - sh.x, to.y - sh.y), most = ARM[0] + ARM[1] - 0.6;
     if (far > most) { to.x = sh.x + (to.x - sh.x) * most / far; to.y = sh.y + (to.y - sh.y) * most / far; }
@@ -116,10 +118,12 @@ function drawUpper(root: Frame, f: Foe, rig: DiverRig, dead: number) {
   });
   const swell = 1 + 0.012 * Math.sin(rig.time * 1.9) + (h.move === 'breath' && h.phase === 'tell' ? 0.07 * ease((h.coil - 0.5) * 2) : 0);
   top.put('diverBody', 0, 0, mix(12, 3, dead), { sx: swell });
-  for (let i = 0; i < Math.min(3, h.visit); i++) top.put('diverGrowth', -4 - i * 3, i % 2 ? 6 : -5, 24 + i, { rot: i * 1.9, sx: 1 + i * 0.05, flip: i % 2 === 1 });
+  // Each time he comes back, more has closed over him.
+  for (let i = 0; i < Math.min(3, h.visit); i++) top.put('diverGrowth', -3 - i * 3, i % 2 ? 3 : -2, mix(23 + i, 6, dead), { rot: i * 0.24, sx: 0.92 + i * 0.12, flip: i % 2 === 1 });
   if (dead < 1) top.put('diverLamp', 20 - dead * 3, 13, 20, { rot: -0.2, sx: 0.85, tall: 1 });
   const nod = rig.head.x + dead * 0.9;
   top.put(rig.bare || dead > 0.3 ? 'diverOpen' : 'diverHelm', NECK.x + rig.sag.x * 5 + dead * 14, NECK.y + rig.head.x * 3 + dead * 7, mix(28, 5, dead), { rot: nod, sx: 0.96 });
+  if (h.visit) top.put('diverGrowth', NECK.x - 5 + rig.sag.x * 5 + dead * 14, NECK.y - 5 + rig.head.x * 3 + dead * 7, mix(37, 12, dead), { rot: nod + 0.7, sx: 0.3 + 0.07 * Math.min(3, h.visit) });
 }
 export function drawDiver(gfx: Renderer, x: number, y: number, f: Foe, rig: DiverRig, tint: Tint) {
   const root = new Frame(gfx, x, y, f.a, tint, BIG);
@@ -130,7 +134,6 @@ export function drawDiver(gfx: Renderer, x: number, y: number, f: Foe, rig: Dive
 export function drawDeadDiver(gfx: Renderer, x: number, y: number, f: Foe, rig: DiverRig, a: number, flat: number, tint: Tint) {
   const k = ease(flat), root = new Frame(gfx, x, y, a, tint, BIG);
   drawLegs(root, f, rig, k);
-  if (k > 0.2) root.put('diverBar', 8, 52, 1, { rot: 0.35, sx: BAR.size });
   drawUpper(root, f, rig, k);
 }
 
