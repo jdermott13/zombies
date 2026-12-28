@@ -2,6 +2,7 @@ import type { Sound } from '../core/audio';
 import { Rng, clamp } from '../core/math';
 import type { Game } from './game';
 import type { Canvas, Part } from './parts';
+import type { Paint } from '../map/world';
 
 /** Seconds between one strike and the next, how long its thunder takes to arrive, and how long it rolls. */
 export const STRIKE = { every: [15, 30], after: [0.7, 2.2], rolls: [4, 5.5] } as const;
@@ -47,7 +48,9 @@ export class Storm implements Part {
   private readonly slant: number;
   /** How far rain and thunder have drawn back to let a warning through. */
   private hush = 0;
+  /** From 0 to 1, how far inside he is by the sound of the rain, and where that is heading. */
   private indoors = 0;
+  private inward = 0;
   private look = 0;
   /** The game's clock when last drawn, and the real time it last moved. */
   private seen = { time: -1, at: 0 };
@@ -78,13 +81,22 @@ export class Storm implements Part {
   }
   /** Whether anyone is about to attack. */
   private get warned() { return this.g.parts.some((q) => q.warns?.()) || this.g.foes.some((f) => !f.prop && (f.windup > 0 || f.lunge > 0 || (f.boss?.coil ?? 0) > 0 || !!f.elite?.calling)); }
+  /** How much of what is round a spot has a roof over it, from 0 to 1. It changes little by little on the way through a door. */
   private covered(x: number, y: number) {
-    return this.roofs.some((p) => { const c = Math.cos(p.a), s = Math.sin(p.a), dx = x - p.x, dy = y - p.y; return Math.abs(dx * c + dy * s) < p.hw + 6 && Math.abs(dy * c - dx * s) < p.hh + 2; });
+    const near = this.roofs.filter((p) => Math.hypot(p.x - x, p.y - y) < Math.hypot(p.hw, p.hh) + 90);
+    if (!near.length) return 0;
+    let n = Number(this.under(near, x, y));
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 4 + (i > 7 ? 0.39 : 0), d = i > 7 ? 80 : 42; n += Number(this.under(near, x + Math.cos(a) * d, y + Math.sin(a) * d)); }
+    return ease((n / 17 - 0.1) / 0.6);
+  }
+  private under(roofs: readonly Paint[], x: number, y: number) {
+    return roofs.some((p) => { const c = Math.cos(p.a), s = Math.sin(p.a), dx = x - p.x, dy = y - p.y; return Math.abs(dx * c + dy * s) < p.hw + 6 && Math.abs(dy * c - dx * s) < p.hh + 2; });
   }
   sounds(sound: Sound, dt: number) {
     if (!this.on) return;
     const { g } = this;
-    if ((this.look -= dt) <= 0) { this.look = 0.2; this.indoors = Number(g.below || this.covered(g.player.x, g.player.y)); }
+    if ((this.look -= dt) <= 0) { this.look = 0.1; this.inward = g.below ? 1 : this.covered(g.player.x, g.player.y); }
+    this.indoors += (this.inward - this.indoors) * Math.min(1, dt * 3.5);
     this.hush = this.warned ? Math.min(1, this.hush + dt / 0.06) : Math.max(0, this.hush - dt / 0.7);
     const s = this.strike, late = s ? s.age - s.after : -1;
     sound.weather({ rain: g.below ? 0 : this.rain, thunder: this.thunder, crack: s && late >= 0 && late < 0.5 ? Math.exp(-late * 9) * clamp(1.5 - s.after * 0.5, 0.3, 1) : 0, indoors: this.indoors, hush: this.hush });

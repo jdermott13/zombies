@@ -140,7 +140,7 @@ export class Sound {
     to(sky.roof, 0.36 * rain * indoors * back, 0.05);
     to(sky.roll, 1.15 * thunder * low, 0.03);
     to(sky.crack, 0.34 * crack * low, 0.008);
-    sky.tone.frequency.setTargetAtTime(indoors ? 1500 : 6500, t, 0.12);
+    sky.tone.frequency.setTargetAtTime(6500 * (1500 / 6500) ** indoors, t, 0.05);
     this.din = { k: Math.min(1, 0.55 * rain + 0.5 * thunder), until: t + 0.3 };
   }
   /** Weather has its own way out, past the part that evens out the rest, so thunder never pushes other sounds down. */

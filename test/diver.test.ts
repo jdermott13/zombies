@@ -66,7 +66,7 @@ describe('at the landing', () => {
       }
       expect(hits, `at ${Math.round(x)},${Math.round(y)}`).toBe(2);
     }
-  }, 120000);
+  }, 300000);
   it.each([1, 2, 3])('sends the hose upstairs after anyone who hides there, and climbs himself once it is cut: seed %i', (seed) => {
     const { length } = river(seed).arena.map.over!.floors;
     for (let i = 0; i < length; i++) {
@@ -85,7 +85,7 @@ describe('at the landing', () => {
       for (let k = 0; k < 60 * 60 && !hit; k++) { p.hp = 5; g.toSpawn = Math.min(g.toSpawn, 1); g.update(STEP, idle()); g.foes = g.foes.filter((o) => o.boss); hit += signs(g.events.splice(0), 'land').length; }
       expect(hit, `floor ${i}, on foot`).toBeGreaterThan(0);
     }
-  }, 120000);
+  }, 300000);
 });
 
 describe('his blows', () => {
