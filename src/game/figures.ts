@@ -263,7 +263,7 @@ export function drawPlayer(gfx: Renderer, x: number, y: number, p: PlayerState, 
 }
 
 // --- people, and what each kind of infection has made of them ---
-export type Person = Exclude<Kind, 'hound' | 'haul'>;
+export type Person = Exclude<Kind, 'hound' | 'heron' | 'rat' | 'haul' | 'diver'>;
 interface Build {
   body: Art; chest: Art; head: Art; face: Art; arm: Art; thigh: Art; foot: Art; loose: Art; legs: readonly Art[]; oneLeg: readonly Art[]; noLegs: Art;
   size: number; /** How far each foot turns out. */ turnOut: readonly [number, number]; /** Half the width across its shoulders. */ broad: number;
@@ -282,6 +282,18 @@ export const BUILDS: Record<Person, Build> = {
   listener: {
     body: 'lsBody', chest: 'lsChest', head: 'lsHead', face: 'lsFace', arm: 'lsArm', thigh: 'lsThigh', foot: 'lsFoot', loose: 'lsLeg', legs: ['lsLegs0', 'lsLegs1'], oneLeg: ['lsOneLeg'], noLegs: 'lsNoLegs',
     size: SIZE * 1.1, turnOut: [0.2, 0.3], broad: 14.5, bloom: { on: 'head', x: 2, y: 0, size: 0.86 },
+  },
+  drowned: {
+    body: 'dwBody', chest: 'dwChest', head: 'dwHead', face: 'dwFace', arm: 'dwArm', thigh: 'dwThigh', foot: 'dwFoot', loose: 'dwLeg', legs: ['dwLegs0', 'dwLegs1'], oneLeg: ['dwOneLeg'], noLegs: 'dwNoLegs',
+    size: SIZE * 1.02, turnOut: [0.3, 0.24], broad: 14.5, bloom: { on: 'body', x: -4, y: 5, size: 0.86 },
+  },
+  hooker: {
+    body: 'hkBody', chest: 'hkChest', head: 'hkHead', face: 'hkFace', arm: 'hkArm', thigh: 'hkThigh', foot: 'hkBoot', loose: 'hkLeg', legs: ['hkLegs0', 'hkLegs1'], oneLeg: ['hkOneLeg'], noLegs: 'hkNoLegs',
+    size: SIZE * 1.1, turnOut: [0.34, 0.34], broad: 15.5, bloom: { on: 'body', x: 2, y: 15, size: 0.8 },
+  },
+  bloat: {
+    body: 'blBody', chest: 'blChest', head: 'blHead', face: 'blFace', arm: 'blArm', thigh: 'blThigh', foot: 'blBoot', loose: 'blLeg', legs: ['blLegs0', 'blLegs1'], oneLeg: ['blOneLeg'], noLegs: 'blNoLegs',
+    size: SIZE * 1.1, turnOut: [0.5, 0.5], broad: 18, bloom: { on: 'body', x: -7, y: 1, size: 1.15 },
   },
 };
 
@@ -305,7 +317,7 @@ function lower(f: Frame, b: Build, x: number, y: number, z: number, left: boolea
 }
 export interface Parts { arms: readonly [boolean, boolean]; legs: readonly [boolean, boolean]; head: boolean }
 /** `flat` runs from 0, still folding up, to 1, at rest. */
-export function drawLying(gfx: Renderer, x: number, y: number, kind: Person, lay: Lay, flat: number, has: Parts, tint: Tint) {
+export function drawLying(gfx: Renderer, x: number, y: number, kind: Person, lay: Lay, flat: number, has: Parts, tint: Tint, torso: { art?: Art; size: number } = { size: 1 }) {
   const k = mix(0.5, 1, ease(flat)), late = ease(flat * 1.15 - 0.15), z = (1 - ease(flat)) * 9, pose = POSES[lay.pose % POSES.length], b = BUILDS[kind];
   // Feet stay about where they stood, and the body lengthens away from them.
   const f = new Frame(gfx, x + Math.cos(lay.a) * 13, y + Math.sin(lay.a) * 13, lay.a, tint, b.size), px = (v: number) => (v + 48) * k - 48;
@@ -317,7 +329,7 @@ export function drawLying(gfx: Renderer, x: number, y: number, kind: Person, lay
     if (!has.arms[own(side)]) { f.put('stub', s.x, side * 17, 2, { rot: side * 1.3, sx: 1.15 }); continue; }
     f.limb(b.arm, s, outward(s, h, ARM, side), h, [-21, 15], 0.8 + z, side < 0 !== lay.up);
   }
-  if (lay.up) f.put(b.chest, px(0), 0, 1.5 + z, { sx: k, sy: 1 }); else f.put(b.body, px(2), 0, 1 + z, { sx: k, sy: 1, tall: 0.8 });
+  if (lay.up || torso.art) f.put(torso.art ?? b.chest, px(0), 0, 1.5 + z, { sx: k * torso.size, sy: torso.size }); else f.put(b.body, px(2), 0, 1 + z, { sx: k * torso.size, sy: torso.size, tall: 0.8 });
   const head = lay.up ? 20 : 15;
   if (!has.head) f.put('stub', px(head - 4), 0, 4 + z, { sx: 1.1 });
   else f.put(lay.up ? b.face : b.head, px(head) , pose.nod * 4, 2.5 + z, { rot: pose.nod * late });
@@ -325,7 +337,7 @@ export function drawLying(gfx: Renderer, x: number, y: number, kind: Person, lay
 
 // --- infected ---
 /** What a body is doing, worked out from the rules, before it is smoothed. */
-export interface Doing { coil: number; leap: boolean; reel: number; /** Below 0 drawing breath to call the others, 1 letting it out. */ call: number }
+export interface Doing { coil: number; leap: boolean; reel: number; /** Below 0 drawing breath to call the others, 1 letting it out. */ call: number; /** Where its hands go, when what it is doing decides that. The left comes first. */ hands?: readonly [Pt, Pt] }
 export const DEAD: Tint = [0.74, 0.74, 0.74];
 /** Where someone's hands want to be, and how their weight sits, while they are not attacking. `i` is 0 for the left. */
 interface Carriage { hands: [Pt, Pt]; sway: Pt; twist: number; nod: number }
@@ -358,6 +370,23 @@ const GAITS: Record<Person, Gait> = {
       sway: { x: sure * 7 + (r.lift + l.lift) * 0.8, y: (l.lift - r.lift) * 1.8 }, twist: (r.x - l.x) * -0.006 + cock * 0.05 * (1 - sure), nod: cock * 0.42 * (1 - sure),
     };
   },
+  // Full of water. The weight goes over late, drags the arms after it and rolls the head from one shoulder to the other.
+  drowned: ({ time }, { trait, step }, l, r) => {
+    const surge = Math.max(0, Math.sin(step * 0.9 + trait * 6));
+    return {
+      hands: [{ x: 15 + surge * 9 - l.x * 0.2, y: -18 - Math.sin(time * 1.3 + trait * 9) * 3 }, { x: 12 + surge * 10 - r.x * 0.2, y: 19 + Math.sin(time * 1.1 + trait * 5) * 3 }],
+      sway: { x: surge * 5 - 1, y: l.lift * 3.6 - r.lift * 3.2 }, twist: (r.x - l.x) * -0.009 + Math.sin(time * 0.8 + trait * 30) * 0.08, nod: Math.sin(time * 0.95 + trait * 18) * 0.45,
+    };
+  },
+  // Feet wide and weight low, the way anyone walks who has spent his life on wet decks.
+  hooker: ({ time }, { trait }, l, r) => ({
+    hands: [{ x: 16, y: -13 }, { x: 19, y: 18 }], sway: { x: 1.5, y: l.lift * 2.8 - r.lift * 2.8 }, twist: (r.x - l.x) * -0.006 + 0.06, nod: Math.sin(time * 0.9 + trait * 22) * 0.2,
+  }),
+  // It waddles. The belly goes first, swings to whichever side is down, and holds both arms off it.
+  bloat: ({ time }, { trait }, l, r) => ({
+    hands: [{ x: 14 - l.x * 0.25, y: -30 - l.lift * 2 }, { x: 14 - r.x * 0.25, y: 30 + r.lift * 2 }],
+    sway: { x: (l.lift + r.lift) * 1.6, y: l.lift * 5 - r.lift * 5 }, twist: (r.lift - l.lift) * 0.13, nod: Math.sin(time * 0.7 + trait * 15) * 0.16,
+  }),
 };
 /** The smooth body of one infected person. */
 export class PersonRig {
@@ -373,7 +402,7 @@ export class PersonRig {
   private haste = new Spring(0);
   time = 0;
   private facing: number | undefined;
-  constructor(readonly kind: Person) { this.walk = new Walker([{ x: 0, y: -9, group: 0, drag: kind === 'shambler' ? 1.45 : 1 }, { x: kind === 'shambler' ? 3 : 0, y: kind === 'runner' ? 7 : 8, group: 1 }]); }
+  constructor(readonly kind: Person) { this.walk = new Walker([{ x: 0, y: -9, group: 0, drag: kind === 'shambler' ? 1.45 : 1 }, { x: kind === 'shambler' ? 3 : 0, y: kind === 'runner' ? 7 : 8, group: 1 }].map((q) => kind === 'bloat' || kind === 'hooker' ? { ...q, y: q.y * 1.3 } : q)); }
   /** 0 standing about, 1 running flat out. */
   get rush() { return clamp(this.haste.x, 0, 1); }
   update(dt: number, f: Foe, now: Doing) {
@@ -396,25 +425,33 @@ export class PersonRig {
       // Curls round the breath, then flings its arms back and wide as it comes out.
       x = mix(x, 17, gasp); y = mix(y, side * 5, gasp);
       x = mix(x, -7, out) + Math.sin(this.time * 37 + i * 2) * out; y = mix(y, side * (broad + 18), out);
+      if (now.hands && !f.crawling) ({ x, y } = now.hands[i]);
       x = mix(x, 3, hurt * 0.8); y = mix(y, side * 30, hurt * 0.8);
-      this.hands[i].to({ x, y }, dt, now.leap ? 40 : w > 0.1 || call ? 18 : this.kind === 'shambler' ? 10 : mix(9, 26, this.rush), 0.72);
+      this.hands[i].to({ x, y }, dt, now.hands ? 26 : now.leap ? 40 : w > 0.1 || call ? 18 : this.kind === 'shambler' ? 10 : mix(9, 26, this.rush), 0.72);
     }
   }
 }
 /** A point of light on a body: an eye that catches what light there is, or a small fungus that makes its own. */
+/** Every kind that gives itself away with a few small lights. */
+export type Glowing = Person | 'hound' | 'heron' | 'rat';
 export interface Glint { eye: boolean; on: 'head' | 'body'; x: number; y: number; size: number }
 const eye = (x: number, y: number, size = 0.95): Glint => ({ eye: true, on: 'head', x, y, size });
 const cap = (on: Glint['on'], x: number, y: number, size: number): Glint => ({ eye: false, on, x, y, size });
 /** All that gives an infected away in the dark. Keep these few and small: the body itself must stay unseen. */
-export const GLINTS: Record<Person | 'hound', readonly Glint[]> = {
+export const GLINTS: Record<Glowing, readonly Glint[]> = {
   shambler: [eye(8, -2.3), eye(8, 2.3), cap('body', -5, 5, 1.15), cap('body', -7.5, 2.5, 0.7)],
   runner: [eye(8, -2.2), eye(8, 2.2), cap('body', -6, -3, 0.75)],
   hound: [eye(2.5, -3.2), eye(2.5, 3.2)],
+  heron: [eye(-4.8, -3, 0.9), eye(-4.8, 3, 0.9), cap('body', -4, 7.4, 1.1)],
+  rat: [eye(2, -2, 0.5), eye(2, 2, 0.5)],
   // Blind, with nothing left where its eyes were.
   listener: [cap('head', 3, -3, 1.2), cap('head', -1, 2.5, 0.8), cap('body', -8, -4, 0.7)],
+  drowned: [eye(8.2, -2.2), eye(8.2, 2.2), cap('body', -6, 6, 1)],
+  hooker: [eye(9, -2.3), eye(9, 2.3), cap('body', 4, 17, 1.1)],
+  bloat: [eye(8.8, -2.4, 0.85), eye(8.8, 2.4, 0.85), cap('body', -14, 9, 1), cap('body', 0, -14, 0.8)],
 };
 /** Which of them this one has. Some of the dead have only one good eye. */
-export const glints = (kind: Person | 'hound', trait: number) => {
+export const glints = (kind: Glowing, trait: number) => {
   const one = kind === 'shambler' ? trait < 0.6 : kind === 'runner' && trait < 0.25, lost = Math.floor(trait * 997) % 2;
   return GLINTS[kind].filter((g, i) => !(one && g.eye && i === lost));
 };
@@ -425,7 +462,7 @@ export const shine = (g: Glint, trait: number, time: number) => {
   return clamp(Math.abs(t - 0.12) / 0.05 - 1, 0, 1);
 };
 const EYE = [1, 0.8, 0.34] as const, FUNGUS = [0.42, 1, 0.76] as const;
-function shineOut(gfx: Renderer, kind: Person | 'hound', trait: number, time: number, on: Glint['on'], f: Frame, z: number, dim: number) {
+export function shineOut(gfx: Renderer, kind: Glowing, trait: number, time: number, on: Glint['on'], f: Frame, z: number, dim: number) {
   for (const g of glints(kind, trait)) {
     const k = shine(g, trait, time) * dim;
     if (g.on !== on || k < 0.05) continue;

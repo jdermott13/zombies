@@ -53,7 +53,7 @@ export class Trophies implements Part {
   // --- rules ---
   update() {
     const { g } = this;
-    for (const f of this.bosses) if (!g.foes.includes(f)) this.carcasses.push({ x: f.x, y: f.y, boss: f.kind });
+    for (const f of this.bosses) if (!g.foes.includes(f) && trophiesOf(f.kind).length) this.carcasses.push({ x: f.x, y: f.y, boss: f.kind });
     this.bosses = g.foes.filter((f) => f.boss);
   }
   private get at() { const p = this.g.player; return this.carcasses.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < REACH); }

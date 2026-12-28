@@ -9,8 +9,9 @@ import { Arsenal } from './arsenal';
 import { Shop } from './shop';
 import { terms, type ContractId } from './contracts';
 import { PARTS, type Part, type Use } from './parts';
-import { INFECTED, bossRound, canStart, connects, type Kind } from './infected';
+import { CROWD, INFECTED, bossRound, canStart, connects, type Kind } from './infected';
 import type { HaulSign, Job, Move } from './boss';
+import type { DiverMove, DiverSign } from './diver';
 import { ELITE_PAY, HASTENED, promote, type Elite } from './elites';
 
 /** Everything the player is asking for this step. Keeps the rules free of touch code, so they can be tested alone. */
@@ -38,9 +39,12 @@ export type Event =
   | { t: 'open'; gate: Gate }
   | { t: 'round'; n: number }
   | { t: 'haul'; what: HaulSign; move: Move; job?: Job; x: number; y: number; a: number }
+  | { t: 'diver'; what: DiverSign; move: DiverMove; x: number; y: number; a: number }
   | { t: 'elite'; what: 'howl' | 'shriek'; x: number; y: number; kind: Kind }
   /** Something stuffed or wooden was struck. */
   | { t: 'thud'; x: number; y: number; a: number; heavy: boolean }
+  /** A dead body going off. */
+  | { t: 'burst'; x: number; y: number }
   /** The player has just come out on another floor of the map. */
   | { t: 'floor' }
   | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };
@@ -69,10 +73,14 @@ export interface Foe {
 export interface Boss {
   /** 0 to 1 through the warning before a blow. */
   readonly coil: number;
+  /** Uses stairs. One too large for them doesn't. */
+  readonly climbs?: boolean;
+  /** Tied to where it came from, so it is never set down somewhere else to save time. */
+  readonly tied?: boolean;
   update(f: Foe, g: Game, dt: number): void;
   struck(f: Foe, g: Game, hit: Hit): void;
 }
-export interface Prop { update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
+export interface Prop { /** Part of a boss, so a swing that lands on it counts as landing on him. */ boss?: boolean; update(f: Foe, g: Game, dt: number): void; struck(f: Foe, g: Game, hit: Hit): void }
 const CLEAN = { burn: 0, heat: 0, scorch: 0, bleed: 0, barbs: 0, rot: 0, hooked: 0, ache: 0 };
 export interface Hit {
   n: number; a: number; zone: Limb | 'body'; side: number; blade: boolean; push?: number;
@@ -345,6 +353,8 @@ export class Game {
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.boss) { f.boss.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
+    const { limb } = INFECTED[f.kind];
+    if (limb && zone !== 'head') zone = zone === 'body' ? zone : limb;
     f.hp -= spare && (f.windup > 0 || f.lunge > 0) ? Math.min(n, f.hp - 0.1) : n;
     if (!dot) {
       f.flash = 0.09;
@@ -380,9 +390,10 @@ export class Game {
   kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
     this.kills++;
-    if (!f.risen) this.scrip += SCRIP.kill * this.terms.pay + (f.elite ? ELITE_PAY : 0);
+    const def = INFECTED[f.kind];
+    if (!f.risen) this.scrip += SCRIP.kill * (def.worth ?? 1) * this.terms.pay + (f.elite ? ELITE_PAY : 0);
     this.arsenal.killed(f, blade);
-    if (this.rng.chance(BANDAGE)) this.bandages.push({ x: f.x, y: f.y });
+    if (this.rng.chance(BANDAGE * (def.worth ?? 1))) this.bandages.push({ x: f.x, y: f.y });
     // The body goes down into the ones beside it, so a kill from the swing itself opens a gap. Attacks already under way still come.
     const held = this.arsenal.bladeGear;
     if (gap) for (const o of this.foes) {
@@ -392,9 +403,10 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !f.boss && !f.risen && f.burn + f.scorch <= 0;
+    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !def.stays && !f.boss && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
+    def.fallen?.(f, this);
   }
   private raise(k: Corpse) {
     if (this.foes.length >= MAX_ALIVE) { k.rise = 2; return; }
@@ -429,8 +441,10 @@ export class Game {
     if (f.boss) { f.boss.update(f, this, dt); return; }
     if (f.haste) f.haste = Math.max(0, f.haste - dt);
     if (f.elite?.update(f, this, dt)) return;
-    let want = { a: f.a, speed: 0 };
+    const own = def.act?.(f, this, dt);
+    let want = own ?? { a: f.a, speed: 0 };
     if (f.stagger > 0) f.stagger -= dt;
+    else if (own) { /* Its own mind has seen to everything. */ }
     else if (f.windup > 0) {
       if ((f.windup -= dt) <= 0) {
         f.cool = 0.8;
@@ -448,7 +462,7 @@ export class Game {
       }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
-    if (f.lunge > 0) {
+    if (f.lunge > 0 && !own) {
       f.vx = Math.cos(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.vy = Math.sin(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.x += f.vx * dt;
@@ -480,7 +494,7 @@ export class Game {
     f.x += f.vx * dt * footing;
     f.y += f.vy * dt * footing;
     if (speed > 1) f.a = turn(f.a, want.a, dt * 7);
-    else if (f.windup > 0) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
+    else if (f.windup > 0 && !own) f.a = turn(f.a, Math.atan2(p.y - f.y, p.x - f.x), dt * 9);
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
     // Going nowhere for a while means it is wedged behind something, so it clambers over.
     if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || Math.hypot(f.x - p.x, f.y - p.y) < 90) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
@@ -490,7 +504,7 @@ export class Game {
     for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {
       const a = this.foes[i], b = this.foes[j], dx = b.x - a.x, dy = b.y - a.y, min = INFECTED[a.kind].radius + INFECTED[b.kind].radius;
       const d = Math.hypot(dx, dy);
-      if (d >= min || d === 0) continue;
+      if (d >= min || d === 0 || a.prop?.boss || b.prop?.boss) continue;
       const m = (min - d) * 0.25 / d;
       // The boss shoulders everyone else aside.
       if (a.boss || b.boss) { const k = m * (a.boss ? 2 : -2), o = a.boss ? b : a; o.x += dx * k; o.y += dy * k; continue; }
@@ -548,19 +562,29 @@ export class Game {
   }
   spawn(only?: Kind) {
     const { rng } = this;
-    const kinds = (Object.keys(INFECTED) as Kind[])
-      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round))
+    const kinds = (this.arena.map.cast?.crowd ?? CROWD)
+      .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round) && (!INFECTED[k].pack || this.foes.length + INFECTED[k].pack!.size <= MAX_ALIVE))
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
-    const at = this.hidden(def.radius);
+    const at = def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
-      this.foes.push({
-        kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
-        arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
-      });
-      promote(this.foes[this.foes.length - 1], this);
-      this.toSpawn--;
+      this.add(kind, at);
+      for (let i = 1; i < size; i++) {
+        // Spread about, but never so far that one of them would be made in view.
+        const by = { x: at.x + rng.range(-20, 20), y: at.y + rng.range(-20, 20) };
+        this.arena.push(by, def.radius, true);
+        this.add(kind, this.seen(by) ? { ...at } : by);
+      }
+      this.toSpawn = Math.max(0, this.toSpawn - cost);
     }
+  }
+  private add(kind: Kind, at: Pt) {
+    const { rng } = this, def = INFECTED[kind];
+    this.foes.push({
+      kind, ...at, vx: 0, vy: 0, a: rng.range(0, TAU), hp: def.hp * (1 + Math.max(0, this.round - 4) * 0.06), step: rng.range(0, 9), trait: rng.next(),
+      arms: [true, true], legs: [true, true], crawling: false, flash: 0, stagger: 0, windup: 0, lunge: 0, swipe: 0, cool: 0, risen: false, mode: 0, clock: rng.range(0.2, 1.5), tx: 0, ty: 0, sx: 0, sy: 0, stuck: 0, ...CLEAN,
+    });
+    if (!def.plain) promote(this.foes[this.foes.length - 1], this);
   }
   /** Whether the player is under the map rather than on it. */
   get below() { const { below } = this.arena.map; return !!below && this.player.y > below.y; }
@@ -601,7 +625,7 @@ export class Game {
   get ending() { return this.toSpawn === 0 && this.foes.length <= 4; }
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
-    if (f.prop || f.climb !== undefined || this.seen(f)) return;
+    if (f.prop || f.boss?.tied || f.climb !== undefined || this.seen(f)) return;
     const far = this.arena.steps(f.x, f.y), here = this.ground(f), p = this.ground(this.player);
     if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(here.x - p.x, here.y - p.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);

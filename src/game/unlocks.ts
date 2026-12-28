@@ -129,7 +129,7 @@ export class Watcher {
       else if (e.t === 'clear') { if (this.bare && g.arsenal.tally.shots === this.shots) run.bladeRound = true; }
       else if (e.t === 'sever') { if (e.limb !== 'head') feats.limbs++; }
       else if (e.t === 'open') { if (!g.arena.gates.length) run.allPaths = true; }
-      else if (e.t === 'haul') { if (e.what === 'fall') run.boss = true; }
+      else if (e.t === 'haul' || e.t === 'diver') { if (e.what === 'fall') run.boss = true; }
       else if (e.t === 'escape') {
         run.escaped = true;
         run.healed = g.shop.aided > 0;
