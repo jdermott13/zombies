@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIVES, LASH, diver, type DiverMove } from '../src/game/diver';
+import { DIVES, LASH, diver, surface, type DiverMove } from '../src/game/diver';
 import { DiverRig } from '../src/game/diverview';
 import { idle, type Event, type Foe, type Game } from '../src/game/game';
 import { BLADES, GUNS, type BladeId, type GunId } from '../src/game/gear';
@@ -19,6 +19,20 @@ describe('when the Diver comes', () => {
       expect(g.seen(f)).toBe(false);
       expect(g.arena.deep(f.x, f.y)).toBe(true);
       for (let i = 0; i < 200; i++) { g.player.hp = 5; g.update(STEP, idle()); expect(g.foes.filter((o) => o.boss).length).toBe(1); }
+    }
+  }, 60000);
+  it('needs no deep water: without any he comes from out of view on foot, and still gets there', () => {
+    for (const seed of [1, 2]) {
+      const g = river(seed), { terrain } = g.arena.map;
+      for (let i = 0; i < terrain!.hard.length; i++) terrain!.hard[i] = Math.max(terrain!.hard[i], 40);
+      g.arena.setBlocks(g.arena.map.blocks);
+      g.solo = true;
+      g.round = 10;
+      expect(surface(g)).toBe(true);
+      expect(g.seen(him(g))).toBe(false);
+      let hits = 0;
+      for (let i = 0; i < 90 * 60 && !hits; i++) { g.player.hp = 5; g.update(STEP, idle()); hits += signs(g.events.splice(0), 'land').length; }
+      expect(hits, `seed ${seed}`).toBeGreaterThan(0);
     }
   }, 60000);
   it('comes back tougher and quicker each time', () => {
