@@ -2,6 +2,7 @@ import type { Sound } from '../core/audio';
 import type { Light, Renderer } from '../core/renderer';
 import { After } from './after';
 import { Clues } from './clues';
+import { Ebb } from './ebb';
 import { truck } from './escape';
 import type { Frame } from './figures';
 import type { Event, Game } from './game';
@@ -49,6 +50,7 @@ export interface Part {
 export const PARTS: ((g: Game) => Part)[] = [
   (g) => new Clues(g),
   (g) => new After(g),
+  (g) => new Ebb(g),
   truck,
   haulPart,
   diverPart,

@@ -7,7 +7,7 @@ const TAU = Math.PI * 2;
 const PAPER = hex('b9a77e'), INK = hex('2b211a'), BRASS = hex('a8853f');
 const brass: Fill = (x, y, t) => dim(mix(BRASS, hex('4d4a2c'), smooth(0.5, 0.75, fbm(x * 0.35 + 3, y * 0.35)) * 0.7), 0.62 + t.dome * 0.6);
 const barky = (seed: number): Fill => (x, y, t) => dim(mix(hex('241b13'), hex('5e4a36'), smooth(0.25, 0.8, noise(x * 0.22 + seed * 9, y * 0.9 + seed) * 0.6 + noise(x * 0.6, y * 2 + seed) * 0.4)), 0.8 + t.dome * 0.25);
-const moss = (q: Clay, seed: number, much: number) => q.all((i, x, y) => {
+export const moss = (q: Clay, seed: number, much: number) => q.all((i, x, y) => {
   if (q.z[i] < 0) return;
   const k = smooth(1 - much, 1.12 - much, fbm(x * 0.13 + seed * 5, y * 0.13 + seed));
   if (k <= 0) return;
@@ -16,7 +16,7 @@ const moss = (q: Clay, seed: number, much: number) => q.all((i, x, y) => {
   for (let e = 0; e < 3; e++) q.rgb[i * 3 + e] += (c[e] - q.rgb[i * 3 + e]) * k * 0.85;
 });
 /** Sets one finished piece into another, turned and lifted. */
-const press = (q: Clay, p: Clay, x: number, y: number, a = 0, lift = 0, flat = 1) => {
+export const press = (q: Clay, p: Clay, x: number, y: number, a = 0, lift = 0, flat = 1) => {
   const c = Math.cos(a), s = Math.sin(a), r = Math.hypot(p.w, p.h) / 2;
   q.each(x - r, y - r, x + r, y + r, (i, px, py) => {
     const dx = px - x, dy = py - y, u = Math.floor((dx * c + dy * s + p.w / 2) * 4), v = Math.floor((dy * c - dx * s + p.h / 2) * 4);
@@ -101,7 +101,7 @@ function sheetSmall(seed: number) {
   return q;
 }
 /** On its side: a tapering dimpled cup with a rolled rim, `k` times life size. */
-function thimble(k: number) {
+export function thimble(k: number) {
   const q = new Clay(18 * k, 14 * k), d = new Dice(840), fine = k > 2;
   q.all((i, px, py) => {
     const x = px / k, y = py / k, rim = -6 - 0.9 * Math.sqrt(Math.max(0, 1 - (y / 5.4) ** 2));
@@ -184,7 +184,7 @@ function collar() {
 
 // --- held up close ---
 /** Old paper: creased from folding, foxed, gnawed along its edges. */
-function leaf(q: Clay, hw: number, hh: number, d: Dice, k = 1) {
+export function leaf(q: Clay, hw: number, hh: number, d: Dice, k = 1) {
   const o = d.in(0, 50);
   q.each(-hw, -hh, hw, hh, (i, x, y) => {
     const e = Math.min(hw - Math.abs(x), hh - Math.abs(y)) - (fbm(x * 0.16 / k + o, y * 0.16 / k) - 0.3) * 3.4 * k; if (e < 0) return;
@@ -196,15 +196,15 @@ function leaf(q: Clay, hw: number, hh: number, d: Dice, k = 1) {
   for (const x of [-hw / 3, hw / 3]) q.crease(x, -hh, x + d.in(-1, 1) * k, hh, 0.7 * k, d.next() < 0.5 ? 0.9 * k : -0.9 * k, 1, hex('7a6540'), 0.55);
   q.crease(-hw, d.in(-1, 1), hw, d.in(-1, 1), 0.7 * k, -0.9 * k, 1, hex('7a6540'), 0.55);
 }
-type P = readonly [number, number];
+export type P = readonly [number, number];
 /** A pen that skips and swells. */
-const pen = (q: Clay, d: Dice, pts: readonly P[], w = 0.42, c: Rgb = INK) => {
+export const pen = (q: Clay, d: Dice, pts: readonly P[], w = 0.42, c: Rgb = INK) => {
   for (let i = 0; i + 1 < pts.length; i++) {
     const [a, b] = [pts[i], pts[i + 1]], r = w * d.in(0.75, 1.25), dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy || 1e-6;
     q.paint((x, y, k) => { const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / l), e = Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) / r; return e < 1.6 ? mix(c, k, smooth(0.7, 1.6, e) * 0.9 + 0.08) : undefined; }, [Math.min(a[0], b[0]) - 1.5, Math.min(a[1], b[1]) - 1.5, Math.max(a[0], b[0]) + 1.5, Math.max(a[1], b[1]) + 1.5]);
   }
 };
-const curve = (pts: readonly P[], wob: number, d: Dice): P[] => {
+export const curve = (pts: readonly P[], wob: number, d: Dice): P[] => {
   const out: P[] = [], g = (i: number) => pts[clamp(i, 0, pts.length - 1)];
   for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < 10; k++) { const t = k / 10, m = [0, 1].map((e) => 0.5 * (2 * g(i)[e] + (g(i + 1)[e] - g(i - 1)[e]) * t + (2 * g(i - 1)[e] - 5 * g(i)[e] + 4 * g(i + 1)[e] - g(i + 2)[e]) * t * t + (3 * g(i)[e] - g(i - 1)[e] - 3 * g(i + 1)[e] + g(i + 2)[e]) * t ** 3)); out.push([m[0] + d.in(-wob, wob), m[1] + d.in(-wob, wob)]); }
   return [...out, pts[pts.length - 1]];
