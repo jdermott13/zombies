@@ -210,8 +210,9 @@ function growth() {
   // Thickest over the shoulders, and thin across the middle where the helmet turns.
   const spot = () => { const a = d.in(0, TAU), r = Math.sqrt(d.next()), side = d.next() < 0.5 ? -1 : 1; return { x: Math.cos(a) * r * 17, y: side * (17 + Math.sin(a) * r * 13), r }; };
   for (let i = 0; i < 46; i++) { const { x, y, r } = spot(); q.blob(x, y, d.in(3, 5.4), d.in(2.4, 4), 0.6, 3.4 * (1.2 - r), mix(hex('2c2a1e'), hex('4d4a30'), d.next()), { id: 5, rough: 1.4 }, d.in(0, 3)); }
-  for (let i = 0; i < 34; i++) { const { x, y, r } = spot(); shelf(q, x, y, d.in(3.4, 7), Math.atan2(y, x), 3.4 * (1.2 - r), d, d.in(0, 0.35)); }
-  for (let i = 0; i < 120; i++) { const { x, y } = spot(); if (fbm(x * 0.12 + 40, y * 0.12) > 0.44) q.blob(x, y, d.in(1.8, 3.2), 1.3, 1.6, 2.4, mix(hex('14181f'), hex('46506a'), d.next()), { gloss: 0.9, id: 6 }, d.in(0, 3)); }
+  for (let i = 0; i < 16; i++) { const { x, y, r } = spot(); shelf(q, x, y, d.in(2.4, 5.2), Math.atan2(y, x), 3.4 * (1.2 - r), d, d.in(0, 0.35)); }
+  for (let i = 0; i < 170; i++) { const { x, y } = spot(); if (fbm(x * 0.12 + 40, y * 0.12) > 0.4) q.blob(x, y, d.in(1.8, 3.2), 1.3, 1.6, 2.4, mix(hex('14181f'), hex('46506a'), d.next()), { gloss: 0.9, id: 6 }, d.in(0, 3)); }
+  q.paint((x, y, c) => mix(c, hex('23261a'), 0.25 + 0.4 * fbm(x * 0.2 + 3, y * 0.2)));
   return q;
 }
 const tinted = (c: Rgb): Fill => cloth(c, dim(c, 1.5));

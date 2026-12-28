@@ -290,7 +290,8 @@ export function diverPart(g: Game): Part {
         const loop = thrown(f, h, back), { up, pts } = h.hose, taut = h.move === 'sweep' && h.phase === 'tell' ? 1 - h.coil * 0.8 : 1;
         const lies = loop && !up ? [...pts.slice(0, -SLACK - 2), loop.line[0]] : [...pts.slice(0, -2), back];
         lay(c, g, lies, loop && !up ? () => 1 : (k) => 1 + Math.max(0, k - 0.97) * 700, taut);
-        if (up && up.pts.length > 1) lay(c, g, doubled(up.pts), () => 2, 0.35);
+        // From his shoulder, up the stairwell and on across the floor.
+        if (up && c.cam !== c.yard) lay(c, g, doubled([{ x: f.x + up.loft.dx - Math.cos(f.a) * 4, y: f.y + up.loft.dy - Math.sin(f.a) * 4 }, ...up.pts]), (k) => 2 + 10 * Math.abs(1 - 2 * k), 0.35);
         if (loop && loop.out <= LIFTED) lay(c, g, loop.line, (k) => 1 + loop.out * 12 + 20 * Math.max(0, k - 0.9) * 10, 0.2);
       } else if (stub.length) {
         // A yard or two of it still hangs from his helmet, emptying itself.
