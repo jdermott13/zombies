@@ -43,6 +43,8 @@ export type Event =
   | { t: 'elite'; what: 'howl' | 'shriek'; x: number; y: number; kind: Kind }
   /** Something stuffed or wooden was struck. */
   | { t: 'thud'; x: number; y: number; a: number; heavy: boolean }
+  /** A dead body going off. */
+  | { t: 'burst'; x: number; y: number }
   /** The player has just come out on another floor of the map. */
   | { t: 'floor' }
   | { t: 'voice' | 'windup' | 'lunge' | 'rise'; x: number; y: number; kind: Kind };

@@ -8,6 +8,8 @@ import { BUILDS, DEAD, HoundRig, PersonRig, SIZE, drawDeadHound, drawHound, draw
 import type { Corpse, Foe, Game, Limb } from './game';
 import type { Kind } from './infected';
 import type { Walker } from './motion';
+import * as beasts from './beastview';
+import { riverLooks } from './riverview';
 
 /** The smooth body of one infected. Its feet are set down the first time it is updated. */
 export interface Rig { readonly walk: Walker }
@@ -86,6 +88,7 @@ const diver: Look<DiverRig> = {
 };
 /** A look goes only with the rig it made, which the table can't say. */
 const any = <R extends Rig>(look: Look<R>) => look as unknown as Look;
+const { drowned, hooker, bloat } = riverLooks(person);
 export const LOOKS: Record<Kind, Look> = {
   shambler: any(person('shambler', voices('shambler'))),
   runner: any(person('runner', voices('runner'))),
@@ -93,4 +96,9 @@ export const LOOKS: Record<Kind, Look> = {
   listener: any(person('listener', voices('listener'))),
   haul: any(haul),
   diver: any(diver),
+  drowned: any(drowned),
+  hooker: any(hooker),
+  bloat: any(bloat),
+  heron: any(beasts.heron),
+  rat: any(beasts.rat),
 };
