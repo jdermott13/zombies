@@ -11,6 +11,7 @@ import { Effects } from './effects';
 import { Scenery } from './scenery';
 import { gloom } from './lofts';
 import { CLIMB } from './tunnels';
+import { HULL } from '../map/deck';
 import { along, onFlight } from '../map/lofts';
 import { loftAt, type Loft, type Pt } from '../map/world';
 import { place, print, type Art, type Look, type Tint } from './art';
@@ -21,7 +22,7 @@ type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
 interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb; box?: boolean; art?: Art; size?: number; dark?: number }
 /** Something left lying where it fell. */
-type Remains = { x: number; y: number; body: Corpse; age: number } | { x: number; y: number; art: Art; a: number; size: number }
+type Remains = { x: number; y: number; body: Corpse; age: number; /** Which way it is sliding over the side of a deck, and how fast. */ slide?: number } | { x: number; y: number; art: Art; a: number; size: number }
 
 const BLOOD: Rgb = [0.15, 0.012, 0.012];
 const FLESH: Rgb = [0.36, 0.05, 0.05];
@@ -31,6 +32,8 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Most bodies and pieces kept as solid things. Older ones, out of sight first, are flattened into the ground. */
 const KEEP = 90;
+/** Most bodies left lying on a moving deck. */
+const CROWDED = 14;
 /** How far in front of the player's middle the flashlight sits: against the chest, so the beam leaves the body itself. */
 const LAMP = 9;
 const GORE: readonly Art[] = ['chunk0', 'chunk1', 'chunk2'];
@@ -97,7 +100,7 @@ export class View {
   /** Puts this run's ground on screen. Only one map is loaded at a time. */
   show() {
     const { map } = this.g.arena;
-    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm' });
+    this.gfx.setGround({ w: map.w, h: map.h, paint: map.paint, land: map.terrain, deep: map.below?.y, stormy: map.weather === 'storm', flow: map.over?.deck ? -map.over.deck.way : 1 });
   }
 
   react(events: Event[]) {
@@ -226,6 +229,7 @@ export class View {
       if (deck && this.berth) this.camera.shift(this.berth.dx - deck.dx, this.berth.dy - deck.dy);
       this.berth = deck && { dx: deck.dx, dy: deck.dy };
       this.camera.adrift = deck ? 1 : 0;
+      this.camera.slack = this.g.slack;
       this.camera.update(dt, at.x, at.y, p.a, aiming && !deck);
     }
     this.pain = Math.max(0, this.pain - dt * 1.4);
@@ -277,6 +281,7 @@ export class View {
     }
     for (const k of this.g.corpses) this.risen.set(k.foe.trait, this.lay(k));
     for (const q of this.remains) if ('body' in q) q.age += dt;
+    if (g.deck) this.roll(dt);
     while (this.remains.length > KEEP) {
       const far = this.remains.findIndex((q) => !this.g.seen(q)), [q] = this.remains.splice(Math.max(0, far), 1);
       if ('body' in q) this.settle(q.body); else this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.a, c: BLOOD, art: q.art, size: q.size, dark: 0.8 });
@@ -289,6 +294,30 @@ export class View {
     const on = g.loft, s = on ? undefined : over.stairs.find((q) => onFlight(along(q, p.x, p.y))), loft = on ?? (s && over.floors[s.loft]);
     const want = on ? 1 : s ? clamp((along(s, p.x, p.y).u + 40) / 42, 0, 1) : 0, k = Math.max(want, on ? 1 : (this.storey?.k ?? 0) - dt * 2.5);
     this.storey = k > 0 && (loft ?? this.storey) ? { loft: loft ?? this.storey!.loft, k } : undefined;
+  }
+  /** A small deck would soon be deep in the dead, so as it rolls the oldest slide over the side. Each leaves its blood behind. */
+  private roll(dt: number) {
+    const { g } = this, deck = g.deck!, { blocks } = g.arena;
+    const lying = this.remains.filter((q) => q.y > deck.y && 'body' in q) as Extract<Remains, { body: Corpse }>[];
+    let over = lying.filter((q) => !q.slide).length - CROWDED;
+    for (const q of lying) {
+      if (!q.slide && over-- > 0 && lying.filter((o) => o.slide).length < 2) {
+        const free = (s: number) => !blocks.some((b) => b.y > deck.y && (b.y - q.y) * s > -10 && Math.abs(b.x - q.x) < b.hw + b.r + 24), s = q.y < deck.cy ? -1 : 1, way = free(s) ? s : free(-s) ? -s : 0;
+        if (!way) { over++; continue; }
+        q.slide = way * 4;
+        this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.body.foe.trait * 6, c: BLOOD, art: 'pool1', size: LOOKS[q.body.foe.kind].pool * 0.9 });
+        q.age = 0;
+      }
+      if (!q.slide) continue;
+      q.age = 0;
+      q.slide += Math.sign(q.slide) * 80 * dt;
+      q.y = q.body.y += q.slide * dt;
+      if (Math.abs(q.y - deck.cy) < HULL.wide + 16) continue;
+      q.slide = undefined;
+      this.drop(q);
+      q.body.x = q.x; q.body.y = q.y;
+      this.sound.burst('lowpass', 1000, 0.3, 0.5, Math.max(-1, Math.min(1, (q.x - g.ground(g.player).x) / 300)), 220);
+    }
   }
   /** What goes over the edge of an upper floor lands in the yard. */
   private drop<T extends Pt>(q: T) {

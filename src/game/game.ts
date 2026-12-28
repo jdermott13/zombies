@@ -3,6 +3,7 @@ import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from '../map/arena';
 import { blockDistance, loftAt, type Gate, type Pt, type Station, type WorldMap } from '../map/world';
 import { SEAM } from '../map/dig';
+import { BRIM } from '../map/deck';
 import { along, onFlight } from '../map/lofts';
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
@@ -611,13 +612,15 @@ export class Game {
     const k = deck.held * STEADY;
     return { x: at.x + (deck.cx - deck.dx - at.x) * k, y: at.y + (deck.cy - deck.dy - at.y) * k };
   }
+  /** How far past the river's edge of the map the picture may follow him. */
+  get slack() { return (this.deck?.held ?? 0) * (BRIM - 10); }
   /** The deck the player is riding on. */
   get deck() { const deck = this.arena.map.over?.deck; return deck && this.loft === deck ? deck : undefined; }
   /** Whether a spot is on screen or just off its edge, allowing for the camera stopping at the edge of the world. */
   seen(q: { x: number; y: number }) {
     const { arena, view, floor: { y, h } } = this, p = this.focus, on = loftAt(arena.map, q);
     if (on) { if (on !== this.aloft) return false; q = this.ground(q); }
-    return Math.abs(q.x - (this.deck ? p.x : clamp(p.x, view.hw, arena.w - view.hw))) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh, y + h - view.hh)) < view.hh + 60;
+    return Math.abs(q.x - (this.deck ? p.x : clamp(p.x, view.hw, arena.w - view.hw))) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh - this.slack, y + h - view.hh + this.slack)) < view.hh + 60;
   }
   /** A spot out of view, no more than so many steps' walk away. */
   hidden(radius: number, steps = 110) {

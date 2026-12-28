@@ -167,10 +167,10 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   // The river side of these is toward -y.
   wale: { draw: (put, d) => run(put, d.r, ['bgWale', 'bgWale1'], 58, 1, { sy: 1.75 }, d.x) },
-  // The low side round a deck. It is cut short where the hull curves.
-  gunwale: { draw: (put, d) => put(pick(d.x, d.y) < 0.7 ? 'bgWale' : 'bgWale1', 0, 0, 1, { sx: d.r / 28, sy: 1.5 }) },
-  transom: { draw: (put, d) => put('bgHead', 0, 0, 0, { sx: d.r / 36, sy: 0.8, tall: 0.7 }) },
-  sweep: { draw: (put, d) => put('bgSweep', 0, 0, 12, { sx: d.r / 80 }) },
+  // The barge that can be cut loose: its ends, and its straight sides.
+  escBow: { draw: (put, d) => put('escBow', 0, 0, 0, { sx: d.r / 92.5 }) },
+  escStern: { draw: (put, d) => put('escStern', 0, 0, 0, { sx: d.r / 55 }) },
+  gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
   // Where one lies until the map is laid out.
   mooring: { draw: () => {} },
   headlog: { draw: (put, d) => run(put, d.r, ['bgHead', 'bgHead1'], 74, 0, { tall: 0.7 }, d.x) },

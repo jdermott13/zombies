@@ -15,12 +15,12 @@ export const BARGE = { round: 15, price: 5000, ride: 180 };
 /** They come in surges, with a breather after each. */
 export const SURGE = 44, BREATHER = 14;
 /** Most aboard or on their way in each surge. The deck is small, so it takes far fewer than open ground. */
-export const CROWD = [6, 7, 9];
+export const CROWD = [8, 10, 12];
 /** Who can swim, and how likely each is to come. */
 const SWIMMERS: readonly { item: Kind; weight: number; most: number }[] = [
   { item: 'shambler', weight: 9, most: 9 }, { item: 'drowned', weight: 7, most: 5 }, { item: 'runner', weight: 4, most: 3 }, { item: 'listener', weight: 1.5, most: 1 }, { item: 'rat', weight: 1.2, most: 6 }, { item: 'hooker', weight: 1, most: 1 },
 ];
-const REACH = 66;
+const REACH = 94;
 /** Seconds the jump aboard takes, and how long nothing can touch him after it. */
 const LEAP = 0.5, FOOTING = 1;
 /** How fast it drifts, how long it takes to get there, and how quickly it can move across the river. */
@@ -83,6 +83,8 @@ export class Barge implements Part {
     const { g, hull } = this, p = g.player;
     if (!hull || g.aboard || g.load || loftAt(g.arena.map, p) || blockDistance(hull, p.x, p.y) > REACH) return undefined;
     if (this.phase === 'aground') return { label: `Barge: aground until round ${BARGE.round}`, blocked: true, act() {} };
+    // With the river gone from under it, it sits on the bottom until the water is back.
+    if (g.arena.ebb > 0) return { label: 'Barge: aground until the water is back', blocked: true, act() {} };
     return this.phase === 'moored' ? { label: `Cut the barge loose: ${BARGE.price} scrip`, blocked: g.scrip < BARGE.price, act: () => this.cut() } : undefined;
   }
   status() {
@@ -98,10 +100,10 @@ export class Barge implements Part {
 
   private cut() {
     const { g } = this, deck = this.deck!, p = g.player;
-    if (this.phase !== 'moored' || g.scrip < BARGE.price) return;
+    if (this.phase !== 'moored' || g.arena.ebb > 0 || g.scrip < BARGE.price) return;
     g.scrip -= BARGE.price;
-    const { u, v } = this.measure({ x: p.x + deck.dx, y: p.y + deck.dy }), half = HULL.long / 2;
-    this.to = this.spot(clamp(u, 58 - half, half - 150), clamp(v, -52, 52));
+    const { u, v } = this.measure({ x: p.x + deck.dx, y: p.y + deck.dy }), half = HULL.long;
+    this.to = this.spot(clamp(u, 62 - half, half - 150), clamp(v, -52, 52));
     g.arena.push(this.to, 14);
     this.from = { x: p.x, y: p.y };
     this.offing = OFFING + (g.arena.tide > 0 ? LOGS : 0);
@@ -131,7 +133,7 @@ export class Barge implements Part {
       return;
     }
     if (this.clock >= BARGE.ride) { this.go('gone'); return; }
-    if ((this.wait -= dt) <= 0) { this.wait = g.rng.range(0.7, 1.5); if (this.coming() < this.most()) this.send(); }
+    if ((this.wait -= dt) <= 0) { this.wait = g.rng.range(0.5, 1.1); if (this.coming() < this.most()) this.send(); }
   }
   /** How many there may be just now. Nobody sets out who couldn't be fought before the bend. */
   private most() {
@@ -158,7 +160,7 @@ export class Barge implements Part {
 
   /** How far from the river's edge of the map it wants to be here: off the bank, clear of whatever is built out over the water. */
   private lane(x: number) {
-    const { banks, offing } = this, last = banks.length - 1, i = clamp(Math.floor(x / LAP), 0, last), span = Math.ceil((HULL.long / 2 + 60) / LAP), b = HULL.wide / 2;
+    const { banks, offing } = this, last = banks.length - 1, i = clamp(Math.floor(x / LAP), 0, last), span = Math.ceil((HULL.long + 60) / LAP), b = HULL.wide;
     const near = (k: number) => { let d = Infinity; for (let j = k - span; j <= k + span; j++) d = Math.min(d, banks[clamp(j, 0, last)]); return d; };
     const n = near(i);
     return Math.max(BRINK, Math.min(n - offing, n - b - CLEAR));
@@ -167,7 +169,7 @@ export class Barge implements Part {
     const { g, at } = this, foot = g.arena.map.over!.y, t = this.phase === 'gone' ? BARGE.ride + this.clock : this.clock, k = clamp(t / GATHER, 0, 1), v = DRIFT * k * k * (3 - 2 * k);
     at.x += deck.way * v * dt;
     // It looks ahead by as much as it takes to get clear, so it never has to hurry.
-    const now = deck.out > 0 ? foot - at.y : at.y, want = Math.min(this.lane(at.x), this.lane(at.x + deck.way * 260)), off = clamp((want - now) / 60, -1, 1) * ACROSS * v * dt;
+    const now = deck.out > 0 ? foot - at.y : at.y, want = Math.min(this.lane(at.x), this.lane(at.x + deck.way * 170), this.lane(at.x + deck.way * 340)), off = clamp((want - now) / 24, -1, 1) * ACROSS * v * dt;
     at.y += deck.out > 0 ? -off : off;
     deck.dx = Math.round(deck.cx - at.x);
     deck.dy = Math.round(deck.cy - at.y);
@@ -226,7 +228,7 @@ export class Barge implements Part {
   private offshore(): Pt | undefined {
     const { g } = this, deck = this.deck!, { rng, view } = g, at = g.focus, foot = g.arena.map.over!.y;
     for (let i = 0; i < 30; i++) {
-      const roll = rng.next(), side = roll < 0.4 ? deck.way : roll < 0.62 ? -deck.way : 0, far = rng.range(70, 130);
+      const roll = rng.next(), side = roll < 0.4 ? deck.way : roll < 0.62 ? -deck.way : 0, far = rng.range(95, 145);
       const q = side ? { x: at.x + side * (view.hw + far), y: at.y + rng.range(-1, 1) * view.hh } : { x: at.x + rng.range(-1, 1) * view.hw, y: at.y + (rng.chance(0.75) ? deck.out : -deck.out) * (view.hh + far) };
       if (q.y < 24 || q.y > foot - 24 || !g.arena.deep(q.x, q.y) || g.seen(q)) continue;
       return { x: q.x + deck.dx, y: q.y + deck.dy };
@@ -237,12 +239,12 @@ export class Barge implements Part {
   private board(f: Pt): Boarder | undefined {
     const { g } = this, deck = this.deck!, p = this.measure(g.player), me = this.measure(f), out: { hold: Pt; deck: Pt; d: number }[] = [];
     const taken = g.foes.flatMap((o) => { const b = this.boarders.get(o); return b ? [this.measure(b.hold)] : []; });
-    for (const s of [-1, 1]) for (let u = 40 - HULL.long / 2; u < HULL.long / 2 - 70; u += 22) {
-      const v = s * (beam(u) + 7), inner = s * (beam(u) - 34), down = this.spot(u, inner);
+    for (const s of [-1, 1]) for (let u = 50 - HULL.long; u < HULL.long - 100; u += 22) {
+      const v = s * (beam(u) + 7), inner = s * (beam(u) - 40), down = this.spot(u, inner);
       if (!onDeck(u, inner) || g.arena.blocks.some((b) => b.y > deck.y && blockDistance(b, down.x, down.y) < 15) || Math.hypot(u - p.u, inner - p.v) < BERTH || taken.some((q) => Math.hypot(q.u - u, q.v - v) < 36)) continue;
       const n = Math.ceil(Math.hypot(u - me.u, v - me.v) / 14);
       let dry = true;
-      for (let i = 0; i < n - 1 && dry; i++) { const x = me.u + (u - me.u) * i / n, y = me.v + (v - me.v) * i / n; dry = Math.abs(y) > beam(x) + 3 || Math.abs(x) > HULL.long / 2 + 8; }
+      for (let i = 0; i < n - 1 && dry; i++) { const x = me.u + (u - me.u) * i / n, y = me.v + (v - me.v) * i / n; dry = Math.abs(y) > beam(x) + 3 || Math.abs(x) > HULL.long + 8; }
       if (dry) out.push({ hold: this.spot(u, v), deck: down, d: n });
     }
     if (!out.length) return undefined;
@@ -266,7 +268,7 @@ export class Barge implements Part {
       if (b.step !== 'swim') { b.step = 'swim'; b.t = 0; this.cues.push({ what: 'splash', at: g.ground(f) }); }
       this.wet(f, 1);
       const { u, v } = this.measure(f), w = beam(u) + 7;
-      if (Math.abs(v) < w && Math.abs(u) < HULL.long / 2) Object.assign(f, this.spot(u, Math.sign(v || 1) * w));
+      if (Math.abs(v) < w && Math.abs(u) < HULL.long) Object.assign(f, this.spot(u, Math.sign(v || 1) * w));
       return;
     }
     b.t += dt;
@@ -340,7 +342,7 @@ export class Barge implements Part {
     const { deck, g } = this;
     if (!deck) return;
     if (cam !== yard) { this.ripples(cam, gfx, time); return; }
-    const x = this.at.x - yard.x, y = this.at.y - yard.y, far = HULL.long / 2 + 60;
+    const x = this.at.x - yard.x, y = this.at.y - yard.y, far = HULL.long + 60;
     for (const q of this.verge) { const vx = q.x - yard.x, vy = q.y - yard.y; if (vx > -90 && vy > -90 && vx < gfx.width + 90 && vy < gfx.height + 90) place(gfx, q.art, vx, vy, q.a, q.z, { sx: q.size, tint: [q.tint, q.tint, q.tint] }); }
     if (x < -far || y < -200 || x > gfx.width + far || y > gfx.height + 200) return;
     this.wake(x, y, gfx, time);
@@ -353,7 +355,7 @@ export class Barge implements Part {
   above({ gfx, cam, yard, time, lights }: Canvas) {
     const { deck, g } = this;
     if (!deck || g.deck) return;
-    const x = this.at.x - yard.x, y = this.at.y - yard.y, far = HULL.long / 2 + 60;
+    const x = this.at.x - yard.x, y = this.at.y - yard.y, far = HULL.long + 60;
     if (cam !== yard || x < -far || y < -200 || x > gfx.width + far || y > gfx.height + 200) return;
     const from = { x: yard.x + deck.dx, y: yard.y + deck.dy };
     this.drawn.draw(gfx, from, time, true);
@@ -367,10 +369,10 @@ export class Barge implements Part {
   }
   /** Broken water: along both sides and off the stern once it is moving, and only a little against the hull while it isn't. */
   private wake(x: number, y: number, gfx: Canvas['gfx'], time: number) {
-    const { way, out } = this.deck!, go = this.riding ? clamp((this.phase === 'gone' ? 9 : this.clock) / GATHER, 0, 1) : 0.15, half = HULL.long / 2;
+    const { way, out } = this.deck!, go = this.riding ? clamp((this.phase === 'gone' ? 9 : this.clock) / GATHER, 0, 1) : 0.15, half = HULL.long;
     for (let i = 0; i < 26; i++) {
-      const s = i % 2 ? 1 : -1, run = (time * (0.05 + 0.13 * go) + i * 0.618) % 1, u = half - 14 - run * (HULL.long + 90 * go), w = Math.abs(u) < half ? beam(u) : 62, v = s * (w + 5 + 9 * run * go + 3 * Math.sin(i * 7.1)), k = Math.sin(run * Math.PI) * (0.25 + 0.75 * go);
-      place(gfx, 'foam', x + u * way, y + v * out, s * out * way * (u > half - HULL.bow ? -0.42 : 0.03), 0, { sx: 0.7 + 0.5 * run, sy: 0.2 + 0.4 * k, tint: [0.2 + 0.5 * k, 0.2 + 0.5 * k, 0.22 + 0.5 * k] });
+      const s = i % 2 ? 1 : -1, run = (time * (0.05 + 0.13 * go) + i * 0.618) % 1, u = half - 14 - run * (half * 2 + 90 * go), w = Math.abs(u) < half ? beam(u) : 62, v = s * (w + 5 + 9 * run * go + 3 * Math.sin(i * 7.1)), k = Math.sin(run * Math.PI) * (0.25 + 0.75 * go);
+      place(gfx, 'foam', x + u * way, y + v * out, s * out * way * (u > half - 170 ? -0.42 : 0.03), 0, { sx: 0.7 + 0.5 * run, sy: 0.2 + 0.4 * k, tint: [0.2 + 0.5 * k, 0.2 + 0.5 * k, 0.22 + 0.5 * k] });
     }
   }
   /** Whoever is in the water breaks it, so they are seen before they are near. */
@@ -392,7 +394,7 @@ export class Barge implements Part {
     if (slack <= 0) return;
     for (const v of [-1, 1]) {
       // From the bitts at the stern to the nearest corner of the quay.
-      const from = { x: this.at.x - deck.way * (HULL.long / 2 - 22), y: this.at.y + v * 40 }, long = Math.abs(quay.x - from.x) - 350, to = { x: from.x - deck.way * long * slack, y: from.y - v * 24 };
+      const from = { x: this.at.x - deck.way * (HULL.long - 40), y: this.at.y + v * 40 }, long = Math.abs(quay.x - from.x) - 350, to = { x: from.x - deck.way * long * slack, y: from.y - v * 24 };
       const n = 12;
       for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, sag = Math.sin(t * Math.PI) * 5 * deck.out; gfx.shape(1, from.x + (to.x - from.x) * t - yard.x, from.y + (to.y - from.y) * t + sag - yard.y, Math.abs(to.x - from.x) / n / 2 + 1, 1.4, Math.atan2(to.y - from.y, to.x - from.x), 6, 0.3, 0.25, 0.16, 0.2); }
     }

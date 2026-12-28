@@ -15,6 +15,8 @@ export interface Ground {
   w: number; h: number;
   paint: readonly { x: number; y: number; hw: number; hh: number; a: number; c: readonly [number, number, number]; round?: boolean; boards?: boolean; roof?: boolean }[];
   land?: { cols: number; rows: number; pixels: Uint8Array; tracks: Uint8Array; flood?: Float32Array };
+  /** Which way quick water runs along x: 1 toward the left, which is usual, or -1. */
+  flow?: number;
   /** It storms here. The light pass that can draw that is only built for a map that needs it. */
   stormy?: boolean;
   /** From this far down, everything is underground: bare rock with floors cut into it. */
@@ -48,7 +50,7 @@ export const MAX_WADES = 6;
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep,uTide; uniform sampler2D uLand,uTracks,uFlood; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
+uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep,uTide,uFlow; uniform sampler2D uLand,uTracks,uFlood; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
 ${NOISE}
 // The road as wheels leave it: how deep the rut is here, how far from the middle, and how much of this is road.
 vec3 rut(vec2 w){
@@ -117,7 +119,7 @@ void main(){
   if(water>0.){
     float swift=smoothstep(.55,.75,g.g), depth=clamp(g.g/.45,0.,1.);
     // Swift: black, broken and shining.
-    vec2 f=w*.085+vec2(uTime*1.44,uTime*.56); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
+    vec2 f=w*.085+vec2(uTime*1.44*uFlow,uTime*.56); float r=noise(f)+.5*noise(f*2.3-uTime*.2);
     vec2 rn=vec2(noise(f+vec2(.12,0))+.5*noise(f*2.3-uTime*.2+vec2(.27,0))-r,noise(f+vec2(0,.12))+.5*noise(f*2.3-uTime*.2+vec2(0,.27))-r)*3.;
     // Shallow: brown pond water, clear enough at the rim to see sunk stones and leaves, then thick with silt that hangs in slow clouds.
     float cloud=noise(w*.013+vec2(uTime*.02,-uTime*.012))*.6+noise(w*.034-uTime*.016)*.4, thick=clamp(depth*1.15-.1+(cloud-.5)*.75,0.,1.);
@@ -622,6 +624,7 @@ export class Renderer {
     gl.uniform2f(g.u('uWorld'), this.world.w, this.world.h);
     gl.uniform1f(g.u('uDeep'), this.world.deep ?? 1e9);
     gl.uniform1f(g.u('uTime'), time % 3600);
+    gl.uniform1f(g.u('uFlow'), this.world.flow ?? 1);
     this.bind(1, this.land, g.u('uLand'));
     this.bind(2, this.tracks, g.u('uTracks'));
     this.bind(3, this.flood ?? this.tracks, g.u('uFlood'));

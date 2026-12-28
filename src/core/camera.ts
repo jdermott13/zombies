@@ -10,6 +10,8 @@ export class Camera {
   roam = 0;
   /** From 0 to 1, how far it may follow someone past the sides of the world, but not its top or bottom. */
   adrift = 0;
+  /** How far past the top or bottom it may go, in pixels. */
+  slack = 0;
   /** How much of each nudge is felt, from 0 to 1. */
   shake = 1;
   private lx = 0;
@@ -36,10 +38,10 @@ export class Camera {
   }
   /** Top-left corner of the view, kept inside the world unless it is roaming. */
   corner(viewW: number, viewH: number, worldW: number, worldH: number, /** Where the floor being looked at begins. */ top = 0) {
-    const clamp = (v: number, max: number, roam = this.roam) => { const kept = max < 0 ? max / 2 : Math.max(0, Math.min(max, v)); return kept + (v - kept) * roam; };
+    const clamp = (v: number, max: number, roam = this.roam, slack = 0) => { const kept = max < 0 ? max / 2 : Math.max(-slack, Math.min(max + slack, v)); return kept + (v - kept) * roam; };
     return {
       x: Math.round(clamp(this.x + this.lx - viewW / 2, worldW - viewW, Math.max(this.roam, this.adrift)) + this.kx),
-      y: Math.round(top + clamp(this.y + this.ly - viewH / 2 - top, worldH - viewH) + this.ky),
+      y: Math.round(top + clamp(this.y + this.ly - viewH / 2 - top, worldH - viewH, this.roam, this.slack) + this.ky),
     };
   }
 }
