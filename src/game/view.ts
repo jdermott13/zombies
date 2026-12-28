@@ -11,9 +11,9 @@ import { Effects } from './effects';
 import { Scenery } from './scenery';
 import { gloom } from './lofts';
 import { CLIMB } from './tunnels';
-import { HULL } from '../map/deck';
+import { HULL, beam } from '../map/deck';
 import { along, onFlight } from '../map/lofts';
-import { loftAt, type Loft, type Pt } from '../map/world';
+import { blockDistance, loftAt, type Block, type Deck, type Loft, type Pt } from '../map/world';
 import { place, print, type Art, type Look, type Tint } from './art';
 import { DEAD, PlayerRig, SIZE, drawPlayer, type Doing, type Lay, type PlayerState } from './figures';
 import type { Canvas } from './parts';
@@ -22,7 +22,7 @@ type Rgb = readonly [number, number, number];
 interface Gib { x: number; y: number; vx: number; vy: number; a: number; spin: number; life: number; hw: number; hh: number; c: Rgb; /** Splinters and stone, which leave no blood. */ dry?: boolean; art?: Art; size?: number }
 interface Drop { x: number; y: number; hw: number; hh: number; a: number; c: Rgb; box?: boolean; art?: Art; size?: number; dark?: number }
 /** Something left lying where it fell. */
-type Remains = { x: number; y: number; body: Corpse; age: number; /** Which way it is sliding over the side of a deck, and how fast. */ slide?: number } | { x: number; y: number; art: Art; a: number; size: number }
+type Remains = { x: number; y: number; body: Corpse; age: number; /** Which way it is sliding over the side of a deck, and how fast. */ slide?: { a: number; v: number } } | { x: number; y: number; art: Art; a: number; size: number }
 
 const BLOOD: Rgb = [0.15, 0.012, 0.012];
 const FLESH: Rgb = [0.36, 0.05, 0.05];
@@ -297,27 +297,39 @@ export class View {
   }
   /** A small deck would soon be deep in the dead, so as it rolls the oldest slide over the side. Each leaves its blood behind. */
   private roll(dt: number) {
-    const { g } = this, deck = g.deck!, { blocks } = g.arena;
+    const { g } = this, deck = g.deck!;
     const lying = this.remains.filter((q) => q.y > deck.y && 'body' in q) as Extract<Remains, { body: Corpse }>[];
     let over = lying.filter((q) => !q.slide).length - CROWDED;
     for (const q of lying) {
       if (!q.slide && over-- > 0 && lying.filter((o) => o.slide).length < 2) {
-        const free = (s: number) => !blocks.some((b) => b.y > deck.y && (b.y - q.y) * s > -10 && Math.abs(b.x - q.x) < b.hw + b.r + 24), s = q.y < deck.cy ? -1 : 1, way = free(s) ? s : free(-s) ? -s : 0;
-        if (!way) { over++; continue; }
-        q.slide = way * 4;
+        const a = this.overboard(q, deck);
+        // Wedged in where nothing gets past, so the next oldest goes instead.
+        if (a === undefined) { over++; continue; }
+        q.slide = { a, v: 4 };
         this.drops.push({ x: q.x, y: q.y, hw: 0, hh: 0, a: q.body.foe.trait * 6, c: BLOOD, art: 'pool1', size: LOOKS[q.body.foe.kind].pool * 0.9 });
-        q.age = 0;
       }
       if (!q.slide) continue;
       q.age = 0;
-      q.slide += Math.sign(q.slide) * 80 * dt;
-      q.y = q.body.y += q.slide * dt;
-      if (Math.abs(q.y - deck.cy) < HULL.wide + 16) continue;
+      q.slide.v += 80 * dt;
+      q.x = q.body.x += Math.cos(q.slide.a) * q.slide.v * dt;
+      q.y = q.body.y += Math.sin(q.slide.a) * q.slide.v * dt;
+      if (Math.abs(q.y - deck.cy) < beam((q.x - deck.cx) * deck.way) + 16 && Math.abs(q.x - deck.cx) < HULL.long + 16) continue;
       q.slide = undefined;
       this.drop(q);
       q.body.x = q.x; q.body.y = q.y;
       this.sound.burst('lowpass', 1000, 0.3, 0.5, Math.max(-1, Math.min(1, (q.x - g.ground(g.player).x) / 300)), 220);
     }
+  }
+  /** The way a body slides to go over the nearer side, slanting past whatever stands in between. */
+  private overboard(q: Pt, deck: Deck) {
+    const near = q.y < deck.cy ? -1 : 1, blocks = this.g.arena.blocks.filter((b) => b.y > deck.y);
+    for (const room of [18, 8]) for (const side of [near, -near]) for (const tilt of [0, 0.35, -0.35, 0.7, -0.7, 1, -1]) {
+      const a = side * Math.PI / 2 + tilt, c = Math.cos(a), s = Math.sin(a);
+      // Whatever it lies against already doesn't hold it, as long as it slides away from it.
+      const clear = (b: Block) => { for (let d = 12, last = blockDistance(b, q.x, q.y); d < HULL.wide * 2.2; d += 12) { const now = blockDistance(b, q.x + c * d, q.y + s * d); if (now < room && now < last) return false; last = now; } return true; };
+      if (blocks.every(clear)) return a;
+    }
+    return undefined;
   }
   /** What goes over the edge of an upper floor lands in the yard. */
   private drop<T extends Pt>(q: T) {
