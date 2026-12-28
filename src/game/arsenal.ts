@@ -194,7 +194,8 @@ export class Arsenal {
       this.alight = this.cool + 0.05;
       g.makeNoise(held.loud * 0.6);
       this.fan((a) => {
-        const end = this.trace(p.x, p.y, a, { kind: 'beam', range: 330, damage: (0.67 + gun.add * 0.3) * gun.power * held.beam, push: 14 });
+        // It never finds the head, so a second of it has to be worth more than a second of shots that all do.
+        const end = this.trace(p.x, p.y, a, { kind: 'beam', range: 330, damage: (0.9 + gun.add * 0.3) * gun.power * held.beam, push: 14 });
         if (gun.lung && this.pulse % 4 === 0) this.breathe(end.x, end.y, 0, 0, 0.6 * gun.lung * held.beam);
       });
       if (this.pulse++ % 5 === 0) this.spit();
