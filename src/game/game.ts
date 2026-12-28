@@ -1,4 +1,5 @@
 import type { Load } from './holds';
+import { Boards } from './boards';
 import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena, CELL } from '../map/arena';
 import { blockDistance, loftAt, type Gate, type Pt, type Station, type WorldMap } from '../map/world';
@@ -170,6 +171,7 @@ export class Game {
   /** From 0 to 1, how far the picture has faded to black. */
   dim = 0;
   readonly parts: Part[];
+  readonly boards: Boards;
   /** Nobody comes: no rounds and no infected. */
   calm = false;
   /** Sends a single infected at a time instead of rounds. */
@@ -203,6 +205,7 @@ export class Game {
     this.player.x = this.arena.map.start.x;
     this.player.y = this.arena.map.start.y;
     this.skipTo(startRound);
+    this.boards = new Boards(this);
     this.parts = parts.map((make) => make(this));
     this.arena.flood(this.player.x, this.player.y);
   }
@@ -240,16 +243,23 @@ export class Game {
   }
   /** The station within arm's reach, if any. */
   get near(): Station | undefined {
+    if (this.boards.urgent) return undefined;
     const p = this.player;
     return this.arena.stations.find((s) => Math.hypot(s.x - p.x, s.y - p.y) < 62);
   }
   /** The blockage within arm's reach, if any. */
   get barrier(): Gate | undefined {
+    if (this.boards.urgent) return undefined;
     const p = this.player;
     return this.arena.gates.find((q) => q.blocks.some((b) => blockDistance(b, p.x, p.y) < 40));
   }
   /** What a part offers here, if no station or blockage is in reach. */
-  get offer(): Use | undefined { if (!this.near && !this.barrier) for (const q of this.parts) { const use = q.use?.(); if (use) return use; } }
+  get offer(): Use | undefined {
+    if (this.near || this.barrier) return undefined;
+    // Boards are nearly everywhere, so anything rarer comes first, unless he is trying to get out past them.
+    if (!this.boards.urgent) for (const q of this.parts) { const use = q !== this.boards && q.use?.(); if (use) return use; }
+    return this.parts.includes(this.boards) ? this.boards.use() : undefined;
+  }
   get status() { for (const q of this.parts) { const s = q.status?.(); if (s) return s; } return undefined; }
   /** Ends the run alive. */
   escape() { if (this.over) return; this.over = this.escaped = true; this.emit({ t: 'escape' }); }
@@ -478,7 +488,7 @@ export class Game {
     if (f.stagger > 0) f.stagger -= dt;
     else if (own) { /* Its own mind has seen to everything. */ }
     else if (f.windup > 0) {
-      if ((f.windup -= dt) <= 0) {
+      if ((f.windup -= dt) <= 0 && !this.boards.grab(f)) {
         f.cool = 0.8;
         // The direction locks here, so a sidestep or a step back beats it.
         f.a = Math.atan2(p.y - f.y, p.x - f.x);
@@ -494,6 +504,7 @@ export class Game {
       }
       if (Math.hypot(p.x - f.x, p.y - f.y) < def.radius + 13) want.speed = 0;
     }
+    want = this.boards.meet(f, want, dt);
     if (f.lunge > 0 && !own) {
       f.vx = Math.cos(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
       f.vy = Math.sin(f.a) * def.lunge * (f.crawling ? 0.5 : 1) / LUNGE;
@@ -530,7 +541,7 @@ export class Game {
     f.step += Math.hypot(f.vx, f.vy) * dt * 0.08 + dt * 0.6;
     // Going nowhere for a while means it is wedged behind something, so it clambers over.
     if (Math.hypot(f.x - f.sx, f.y - f.sy) > 40 || Math.hypot(f.x - p.x, f.y - p.y) < 90) { f.sx = f.x; f.sy = f.y; f.stuck = 0; } else f.stuck += dt;
-    this.arena.push(f, def.radius, true, f.stuck > 2.5);
+    this.arena.push(f, def.radius, true, f.stuck > 2.5 || this.boards.slips(f));
   }
   private separate() {
     for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {

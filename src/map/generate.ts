@@ -5,6 +5,7 @@ import { audit } from './audit';
 import { berth } from './deck';
 import { dig } from './dig';
 import { raise } from './lofts';
+import { openings } from './holds';
 import { signs } from './signs';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
@@ -41,11 +42,13 @@ export function generate(pack: MapPack, rng: Rng, onReject?: (why: string) => vo
           const map = raise(draft.map, draft.uppers);
           if (!map) { onReject?.('no way upstairs'); continue; }
           const afloat = berth(map);
+          afloat.openings = openings(afloat);
           return { ...draft, map: afloat, arena: new Arena(afloat) };
         }
         const under = pack.under?.();
-        if (!under) return draft;
-        const map = dig(draft.map, under, rng);
+        const map = under ? dig(draft.map, under, rng) : draft.map;
+        // Last of all, once it is known what else needs room or has to stay open.
+        map.openings = openings(map);
         return { ...draft, map, arena: new Arena(map) };
       }
       onReject?.(faults[0]);

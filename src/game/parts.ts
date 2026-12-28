@@ -50,6 +50,7 @@ export interface Part {
 }
 /** Every part, made fresh for each run. Add one line here to plug one in. */
 export const PARTS: ((g: Game) => Part)[] = [
+  (g) => g.boards,
   (g) => new Clues(g),
   (g) => new After(g),
   (g) => new Ebb(g),

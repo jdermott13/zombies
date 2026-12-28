@@ -5,7 +5,7 @@ export const CELL = 20;
 const FAR = 0xffff;
 const BUCKET = 160;
 /** What it costs an infected to cross a cell, in steps. Trails are quickest, so that is mostly how they come. */
-const OPEN = 1, WADE = 2, PUSH = 3, STEPS = 4;
+const OPEN = 1, WADE = 2, PUSH = 3, BOARDED = 9, STEPS = 10;
 /** Wading slows everyone. Undergrowth slows infected, and the player can't enter it. */
 const WADING = 0.62, PUSHING = 0.6;
 /** How fast the player gets out when high water has closed over where he stood. */
@@ -58,13 +58,35 @@ export class Arena {
   private index() {
     this.buckets = Array.from({ length: this.bw * Math.ceil(this.h / BUCKET) }, () => []);
     this.spin.clear();
-    for (const b of this.map.blocks) {
-      this.spin.set(b, [Math.cos(b.a ?? 0), Math.sin(b.a ?? 0)]);
-      const r = Math.hypot(b.hw, b.hh) + b.r + 26;
-      for (let y = Math.max(0, Math.floor((b.y - r) / BUCKET)); y <= Math.min(Math.ceil(this.h / BUCKET) - 1, Math.floor((b.y + r) / BUCKET)); y++)
-        for (let x = Math.max(0, Math.floor((b.x - r) / BUCKET)); x <= Math.min(this.bw - 1, Math.floor((b.x + r) / BUCKET)); x++) this.buckets[y * this.bw + x].push(b);
-    }
+    for (const b of this.map.blocks) { this.spin.set(b, [Math.cos(b.a ?? 0), Math.sin(b.a ?? 0)]); for (const at of this.within(b)) at.push(b); }
     this.chart();
+  }
+  /** The buckets a block is found in. */
+  private within(b: Block) {
+    const r = Math.hypot(b.hw, b.hh) + b.r + 26, out: Block[][] = [];
+    for (let y = Math.max(0, Math.floor((b.y - r) / BUCKET)); y <= Math.min(Math.ceil(this.h / BUCKET) - 1, Math.floor((b.y + r) / BUCKET)); y++)
+      for (let x = Math.max(0, Math.floor((b.x - r) / BUCKET)); x <= Math.min(this.bw - 1, Math.floor((b.x + r) / BUCKET)); x++) out.push(this.buckets[y * this.bw + x]);
+    return out;
+  }
+  /** Works out again only the cells one block can touch. */
+  private chartBy(b: Block) {
+    const r = Math.hypot(b.hw, b.hh) + b.r + CELL, cells: number[] = [];
+    for (let y = Math.max(0, Math.floor((b.y - r) / CELL)); y <= Math.min(this.rows - 1, (b.y + r) / CELL); y++) for (let x = Math.max(0, Math.floor((b.x - r) / CELL)); x <= Math.min(this.cols - 1, (b.x + r) / CELL); x++) cells.push(y * this.cols + x);
+    this.chart(cells);
+  }
+  /** Adds or takes away one solid thing, without going over the whole map. */
+  raise(b: Block) {
+    if (this.spin.has(b)) return;
+    this.map.blocks.push(b);
+    this.spin.set(b, [Math.cos(b.a ?? 0), Math.sin(b.a ?? 0)]);
+    for (const at of this.within(b)) at.push(b);
+    this.chartBy(b);
+  }
+  drop(b: Block) {
+    if (!this.spin.delete(b)) return;
+    this.map.blocks.splice(this.map.blocks.indexOf(b), 1);
+    for (const at of this.within(b)) at.splice(at.indexOf(b), 1);
+    this.chartBy(b);
   }
   /** Stairs: from each cell of a flight to the same spot on its other floor, and which way to walk to get there. */
   private links = new Map<number, { to: number; a: number }>();
@@ -95,7 +117,7 @@ export class Arena {
       if (x < 9 || y < 9 || x > this.w - 9 || y > this.h - 9 || this.field('hard', x, y) < 9) c = 0;
       else for (const b of this.around(x, y)) {
         const d = blockDistance(b, x, y);
-        if (b.gate && !b.gate.shut) { if (d < 8) c = PUSH; } else if (d < 9) { c = 0; break; }
+        if (b.gate && !b.gate.shut) { if (d < 8) c = Math.max(c, PUSH); } else if (b.boards) { if (d < 9) c = BOARDED; } else if (d < 9) { c = 0; break; }
       }
       this.cost[i] = c;
     }

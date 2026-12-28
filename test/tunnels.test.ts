@@ -42,7 +42,9 @@ describe('the tunnels', () => {
       expect(y).toBe(off.h);
       expect(on.start).toEqual(off.start);
       expect(on.gates).toEqual(off.gates);
-      expect(on.blocks.filter((b) => b.y < y && !b.kind.startsWith('hatch'))).toEqual(off.blocks);
+      // Barricades are put up last of all, clear of any hatch, so they and the stumps cleared for them can differ.
+      const same = (b: { kind: string }) => !['stack', 'gapTrestle', 'stump'].includes(b.kind);
+      expect(on.blocks.filter((b) => b.y < y && !b.kind.startsWith('hatch') && same(b))).toEqual(off.blocks.filter(same));
       expect(on.decor.filter((b) => b.y < y)).toEqual(off.decor);
       expect(on.terrain!.walk.slice(0, off.terrain!.walk.length)).toEqual(off.terrain!.walk);
     }

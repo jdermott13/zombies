@@ -31,6 +31,7 @@ const run = (put: Put, half: number, of: readonly Art[], unit: number, z: number
 const walled = (of: readonly Art[], unit: number, thick: number, post: Art, size: number): Draw => (put, b) => { run(put, b.hw, of, unit, 58, { sy: b.hh / thick }, b.x + b.y); for (const s of [-1, 1]) put(post, s * b.hw, 0, 60, { sx: size }); };
 /** How each solid thing is drawn. Sizes follow the solid shape, so what you see is what you bump into. */
 const SOLID: Record<string, Draw> = {
+  gapTrestle: (put) => put('gapTrestle', 0, 0, 0),
   wall: (put, b) => {
     const n = Math.max(1, Math.round(b.hw * 2 / 66)), l = b.hw * 2 / n;
     for (let i = 0; i < n; i++) put(oneOf(['log0', 'log1', 'log2'], pick(b.x + i * 7, b.y)), -b.hw + (i + 0.5) * l, 0, 58, { sx: l / 67, sy: 0.86, rot: pick(b.x, b.y + i) < 0.5 ? 0 : Math.PI });
@@ -203,6 +204,9 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   // Boards on posts, pointing the way along +x. They would throw shadows like walls if they stood their full height.
   signBench: { draw: (put) => put('signBench', 0, 0, 6, { tall: 0.15 }) },
   signWheel: { draw: (put) => put('signWheel', 0, 0, 6, { tall: 0.15 }) },
+  // A doorway past boarding up: the wreck of its frame, and what is left of the posts.
+  frameSmashed: { draw: (put, d) => put('frameSmashed', 0, 0, 0, { sx: d.r / 1.07 / 42, sy: 1 }) },
+  postSmashed: { over: true, draw: (put) => put('postSmashed', 0, 0, 0) },
   nameboard: { draw: (put) => put('nameboard', 0, 0, 8) },
   breach: { draw: (put, d) => put('breach', 0, 0, 0, { sx: d.r / 42 }) },
   silt: { draw: (put, d) => put(oneOf(['silt0', 'silt1'], pick(d.x, d.y)), 0, 0, 0, { sx: d.r / 42 }) },
