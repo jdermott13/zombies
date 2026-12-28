@@ -20,7 +20,7 @@ function beside(land: Land, rng: Rng, from: number, to: number, ry: number, side
 /** The river landing: a wide river along one side, a levee road beside it, a backwater and its lock, and one hill. */
 export const landing: MapPack = {
   id: 'landing', name: 'River landing', w: W, h: H,
-  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 },
+  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 }, weather: 'storm',
   land(rng) {
     const shore = H - 60 - RIVER, phase = rng.range(0, 6), wave = rng.range(1500, 2300);
     const river = wobble(smooth([{ x: -60, y: H - 60 }, { x: W * 0.35, y: H - 60 + rng.range(-40, 40) }, { x: W * 0.7, y: H - 60 + rng.range(-40, 40) }, { x: W + 60, y: H - 60 }], 14), 46, wave, phase);
@@ -59,7 +59,7 @@ export const landing: MapPack = {
     return rng.chance(0.5) ? 'tree' : rng.chance(0.5) ? 'growth' : 'locked';
   },
   finds: L.finds,
-  cast: { crowd: ['shambler', 'runner', 'listener', 'drowned', 'heron', 'hooker', 'rat', 'bloat'], boss: 'haul' },
+  cast: { crowd: ['shambler', 'runner', 'listener', 'drowned', 'heron', 'hooker', 'rat', 'bloat'], boss: 'diver' },
   low: ({ river, place, noise }) => place === 'barge' || place === 'dock' ? river < 60 : place === 'street' || place === 'warehouse' || (place !== 'chapel' && river < 210 + noise * 150),
   // The street never quite drains.
   pools: ({ place, noise }) => place === 'street' ? Math.min(0.42, Math.max(0, (noise - 0.4) * 3.4)) : 0,
