@@ -193,7 +193,7 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   escSteps: { atop: true, draw: (put, d) => put('escSteps', 0, 0, 0, { sx: d.r / 20 }) },
   escBeam: { atop: true, draw: (put, d) => put('deckbeam', 0, 0, 0, { sx: d.r / 31 }) },
   hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
-  gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
+  gunwale: { draw: (put, d) => run(put, d.r, ['escSide'], 116, 0) },
   // Where one lies until the map is laid out.
   mooring: { draw: () => {} },
   tyre: { draw: (put) => put('bgTire', 0, 0, 0) },

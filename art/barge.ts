@@ -69,8 +69,8 @@ function fender() {
 function hatchCover() {
   const q = new Clay(128, 64), d = new Dice(1141);
   q.slab(0, 0, 62, 30, 0, 8, 1.4, redLead(17), { id: 1, gloss: 0.4 }); q.slab(0, 0, 59, 27, 7.4, 0.8, 0.4, hex('0c0b0a'), { id: 5 });
-  for (let i = 0; i < 9; i++) q.slab(-52 + i * 13 + d.in(-0.4, 0.4), d.in(-0.7, 0.7), 6.1, 26.4, 8, 3, 0.8, (x, y, t) => mix(painted(31 + i)(y, x, t), dim(hex('5d5546'), 0.8 + noise(x, y * 0.2) * 0.4), 0.7 * Math.exp(-((x / 30) ** 2 + (y / 15) ** 2))), { id: 2, rough: 0.6 });
-  for (const y of [-17, 17]) { q.slab(0, y, 60, 3.2, 11, 2.8, 0.7, painted(43), { id: 3, rough: 0.4 }); for (let i = 0; i < 9; i++) rivet(q, -52 + i * 13, y, 13.8, 1.1); }
+  for (let i = 0; i < 9; i++) q.slab(-52 + i * 13 + d.in(-0.4, 0.4), d.in(-0.7, 0.7), 6.1, 26.4, 8, 3, 0.8, (x, y, t) => mix(painted(31 + i, RED)(y, x, t), dim(hex('5d5546'), 0.8 + noise(x, y * 0.2) * 0.4), 0.7 * Math.exp(-((x / 30) ** 2 + (y / 15) ** 2))), { id: 2, rough: 0.6 });
+  for (const y of [-17, 17]) { q.slab(0, y, 60, 3.2, 11, 2.8, 0.7, painted(43, dim(RED, 0.8)), { id: 3, rough: 0.4 }); for (let i = 0; i < 9; i++) rivet(q, -52 + i * 13, y, 13.8, 1.1); }
   for (const s of [-1, 1]) { q.all((i, x, y) => { const r = Math.hypot(x - s * 46, y); if (r > 3.4 && r < 5.2) { q.z[i] = 12.6 + 1.4 * Math.sin((r - 3.4) / 1.8 * Math.PI); q.rgb.set(dim(hex('565b5b'), 0.9), i * 3); q.gloss[i] = 0.9; q.id[i] = 4; } }); q.slab(s * 46, -4.6, 1.8, 2.2, 11, 3, 0.6, steel, { gloss: 0.7 }); }
   for (let i = 0; i < 5; i++) { const x = d.in(-44, 34), y = d.in(-23, 19); q.crease(x, y, x + d.in(4, 14), y + d.in(-5, 5), 0.5, -0.6, 2, hex('8a7c62'), 0.6); }
   return q;
@@ -134,10 +134,10 @@ function planking() {
 /** A deckhouse roof: tarred canvas over boards with a tin edge, a stovepipe and a skylight. */
 function cabinRoof() {
   const q = new Clay(92, 86), d = new Dice(1191);
-  q.slab(0, 0, 42, 39, 0, 30, 1.2, painted(91, hex('33443a')), { id: 1, gloss: 0.3 });
-  q.all((i, x, y) => { if (Math.abs(x) > 40 || Math.abs(y) > 37) return; const seam = Math.abs(((x + 60) % 20) - 10), patch = fbm(x * 0.05 + 3, y * 0.05); q.z[i] = 32 - (y / 37) ** 2 * 5 + (seam < 1.1 ? 1.2 : 0) + (noise(x * 0.18, y * 0.18) - 0.5) * 1.6; q.rgb.set(dim(mix(hex('26302a'), hex('3d3a30'), smooth(0.45, 0.62, patch)), 0.7 + noise(x * 0.9, y * 0.9) * 0.4), i * 3); q.gloss[i] = 0.18; q.id[i] = 2; });
+  q.slab(0, 0, 42, 39, 0, 30, 1.2, painted(91, RED), { id: 1, gloss: 0.3 });
+  q.all((i, x, y) => { if (Math.abs(x) > 40 || Math.abs(y) > 37) return; const seam = Math.abs(((x + 60) % 20) - 10), patch = fbm(x * 0.05 + 3, y * 0.05); q.z[i] = 32 - (y / 37) ** 2 * 5 + (seam < 1.1 ? 1.2 : 0) + (noise(x * 0.18, y * 0.18) - 0.5) * 1.6; q.rgb.set(dim(mix(dim(RED, 0.72), hex('352f28'), smooth(0.45, 0.62, patch)), 0.7 + noise(x * 0.9, y * 0.9) * 0.4), i * 3); q.gloss[i] = 0.18; q.id[i] = 2; });
   for (const s of [-1, 1]) { q.slab(0, s * 38, 42, 1.8, 27, 3, 0.6, iron(hex('3b4143')), { id: 3, gloss: 0.4 }); q.slab(s * 41, 0, 1.8, 39, 29, 3, 0.6, iron(hex('3b4143')), { id: 3, gloss: 0.4 }); }
-  q.slab(-14, 4, 13, 10, 31, 6, 1, painted(93, hex('3c5044')), { id: 4 }); for (const x of [-20, -8]) q.slab(x, 4, 4.8, 7.4, 36.6, 0.8, 0.4, (px, py) => dim(hex('1c282b'), 0.7 + noise(px * 0.3, py * 0.2) * 0.8), { id: 5, gloss: 0.95 });
+  q.slab(-14, 4, 13, 10, 31, 6, 1, painted(93, dim(RED, 1.15)), { id: 4 }); for (const x of [-20, -8]) q.slab(x, 4, 4.8, 7.4, 36.6, 0.8, 0.4, (px, py) => dim(hex('1c282b'), 0.7 + noise(px * 0.3, py * 0.2) * 0.8), { id: 5, gloss: 0.95 });
   q.crease(-23, 0, -18, 9, 0.35, -0.6, 5, hex('7d8a8a'), 0.7);
   q.blob(22, -18, 6.6, 6.6, 31, 9, iron(hex('2b2e30')), { id: 6, gloss: 0.4 }); q.blob(22, -18, 4.4, 4.4, 40, 0.3, hex('050505'), { id: 6 });
   for (let k = 0; k < 24; k++) { const x = d.in(-36, 36), y = d.in(-34, 34); q.blob(x, y, 1.4, 0.8, 30, 2.6, dim(hex('4a3118'), d.in(0.6, 1.1)), {}, d.in(0, 3)); }
@@ -162,27 +162,29 @@ const decking = (x: number, y: number) => {
  * The side of a hull across its thickness: `d` is how far in from its outermost edge, and `s` how far along.
  * Plating that falls away to the river, a rubbing strake, a stripe, a broad cap rail, and knees down to a gutter along the deck.
  */
+/** The paint on each barge's rails and fittings: company green, faded, and the red of the one that still floats. */
+const GREEN = hex('35493d'), RED = hex('762c20');
 const WALE = { cap: 19.5, deck: 26 };
-const sheer = (d: number, s: number): { z: number; c: Rgb; gloss: number; id: number } => {
+const sheer = (d: number, s: number, paint: Rgb): { z: number; c: Rgb; gloss: number; id: number } => {
   const t = { along: 0, across: 0, dome: 0.6 }, chip = fbm(s * 0.09, d * 0.3 + 40);
   if (d < 4) return { z: 1 + d * 1.1, c: dim(redLead(3)(s, d, t), 0.62 + d * 0.06), gloss: 0.35, id: 1 };
   if (d < 8.6) { const k = 1 - ((d - 6.3) / 2.3) ** 2; return { z: 6 + 3.4 * Math.sqrt(Math.max(0, k)) - (s % 61 < 0.8 ? 1.5 : 0), c: dim(grain(hex('3b2d20'), 12)(s, d, t), 0.6 + 0.5 * k), gloss: 0.12, id: 2 }; }
   if (d < 10.4) return { z: 11, c: mix(dim(hex('b9b196'), 0.78 + noise(s * 0.7, d) * 0.25), dim(RUST, 0.9), smooth(0.5, 0.62, chip)), gloss: 0.25, id: 3 };
   if (d < WALE.cap) {
     const e = Math.min(d - 10.4, WALE.cap - d), joint = ((s % 116) + 116) % 116, bolt = Math.hypot(((s % 14.5) + 14.5) % 14.5 - 7.2, d - 15) < 1.1, worn = smooth(0.52, 0.68, fbm(s * 0.05 + 9, d * 0.22));
-    return { z: 14 + Math.min(1, e / 1.6) * 2 - (joint < 0.9 ? 2 : 0) + (bolt ? 0.7 : 0) + (noise(s * 0.5, d * 1.6) - 0.5) * 0.7, c: joint < 0.9 ? hex('120d09') : bolt ? hex('5f5a50') : mix(painted(33, hex('35493d'))(s, d, t), dim(grain(hex('6f5b3e'), 3)(s, d, t), 0.9), worn * 0.8), gloss: 0.2, id: 4 };
+    return { z: 14 + Math.min(1, e / 1.6) * 2 - (joint < 0.9 ? 2 : 0) + (bolt ? 0.7 : 0) + (noise(s * 0.5, d * 1.6) - 0.5) * 0.7, c: joint < 0.9 ? hex('120d09') : bolt ? hex('5f5a50') : mix(painted(33, paint)(s, d, t), dim(grain(hex('6f5b3e'), 3)(s, d, t), 0.9), worn * 0.8), gloss: 0.2, id: 4 };
   }
   const knee = Math.abs(((s % 29) + 29) % 29 - 14.5) < 2.1;
   return knee ? { z: 13 - (d - WALE.cap) * 1.5, c: dim(redLead(5)(s, d, t), 1), gloss: 0.3, id: 5 } : { z: 1.4, c: dim(TARRED, 0.55 + noise(s * 0.4, d) * 0.3), gloss: 0.55, id: 6 };
 };
 /** A straight length of side, the river toward -y. Repeats every 116, with the middle of the bulwark along its own middle. */
-function bulwark() {
+function bulwark(paint: Rgb) {
   const q = new Clay(118, 40);
-  q.all((i, x, y) => { const d = y + SIDE.out; if (d < 0 || d > WALE.deck) return; const v = sheer(d, x + 300); q.z[i] = v.z; q.rgb.set(v.c, i * 3); q.gloss[i] = v.gloss; q.id[i] = v.id; });
+  q.all((i, x, y) => { const d = y + SIDE.out; if (d < 0 || d > WALE.deck) return; const v = sheer(d, x + 300, paint); q.z[i] = v.z; q.rgb.set(v.c, i * 3); q.gloss[i] = v.gloss; q.id[i] = v.id; });
   return q;
 }
 /** One whole end of a hull, deck and all, pointing to +x. Its straight edge is 2 in from the left of the drawing, and its width is that of the bulwark's middle line. */
-export function hullEnd(end: End, length: number, half: number) {
+export function hullEnd(end: End, length: number, half: number, paint: Rgb) {
   const w = length + SIDE.out + 12, h = (half + SIDE.out + 3) * 2, q = new Clay(w, h), left = -w / 2 + 2, pts = curve(end, length, half);
   let run = 0;
   const segs = pts.slice(1).map((b, i) => { const a = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y), from = run; run += l; return { a, dx: b.x - a.x, dy: b.y - a.y, l, from }; });
@@ -193,7 +195,7 @@ export function hullEnd(end: End, length: number, half: number) {
     for (const [k, g] of segs.entries()) { let u = ((x - g.a.x) * g.dx + (y - g.a.y) * g.dy) / (g.l * g.l); u = Math.max(k === 0 ? -1e3 : 0, Math.min(k === segs.length - 1 ? 1e3 : 1, u)); const ex = x - g.a.x - g.dx * u, ey = y - g.a.y - g.dy * u, d = ex * ex + ey * ey; if (d < best) { best = d; s = g.from + u * g.l; out = g.dx * ey - g.dy * ex > 0 ? -1 : 1; } }
     const d = SIDE.out - Math.sqrt(best) * out;
     if (d < 0 || x < -2) return;
-    if (d < WALE.deck) { const v = sheer(d, s + 300); q.z[i] = v.z; q.rgb.set(v.c, i * 3); q.gloss[i] = v.gloss; q.id[i] = v.id; return; }
+    if (d < WALE.deck) { const v = sheer(d, s + 300, paint); q.z[i] = v.z; q.rgb.set(v.c, i * 3); q.gloss[i] = v.gloss; q.id[i] = v.id; return; }
     // A margin board follows the curve, and the planks are cut to it.
     const plank = d < WALE.deck + 9 ? { z: d < WALE.deck + 8 ? 2.1 : 0.2, c: d < WALE.deck + 8 && s % 58 > 0.8 ? dim(grain(hex('574430'), 9)(s, d * 1.4, { along: 0, across: 0, dome: 0.5 }), 0.8) : hex('0a0908'), gloss: 0.15 } : decking(x, y);
     q.z[i] = plank.z; q.rgb.set(plank.c, i * 3); q.gloss[i] = plank.gloss; q.id[i] = 7;
@@ -363,5 +365,5 @@ export const pieces: Record<string, Clay> = {
   deck0: deck(0), deck1: deck(1), deck2: deck(2), deck3: deck(3), bgDeck: planking(),
   bgBits: bitts(false), bgBitsTied: bitts(true), bgRope: coil(), bgTire: fender(), bgHatch: hatchCover(), bgCabin: cabinRoof(), bgSweep: sweep(), bulkhead0: bulkhead(0), bulkhead1: bulkhead(1), bulkhead2: bulkhead(2), cabinPost: cabinPost(), nameboard: nameboard(), breach: breach(), silt0: silt(0), silt1: silt(1),
   bgSteps: foresteps(HULL.half, 1341), escSteps: foresteps(ESCAPE_HULL.half, 1342), deckbeam: deckbeam(),
-  bgBow: halved(hullEnd('bow', HULL.bow, HULL.half)), bgStern: halved(hullEnd('stern', HULL.stern, HULL.half)), escBow: halved(hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half)), escStern: halved(hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half)), bulwark: bulwark(), gangPost: gangPost(), gangplank: gangplank(), manrope: manrope(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
+  bgBow: halved(hullEnd('bow', HULL.bow, HULL.half, GREEN)), bgStern: halved(hullEnd('stern', HULL.stern, HULL.half, GREEN)), escBow: halved(hullEnd('bow', ESCAPE_HULL.bow, ESCAPE_HULL.half, RED)), escStern: halved(hullEnd('stern', ESCAPE_HULL.stern, ESCAPE_HULL.half, RED)), bulwark: bulwark(GREEN), escSide: bulwark(RED), gangPost: gangPost(), gangplank: gangplank(), manrope: manrope(), hold: hold(), windlass: windlass(), anchorIron: anchorIron(), rudder: rudder(), tiller: tiller(), mast: mast(), derrick: derrick(),
 };
