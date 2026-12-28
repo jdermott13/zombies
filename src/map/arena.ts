@@ -154,7 +154,7 @@ export class Arena {
   /** Whoever the water rose around with nowhere to back away to. They can struggle out through it, but nobody can wade in. */
   private caught = new WeakSet<object>();
   private land(o: { x: number; y: number }, r: number) {
-    if (!(this.level > 0) || !this.map.terrain!.flood) { this.caught.delete(o); return (x: number, y: number) => this.field('walk', x, y); }
+    if (!(this.level > 0) || !this.map.terrain!.flood || loftAt(this.map, o)) { this.caught.delete(o); return (x: number, y: number) => this.field('walk', x, y); }
     const d = this.field('walk', o.x, o.y), low = this.read(this.map.terrain!.walk, o.x, o.y) > 0;
     // Someone who steps off the edge of dry ground is only turned back.
     if (d < (this.rising ? 0 : -14) && low) this.caught.add(o); else if (d >= r) this.caught.delete(o);
@@ -162,7 +162,7 @@ export class Arena {
   }
   /** Moves a round body out of anything solid to it. Infected that are climbing go over whatever is low, and one that wades walks along the bottom of deep water. */
   push(o: { x: number; y: number }, r: number, foe = false, climbing = false, wades = false) {
-    const x = o.x, y = o.y, tidal = !foe && this.level > 0;
+    const x = o.x, y = o.y, tidal = !foe && this.level > 0 && !loftAt(this.map, o);
     const held = this.press(o, r, foe, climbing, tidal, wades);
     if (!tidal || !this.rising || this.caught.has(o)) return;
     // Squeezed against something by the water: better to stand in it than to be forced through a wall, or shut in behind one.
@@ -216,7 +216,7 @@ export class Arena {
   ray(x: number, y: number, a: number, max: number) {
     const ux = Math.cos(a), uy = Math.sin(a);
     // Nothing flies from one floor to another.
-    const { over } = this.map, loft = loftAt(this.map, { x, y }), x0 = loft?.x0 ?? 0, x1 = loft?.x1 ?? this.w, y0 = loft ? over!.y : 0, y1 = loft || !over ? this.h : over.y;
+    const { over } = this.map, loft = loftAt(this.map, { x, y }), x0 = loft?.x0 ?? 0, x1 = loft?.x1 ?? this.w, deck = over?.deck, y0 = loft ? loft === deck ? deck.y : over!.y : 0, y1 = loft ? loft !== deck && deck ? deck.y : this.h : over?.y ?? this.h;
     let best = Math.min(max, ux > 0 ? (x1 - x) / ux : ux < 0 ? (x0 - x) / ux : max, uy > 0 ? (y1 - y) / uy : uy < 0 ? (y0 - y) / uy : max);
     // Visit only the buckets the ray passes through.
     let bx = Math.floor(x / BUCKET), by = Math.floor(y / BUCKET);

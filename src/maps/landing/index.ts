@@ -3,6 +3,7 @@ import { gap, nearest, smooth, wobble } from '../../map/shape';
 import type { Pt } from '../../map/world';
 import type { Land, MapPack } from '../../map/pack';
 import * as L from './landmarks';
+import { dressed } from './dressing';
 
 const W = 5600, H = 4080;
 /** Half the river's width. Its middle runs close to the bottom edge, so only the near half is ever seen. */
@@ -20,7 +21,7 @@ function beside(land: Land, rng: Rng, from: number, to: number, ry: number, side
 /** The river landing: a wide river along one side, a levee road beside it, a backwater and its lock, and one hill. */
 export const landing: MapPack = {
   id: 'landing', name: 'River landing', w: W, h: H,
-  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 }, weather: 'storm', art: 'landing',
+  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 }, weather: 'storm', art: 'landing', planks: 'pier',
   land(rng) {
     const shore = H - 60 - RIVER, phase = rng.range(0, 6), wave = rng.range(1500, 2300);
     const river = wobble(smooth([{ x: -60, y: H - 60 }, { x: W * 0.35, y: H - 60 + rng.range(-40, 40) }, { x: W * 0.7, y: H - 60 + rng.range(-40, 40) }, { x: W + 60, y: H - 60 }], 14), 46, wave, phase);
@@ -42,15 +43,15 @@ export const landing: MapPack = {
     };
   },
   landmarks: {
-    boom: { name: 'Log boom', versions: L.boom, place: (l) => l.fixed.boom },
-    chapel: { name: 'Hill chapel', versions: L.chapel, place: (l) => l.fixed.chapel, fog: 0.7 },
-    lock: { name: 'Lock house', versions: L.lock, place: (l) => l.fixed.lock },
-    drying: { name: 'Drying yard', versions: L.drying, place: (_, rng) => ({ ...near(rng, 2330, 1500, 330, 330), a: rng.range(-0.6, 0.6) }) },
-    barge: { name: 'Stranded barge', versions: L.barge, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.04, 0.08, ry, 'river', 110) },
-    dock: { name: 'Cargo dock', versions: L.dock, road: 'end', upright: true, place: (l) => { const p = l.road[l.road.length - 1]; return { ...p, a: Math.PI }; } },
-    warehouse: { name: 'Warehouse', versions: L.warehouse, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.59, 0.67, ry, 'land') },
-    boatyard: { name: 'Boatyard', versions: L.boatyard, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.42, 0.48, ry, 'river', rng.range(0, 130)) },
-    street: { name: 'Drowned street', versions: L.street, road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.23, 0.29, ry, 'land') },
+    boom: { name: 'Log boom', versions: dressed('boom', L.boom), place: (l) => l.fixed.boom },
+    chapel: { name: 'Hill chapel', versions: dressed('chapel', L.chapel), place: (l) => l.fixed.chapel, fog: 0.7 },
+    lock: { name: 'Lock house', versions: dressed('lock', L.lock), place: (l) => l.fixed.lock },
+    drying: { name: 'Drying yard', versions: dressed('drying', L.drying), place: (_, rng) => ({ ...near(rng, 2330, 1500, 330, 330), a: rng.range(-0.6, 0.6) }) },
+    barge: { name: 'Stranded barge', versions: dressed('barge', L.barge), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.04, 0.08, ry, 'river', 70) },
+    dock: { name: 'Cargo dock', versions: dressed('dock', L.dock), road: 'end', upright: true, place: (l) => { const p = l.road[l.road.length - 1]; return { ...p, a: Math.PI }; } },
+    warehouse: { name: 'Warehouse', versions: dressed('warehouse', L.warehouse), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.59, 0.67, ry, 'land') },
+    boatyard: { name: 'Boatyard', versions: dressed('boatyard', L.boatyard), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.42, 0.48, ry, 'river', rng.range(0, 130)) },
+    street: { name: 'Drowned street', versions: dressed('street', L.street), road: 'beside', place: (l, rng, { ry }) => beside(l, rng, 0.23, 0.29, ry, 'land') },
   },
   barrier(c, rng) {
     if (c.road) return rng.chance(0.5) ? 'washout' : 'wreck';
@@ -71,7 +72,8 @@ export const landing: MapPack = {
       return smooth([a, ...mid, b], 14);
     };
     const yard = [-290, 290].map((x) => at('boatyard', x, -190)).sort((a, b) => a.x - b.x), dock = [-335, 335].map((x) => at('dock', x, -110)).sort((a, b) => a.x - b.x)[0];
-    const barge = [at('barge', 452, -70), at('barge', -452, -70)].sort((a, b) => b.x - a.x)[0];
-    return [line(barge, yard[0]), line(yard[1], dock)];
+    // It leaves the barge square, through the gap in its side nearest the way it goes.
+    const [deck, off, past] = [[186, 480], [-305, -560]].map(([x, end]) => [at('barge', x, -118), at('barge', x, -212), at('barge', end, -196)]).sort((a, b) => b[0].x - a[0].x)[0];
+    return [[...smooth([deck, off, past], 14).slice(0, -1), ...line(past, yard[0])], line(yard[1], dock)];
   },
 };

@@ -25,11 +25,10 @@ const stacked = (put: Put, b: Block, z: number, layers: number) => {
   const n = Math.max(2, Math.round(b.hh / 5)), w = b.hh / n;
   for (let k = 0; k < layers; k++) for (let i = 0; i < n; i++) { const q = pick(b.x + i, b.y + k); put(oneOf(BOARDS, q), (q - 0.5) * 5, (i * 2 + 1 - n) * w * (1 - k * 0.12), z + k * 5, { sx: b.hw / 36.2 * (1 - k * 0.05), sy: w / half('board0').h * 1.19, rot: (q - 0.5) * 0.05 * (k + 1), tint: [0.75 + 0.25 * k, 0.75 + 0.25 * k, 0.75 + 0.25 * k] }); }
 };
-/** Treads across a flight, each lit by how far along it lies, from -1 at the foot to 1 at the head. */
-const steps = (put: Put, half: number, light: (u: number) => number) => {
-  const n = 8, w = half / n;
-  for (let i = 0; i < n; i++) { const u = (i * 2 + 1 - n) / n, k = light(u); put('board2', u * half, 0, 0, { rot: HALF, sx: 28 / 36.2, sy: w / 4.6, tint: [0.12 * k, 0.12 * k, 0.12 * k] }); put('board2', u * half + 0.8, 0, 1, { rot: HALF, sx: 27 / 36.2, sy: w / 6.6, tint: [k * 1.2, k * 1.2, k * 1.12] }); }
-};
+/** One drawing laid end to end along a line, each length stretched a little so they meet. */
+const run = (put: Put, half: number, of: readonly Art[], unit: number, z: number, look: Look = {}, seed = 0) => { const n = Math.max(1, Math.round(half * 2 / unit)); for (let i = 0; i < n; i++) put(oneOf(of, pick(seed + i * 3.7, half)), (i * 2 + 1 - n) * half / n, 0, z, { ...look, sx: half * 2 / n / unit }); };
+/** A wall of some other make than logs, with a post at each end. */
+const walled = (of: readonly Art[], unit: number, thick: number, post: Art, size: number): Draw => (put, b) => { run(put, b.hw, of, unit, 58, { sy: b.hh / thick }, b.x + b.y); for (const s of [-1, 1]) put(post, s * b.hw, 0, 60, { sx: size }); };
 /** How each solid thing is drawn. Sizes follow the solid shape, so what you see is what you bump into. */
 const SOLID: Record<string, Draw> = {
   wall: (put, b) => {
@@ -113,14 +112,46 @@ const SOLID: Record<string, Draw> = {
   tub: boxed('tub', 28.5, 18, 2),
   // It swells and settles, very slightly and very slowly.
   taproot: (put, b, t) => { const s = b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9)); put('taproot', 0, 0, 0, { sx: s, sy: b.r / 52 * (1 + 0.008 * Math.sin(t * 0.9 + 1.4)) }); },
-  // A plain board on edge: the side of a stair, or what keeps people back from a drop.
-  rail: (put, b) => { const n = Math.max(1, Math.round(b.hw / 34)); for (let i = 0; i < n; i++) put('board1', (i * 2 + 1 - n) * b.hw / n, 0, 14, { sx: b.hw / n / 36, sy: 0.62 }); },
+  // The side of a stair, or what keeps people back from a drop.
+  rail: (put, b) => run(put, b.hw, ['handrail'], 43, 0),
   // The post a line is made fast to.
-  anchor: (put) => { put('post', 0, 0, 46, { sx: 1 }); put('shackle', 0, 0, 50, { sx: 0.9 }); },
+  anchor: (put, b) => put('lineMast', 0, 0, 8, { rot: pick(b.x, b.y) * 6.28 }),
   // The rock underground is drawn with the ground.
   face: () => {},
   // Drawn by whatever moves it.
   bell: () => {},
+  cabin: walled(['bulkhead0', 'bulkhead1', 'bulkhead2'], 68, 7.4, 'cabinPost', 0.92),
+  dockCrane: round(['craneRing'], 44.6, 4),
+  freight: (put, b) => put(oneOf(['freight0', 'freight1', 'freight2', 'freight3', 'freight0'], pick(b.x, b.y)), 0, 0, 14, { sx: b.hw / 21.8, rot: Math.floor(pick(b.y, b.x) * 4) * HALF }),
+  pile: (put, b) => put(oneOf(['pile0', 'pile1'], pick(b.x, b.y)), 0, 0, 50, { sx: Math.max(b.hw, b.r) / 11 }),
+  // The barge that can be cut loose. All of it is drawn with its deck, so in the river there is nothing more to draw.
+  scow: () => {},
+  deckhouse: boxed('bgCabin', 42, 39, 60),
+  // The straight sides of a hull, a post at each end. Its curved ends are one drawing on the deck, so nothing is drawn where they stop people.
+  bulwark: (put, b) => { run(put, b.hw, ['bulwark'], 116, 0); for (const s of [-1, 1]) put('gangPost', s * (b.hw - 5), 0, 1); },
+  hullSide: () => {},
+  manrope: boxed('manrope', 48, 2.5),
+  hold: boxed('hold', 118, 62),
+  windlass: boxed('windlass', 15, 42),
+  mast: round(['mast'], 14.4, 20),
+  bitts: (put, b) => put(pick(b.x, b.y) < 0.5 ? 'bgBits' : 'bgBitsTied', 0, 0, 1, { sx: b.hw / 20 }),
+  rudder: boxed('rudder', 30, 5),
+  tiller: boxed('tiller', 30, 5, 6),
+  brick: walled(['brick0', 'brick1'], 68, 8, 'brickPost', 0.92),
+  clapLime: walled(['clapLime', 'clapLime1'], 68, 8, 'clapPostLime', 1),
+  clapBlue: walled(['clapBlue'], 68, 8, 'clapPostBlue', 1),
+  clapRed: walled(['clapRed'], 68, 8, 'clapPostRed', 1),
+  fieldstone: walled(['fieldstone0', 'fieldstone1'], 68, 8, 'stonePost', 0.86),
+  // Shelving is laid along whichever way is longer.
+  rack: (put, b) => { const long = b.hw >= b.hh, l = Math.max(b.hw, b.hh), n = Math.max(1, Math.round(l / 20)); for (let i = 0; i < n; i++) { const o = (i * 2 + 1 - n) * l / n; put(oneOf(['rack0', 'rack1', 'rack2'], pick(b.x + i * 3, b.y)), long ? o : 0, long ? 0 : o, 0, { sx: l / n / 20.8, sy: Math.min(b.hw, b.hh) / 20.5, rot: (long ? 0 : HALF) + (pick(b.y + i, b.x) < 0.5 ? 0 : Math.PI) }); } },
+  pump: (put, b) => put('pump', 0, 0, 4, b.hw >= b.hh ? { sx: b.hw / 60, sy: b.hh / 32 } : { sx: b.hh / 60, sy: b.hw / 32, rot: HALF }),
+  abutment: boxed('abutment', 60, 30, 20),
+  rib: boxed('ribHead', 9.6, 12.5, 24),
+  ribFar: (put, b) => put('ribHead', 0, 0, 24, { sx: b.hw / 9.6, sy: b.hh / 12.5, rot: Math.PI }),
+  skiff: (put, b) => put(oneOf(['skiff0', 'skiff1', 'skiff2'], pick(b.x, b.y)), 0, 0, 0, { sx: (b.hw + b.r) / 101, sy: b.r / 29 }),
+  stack: (put, b) => put(oneOf(['stack0', 'stack1', 'stack2'], pick(b.x, b.y)), 0, 0, 8, { sx: b.hw / 58, sy: b.hh / 24 }),
+  pew: (put, b) => put(pick(b.x, b.y) < 0.6 ? 'pew0' : 'pew1', 0, 0, 2, { sx: b.hw / 34, sy: b.hh / 12 }),
+  grave: (put, b) => put(oneOf(['grave0', 'grave1', 'grave2'], pick(b.x, b.y)), 0, 0, 0, { sx: b.hw / 14 }),
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
@@ -128,11 +159,14 @@ const SOLID: Record<string, Draw> = {
  * What stands taller than a man, and so is drawn over anyone beside it. People are drawn on top of everything else,
  * whether or not it stops a bullet. That goes for a giant too: the trunk keeps people off, so all they ever stand on is its roots. An infected climbing over something is then seen on it, too.
  */
-export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut', 'pitpost']);
+export const TALL: ReadonlySet<string> = new Set(['wall', 'stone', 'tree', 'leg', 'post', 'crane', 'cab', 'trailer', 'door', 'doorShut', 'pitpost', 'deckhouse']);
 /** Whether a solid thing is drawn above people's heads. */
 export const overhead = (b: Pick<Block, 'kind' | 'low'>) => !b.low && TALL.has(b.kind);
 /** Things dropped on the floor, and how wide each piece really is. */
-const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether' };
+/** Both halves of an end of a hull, of which only the one toward -y is on the sheet, with a pixel to spare past the keel. */
+const hull = (art: Art, size: number, each: (fy: number, look: Look) => void) => { for (const flip of [false, true]) each((half(art).h - 1) * size * (flip ? 1 : -1), { sx: size, flip }); };
+const HALVED: ReadonlySet<Art> = new Set(['bgBow', 'bgStern']);
+const LYING: Record<string, Art> = { rug: 'rug', litter: 'litter', shoes: 'boots', stain: 'pool0', smear: 'burst0', broken: 'broken', shards: 'shards', sill: 'sill', doorDown: 'doorDown', doorSplit: 'doorSplit', tether: 'tether', hullBow: 'bgBow', hullStern: 'bgStern', gangplank: 'gangplank' };
 /** Everything else that stands or grows without being solid. `over` goes above people's heads. */
 const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still below people. */ atop?: boolean; draw(put: Put, d: Decor, t: number): void }> = {
   lantern: { draw: (put) => put('lantern', 0, 0, 16) },
@@ -148,10 +182,50 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   lintel: { over: true, draw: (put, d) => { const n = Math.max(1, Math.round(d.r / 32)); for (let i = 0; i < n; i++) put('lintel', (i * 2 + 1 - n) * d.r / n, 0, 3, { sx: d.r / n / 33, tall: 0.25, rot: pick(d.x + i, d.y) < 0.5 ? 0 : Math.PI }); } },
   pitlamp: { over: true, draw: (put) => put('pitlamp', 0, 0, 12, { tall: 0.6 }) },
   saw: { atop: true, draw(put, d, t) { put('blade', Math.sin(t * 90) * 0.5, 0, 24, { sx: d.r / 34 }); } },
-  // A flight of stairs, from the floor it leaves and from the one it comes out on. Its far half is always in the dark under the floor.
-  stepsUp: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (0.12 - u) / 0.8))) },
-  stepsDown: { draw: (put, d) => steps(put, d.r, (u) => Math.min(1, Math.max(0.03, (u + 0.12) / 0.8))) },
+  // A flight of stairs, from the floor it leaves and from the one it comes out on. It is framed like part of the building, and its far half is always in the dark under the floor.
+  stepsUp: { draw: (put, d) => put('stairUp', 0, 0, 0, { sx: d.r / 46 }) },
+  stepsDown: { draw: (put, d) => put('stairDown', 0, 0, 0, { sx: d.r / 46 }) },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
+  // The river side of these is toward -y.
+  // The barge that can be cut loose: its ends, and its straight sides.
+  escBow: { draw: (put, d) => hull('escBow', d.r / 92.5, (y, look) => put('escBow', 0, y, 0, look)) },
+  escStern: { draw: (put, d) => hull('escStern', d.r / 55, (y, look) => put('escStern', 0, y, 0, look)) },
+  hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
+  gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
+  // Where one lies until the map is laid out.
+  mooring: { draw: () => {} },
+  tyre: { draw: (put) => put('bgTire', 0, 0, 0) },
+  anchorIron: { draw: (put, d) => put('anchorIron', 0, 0, 0, { sx: d.r / 34 }) },
+  derrick: { over: true, draw: (put, d) => put('derrick', 0, 0, 70, { sx: d.r / 100, tall: 0.6 }) },
+  coil: { draw: (put, d) => put('bgRope', 0, 0, 0, { sx: d.r / 19 }) },
+  nameboard: { draw: (put) => put('nameboard', 0, 0, 8) },
+  breach: { draw: (put, d) => put('breach', 0, 0, 0, { sx: d.r / 42 }) },
+  silt: { draw: (put, d) => put(oneOf(['silt0', 'silt1'], pick(d.x, d.y)), 0, 0, 0, { sx: d.r / 42 }) },
+  dockEdge: { draw: (put, d) => run(put, d.r, ['dockEdge0', 'dockEdge1'], 77, 0, {}, d.x) },
+  pilehead: { draw: (put, d) => put(oneOf(['pile0', 'pile1'], pick(d.x, d.y)), 0, 0, 0, { sx: d.r / 14, rot: pick(d.y, d.x) * 6.28 }) },
+  cleat: { draw: (put) => put('cleat', 0, 0, 10) },
+  net: { draw: (put, d) => put('cargoNet', 0, 0, 0, { sx: d.r / 54 }) },
+  stormLamp: { draw: (put) => put('stormLamp', 0, 0, 2) },
+  handTruck: { draw: (put, d) => put('handTruck', 0, 0, 0, { sx: d.r / 33 }) },
+  lockLeaf: { draw: (put, d) => put('lockLeaf', 0, 0, 0, { sx: d.r / 32, sy: 1 }) },
+  floorTimber: { draw: (put, d) => run(put, d.r, ['floorTimber'], 52, 0) },
+  strake: { draw: (put, d) => put('strake', 0, 0, 0, { sx: d.r / 46 }) },
+  ribband: { draw: (put, d) => run(put, d.r, ['strake'], 92, 0, { sy: 0.5 }) },
+  oars: { draw: (put, d) => put('oars', 0, 0, 0, { sx: d.r / 72 }) },
+  tarPot: { draw: (put, d) => put('tarPot', 0, 0, 0, { sx: d.r / 26 }) },
+  mound: { draw: (put, d) => put('barrow', 0, 0, 0, { sx: d.r / 38 }) },
+  aisle: { draw: (put, d) => run(put, d.r, ['aisle'], 80, 0) },
+  chain: { draw: (put, d) => run(put, d.r, ['chain'], 40, 4) },
+  flotsam: { draw: (put, d) => put(pick(d.x, d.y) < 0.5 ? 'flotsam0' : 'flotsam1', 0, 0, 0, { sx: d.r / 38 }) },
+  // The frame that holds up a stage overhead, seen from below it.
+  trestle: { over: true, draw: (put, d) => timber(put, d.r, 5.5, 0, 56, d.x, 'beam', 0, 0.8) },
+  // A dock crane's jib and the house that turns with it, out to where its hook hangs.
+  jib: { over: true, draw(put, d) {
+    put('craneHouse', -4, 0, 60, {});
+    const from = 34, to = d.r - 14, n = Math.max(1, Math.round((to - from) / 42)), w = (k: number) => 1 - 0.45 * k;
+    for (let i = 0; i < n; i++) put('jib', from + (i + 0.5) * (to - from) / n, -8 + 8 * (i + 0.5) / n, 84, { sx: (to - from) / n / 41, sy: w((i + 0.5) / n), rot: 8 / (to - from) });
+    put('jibHead', d.r, 0, 84, { sy: 0.62 });
+  } },
   boom: { over: true, draw: (put, d) => put('boom', d.r * 0.5, 0, 80, { sx: d.r * 0.55 / 66, sy: 1 }) },
 };
 
@@ -164,6 +238,10 @@ const LITTER: Record<'woods' | 'open' | 'trail' | 'stony' | 'pit', readonly (rea
   stony: [['pebbles', 6], ['grass0', 1.5], ['twigs0', 1]],
 };
 const CELL = 36;
+/** Man-made edges, each lying along its own length. */
+const EDGES: ReadonlySet<string> = new Set(['dockEdge', 'bulwark', 'hullSide']);
+/** Boards of other makes. Each drawing is the size of a floorboard. */
+const FLOORS: Record<string, readonly Art[]> = { plain: ['board0', 'board1', 'board2', 'board3'], deck: ['deck0', 'deck1', 'deck2', 'deck3'], flag: ['flag0', 'flag1', 'flag2'], pier: [...Array.from({ length: 5 }, () => ['pier0', 'pier2', 'pier3'] as const).flat(), 'pier1'] };
 
 /** Draws the scenery in view. Things on the ground go under whoever walks past, and treetops go over them. */
 export class Scenery {
@@ -173,8 +251,11 @@ export class Scenery {
   private indoors = new Set<number>();
   constructor(private map: WorldMap) {
     this.boards = map.paint.filter((p) => p.boards);
-    for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) this.indoors.add(this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v));
-    for (const d of map.decor) { const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
+    const laid = new Set<number>();
+    for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) { const k = this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v); this.indoors.add(k); if (p.look) laid.add(k); }
+    // Where something has been built to the water's edge no loose rock lies on it.
+    const built = [...map.decor.filter((d) => EDGES.has(d.kind)), ...map.blocks.filter((b) => EDGES.has(b.kind)).map((b) => ({ x: b.x, y: b.y, a: b.a ?? 0, r: b.hw }))], onEdge = (d: Decor) => (d.kind === 'bank' || d.kind === 'crag') && ([[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]].some(([x, y]) => laid.has(this.patch(d.x + x, d.y + y))) || built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; }));
+    for (const d of map.decor) { if (onEdge(d)) continue; const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
   }
   private patch(x: number, y: number) { return Math.floor(y / 8) * 10000 + Math.floor(x / 8); }
   private key(x: number, y: number) { return Math.floor(y / 256) * 1000 + Math.floor(x / 256); }
@@ -185,6 +266,7 @@ export class Scenery {
   floor(gfx: Renderer, cam: { x: number; y: number }, /** An upper floor, with no ground of its own. */ bare = false) {
     if (!bare) this.scatter(gfx, cam);
     for (const p of this.boards) {
+      if (p.look === 'none') continue;
       const c = Math.cos(p.a), s = Math.sin(p.a), L = 72.4, reach = p.hw + p.hh;
       if (p.x < cam.x - reach || p.y < cam.y - reach || p.x > cam.x + gfx.width + reach || p.y > cam.y + gfx.height + reach) continue;
       gfx.shape(1, p.x - cam.x, p.y - cam.y, p.hw, p.hh + 1, p.a, 0, 0.035, 0.028, 0.022);
@@ -193,10 +275,16 @@ export class Scenery {
         const from = Math.max(at, -p.hw), to = Math.min(at + L, p.hw), k = pick(p.x + i * 3.1, p.y);
         if (to - from < 2) continue;
         const mid = (from + to) / 2, tone = 0.6 + 0.4 * pick(p.y, p.x + i), tint: Tint = [tone, tone * 0.97, tone * 0.92];
-        cut(gfx, `board${Math.floor(k * 4)}` as Art, p.x + c * mid - cam.x, p.y + s * mid - cam.y, p.a + (k * 8 % 1 < 0.5 ? 0 : Math.PI), (to - from) / 2 + 0.7, p.hh * 1.19, (to - from) / L, tint);
+        cut(gfx, oneOf(FLOORS[p.look ?? 'plain'], k), p.x + c * mid - cam.x, p.y + s * mid - cam.y, p.a + (k * FLOORS[p.look ?? 'plain'].length * 2 % 1 < 0.5 ? 0 : Math.PI), (to - from) / 2 + 0.7, p.hh * 1.19, (to - from) / L, tint);
       }
     }
-    this.near(cam, gfx.width, gfx.height, (d) => { const art = LYING[d.kind]; if (art) place(gfx, art, d.x - cam.x, d.y - cam.y, d.a, 0, { sx: d.r / half(art).w }); });
+    this.near(cam, gfx.width, gfx.height, (d) => {
+      const art = LYING[d.kind], x = d.x - cam.x, y = d.y - cam.y;
+      if (!art) return;
+      const size = d.r / half(art).w;
+      if (HALVED.has(art)) hull(art, size, (fy, look) => place(gfx, art, x - Math.sin(d.a) * fy, y + Math.cos(d.a) * fy, d.a, 0, look));
+      else place(gfx, art, x, y, d.a, 0, { sx: size });
+    });
   }
   /** Leaves, stones and small growth. Worked out as it comes into view, so a map of any size costs nothing extra. */
   private scatter(gfx: Renderer, cam: { x: number; y: number }) {
@@ -229,7 +317,7 @@ export class Scenery {
       const r = b.hw + b.hh + b.r + 46;
       if (b.x < cam.x - r || b.y < cam.y - r || b.x > cam.x + gfx.width + r || b.y > cam.y + gfx.height + r) continue;
       if (overhead(b) !== over) continue;
-      SOLID[b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
+      SOLID[b.look ?? b.kind]?.(putter(b.x, b.y, b.a ?? 0), b, t);
       if (b.kind === 'firepit') for (let i = 0; i < 5; i++) gfx.shape(0, b.x - cam.x + Math.cos(i * 1.3) * 5, b.y - cam.y + Math.sin(i * 1.3) * 5, 2 + Math.sin(t * 9 + i * 2), 2.4 + Math.sin(t * 13 + i), 0, 8, 2.2, 0.8 + 0.3 * Math.sin(t * 7 + i), 0.15);
     }
     // The pits of a washout run together into one gully.

@@ -3,6 +3,7 @@ import { Rng, angleTo, clamp, turn, TAU } from '../core/math';
 import { Arena } from '../map/arena';
 import { blockDistance, loftAt, type Gate, type Pt, type Station, type WorldMap } from '../map/world';
 import { SEAM } from '../map/dig';
+import { BRIM } from '../map/deck';
 import { along, onFlight } from '../map/lofts';
 import { clearing } from '../maps/clearing';
 import { Arsenal } from './arsenal';
@@ -60,6 +61,8 @@ export interface Foe {
   sx: number; sy: number; stuck: number;
   /** A boss's own mind, which takes over from the ordinary rules. */
   boss?: Boss;
+  /** Which of the packs it came with. */
+  pack?: number;
   /** One extra move. */
   elite?: Elite;
   /** Time left hurried on by a shriek. */
@@ -68,6 +71,8 @@ export interface Foe {
   prop?: Prop;
   /** Following through a hatch: seconds until it is out the other side. */
   climb?: number;
+  /** Moved by something else for now, such as while it swims to a barge. It can be hurt, but does nothing of its own and goes where it likes. */
+  led?(f: Foe, dt: number): void;
 }
 /** What every boss has in common. Each lives in a file of its own, with its own moves. */
 export interface Boss {
@@ -108,6 +113,8 @@ const REST = 10;
 /** How many of the crowd may stand beside the boss. */
 const COMPANY = 8;
 const HURRY = 210;
+/** How much more the picture keeps to a moving deck than to whoever walks about on it. */
+const STEADY = 0.6;
 /** Rounds when the fog closes in. It stays until the next one begins. */
 export const fogRound = (round: number) => round > 0 && round % 5 === 0 && !bossRound(round);
 /** How often something drops a bandage. */
@@ -349,7 +356,8 @@ export class Game {
   }
 
   // --- damage ---
-  damage(f: Foe, { n, a, zone, side, blade, push = 190, dot, light, spare, cut: rip }: Hit) {
+  damage(f: Foe, hit: Hit) {
+    let { n, a, zone, side, blade, push = 190, dot, light, spare, cut: rip } = hit;
     if (f.prop) { f.prop.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.boss) { f.boss.struck(f, this, { n, a, zone, side, blade, push, dot, light }); return; }
     if (f.hp <= 0) return;
@@ -385,7 +393,9 @@ export class Game {
       headless = true;
       this.emit({ t: 'sever', x: f.x, y: f.y, a, limb: 'head', kind: f.kind });
     }
+    const left = Math.max(0, -f.hp);
     if (f.hp <= 0) this.kill(f, a, blade, headless, blade && !dot && !light);
+    INFECTED[f.kind].struck?.(f, this, hit, left);
   }
   kill(f: Foe, a: number, blade: boolean, headless: boolean, gap = blade) {
     this.foes.splice(this.foes.indexOf(f), 1);
@@ -403,7 +413,7 @@ export class Game {
       o.vx += Math.cos(out) * 90;
       o.vy += Math.sin(out) * 90;
     }
-    const whole = !headless && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !def.stays && !f.boss && !f.risen && f.burn + f.scorch <= 0;
+    const whole = !headless && !f.led && !f.crawling && f.arms[0] && f.arms[1] && f.kind !== 'hound' && !def.stays && !f.boss && !f.risen && f.burn + f.scorch <= 0;
     this.corpses.push({ foe: f, x: f.x, y: f.y, a: f.a, head: !headless, whole, rise: whole && this.rng.chance(0.6) ? this.rng.range(9, 18) : 0 });
     this.emit({ t: 'kill', x: f.x, y: f.y, a, blade, head: headless });
     def.fallen?.(f, this);
@@ -437,6 +447,7 @@ export class Game {
     f.flash = Math.max(0, f.flash - dt);
     f.cool = Math.max(0, f.cool - dt);
     f.swipe = Math.max(0, f.swipe - dt);
+    if (f.led) { f.led(f, dt); return; }
     if (f.prop) { f.prop.update(f, this, dt); return; }
     if (f.boss) { f.boss.update(f, this, dt); return; }
     if (f.haste) f.haste = Math.max(0, f.haste - dt);
@@ -504,7 +515,7 @@ export class Game {
     for (let i = 0; i < this.foes.length; i++) for (let j = i + 1; j < this.foes.length; j++) {
       const a = this.foes[i], b = this.foes[j], dx = b.x - a.x, dy = b.y - a.y, min = INFECTED[a.kind].radius + INFECTED[b.kind].radius;
       const d = Math.hypot(dx, dy);
-      if (d >= min || d === 0 || a.prop?.boss || b.prop?.boss) continue;
+      if (d >= min || d === 0 || a.prop?.boss || b.prop?.boss || a.led || b.led) continue;
       const m = (min - d) * 0.25 / d;
       // The boss shoulders everyone else aside.
       if (a.boss || b.boss) { const k = m * (a.boss ? 2 : -2), o = a.boss ? b : a; o.x += dx * k; o.y += dy * k; continue; }
@@ -560,21 +571,25 @@ export class Game {
       this.emit({ t: 'clear' });
     }
   }
-  spawn(only?: Kind) {
+  private packs = 0;
+  /** Brings one in: out of view somewhere near, unless it is told where. */
+  spawn(only?: Kind, where?: Pt) {
     const { rng } = this;
     const kinds = (this.arena.map.cast?.crowd ?? CROWD)
       .filter((k) => this.foes.filter((f) => f.kind === k).length < INFECTED[k].limit(this.round) && (!INFECTED[k].pack || this.foes.length + INFECTED[k].pack!.size <= MAX_ALIVE))
       .map((item) => ({ item, weight: INFECTED[item].weight(this.round) }));
     const kind = only ?? rng.weighted(kinds), def = INFECTED[kind];
-    const at = def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
+    const at = where ?? def.place?.(this) ?? this.hidden(def.radius), { size, cost } = def.pack ?? { size: 1, cost: 1 };
     if (at) {
+      const first = this.foes.length;
       this.add(kind, at);
       for (let i = 1; i < size; i++) {
         // Spread about, but never so far that one of them would be made in view.
         const by = { x: at.x + rng.range(-20, 20), y: at.y + rng.range(-20, 20) };
-        this.arena.push(by, def.radius, true);
+        if (!where) this.arena.push(by, def.radius, true);
         this.add(kind, this.seen(by) ? { ...at } : by);
       }
+      if (def.pack) { this.packs++; for (const f of this.foes.slice(first)) f.pack = this.packs; }
       this.toSpawn = Math.max(0, this.toSpawn - cost);
     }
   }
@@ -604,11 +619,22 @@ export class Game {
   }
   /** Sends everyone left on another floor to find a way to this one, at once. */
   resettle() { this.seek(); for (const f of this.foes) this.regroup(f); }
+  /** What the picture is held on: the player, or on a moving deck mostly the deck, so that it stays still under him. */
+  get focus(): Pt {
+    const at = this.ground(this.player), deck = this.deck;
+    if (!deck) return at;
+    const k = deck.held * STEADY;
+    return { x: at.x + (deck.cx - deck.dx - at.x) * k, y: at.y + (deck.cy - deck.dy - at.y) * k };
+  }
+  /** How far past the river's edge of the map the picture may follow him. */
+  get slack() { return (this.deck?.held ?? 0) * (BRIM - 10); }
+  /** The deck the player is riding on. */
+  get deck() { const deck = this.arena.map.over?.deck; return deck && this.loft === deck ? deck : undefined; }
   /** Whether a spot is on screen or just off its edge, allowing for the camera stopping at the edge of the world. */
   seen(q: { x: number; y: number }) {
-    const { arena, view, floor: { y, h } } = this, p = this.ground(this.player), on = loftAt(arena.map, q);
+    const { arena, view, floor: { y, h } } = this, p = this.focus, on = loftAt(arena.map, q);
     if (on) { if (on !== this.aloft) return false; q = this.ground(q); }
-    return Math.abs(q.x - clamp(p.x, view.hw, arena.w - view.hw)) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh, y + h - view.hh)) < view.hh + 60;
+    return Math.abs(q.x - (this.deck ? p.x : clamp(p.x, view.hw, arena.w - view.hw))) < view.hw + 60 && Math.abs(q.y - clamp(p.y, y + view.hh - this.slack, y + h - view.hh + this.slack)) < view.hh + 60;
   }
   /** A spot out of view, no more than so many steps' walk away. */
   hidden(radius: number, steps = 110) {
@@ -625,7 +651,7 @@ export class Game {
   get ending() { return this.toSpawn === 0 && this.foes.length <= 4; }
   /** Anything far behind finds another way round, but never while it could be seen going. */
   private regroup(f: Foe) {
-    if (f.prop || f.boss?.tied || f.climb !== undefined || this.seen(f)) return;
+    if (f.prop || f.led || f.boss?.tied || f.climb !== undefined || this.seen(f)) return;
     const far = this.arena.steps(f.x, f.y), here = this.ground(f), p = this.ground(this.player);
     if (f.stuck < 6 && far <= (this.ending ? 75 : 130) && Math.hypot(here.x - p.x, here.y - p.y) < 1500) return;
     const at = this.hidden(INFECTED[f.kind].radius, this.ending ? 60 : 110);

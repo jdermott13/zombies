@@ -6,7 +6,8 @@ import { HeronRig, RatRig, heronHead } from '../src/game/beastview';
 import { Game, idle, type Commands, type Event, type Foe } from '../src/game/game';
 import { CROWD, INFECTED, type Kind } from '../src/game/infected';
 import { LOOKS } from '../src/game/looks';
-import { BURST, LURK, River, THROW, hook, lurk, lying } from '../src/game/river';
+import { BURST, LURK, River, THROW, apart, hook, lurk, lying } from '../src/game/river';
+import { grips } from '../src/game/riverview';
 import { generate } from '../src/map/generate';
 import type { WorldMap } from '../src/map/world';
 import { landing } from '../src/maps/landing';
@@ -103,6 +104,12 @@ describe('the Hooker-on', () => {
     for (let i = 0; i < 60; i++) g.update(STEP, idle());
     expect(g.player.hp).toBe(hp);
   });
+  it('hauls hand over hand, with a hand always on the rope', () => {
+    const l = Array.from({ length: 120 }, (_, i) => grips(i / 60)), taken = [0, 0];
+    for (const [i, h] of l.entries()) { expect(h[0] || h[1]).toBe(true); if (i) for (const k of [0, 1]) if (h[k] && !l[i - 1][k]) taken[k]++; }
+    expect(taken[0]).toBeGreaterThan(1);
+    expect(Math.abs(taken[0] - taken[1])).toBeLessThan(2);
+  });
   it.each(['a bullet', 'his arm gone', 'a corner'])('lets go at %s', (what) => {
     const { g, f } = caught();
     if (what === 'a bullet') g.damage(f, { n: 1, a: 0, zone: 'body', side: 0, blade: false });
@@ -117,6 +124,52 @@ describe('the Hooker-on', () => {
       if (wall) g.arena.setBlocks([{ kind: 'logs', x: g.player.x + 110, y: g.player.y, r: 0, hw: 10, hh: 60 }]); else f.arms = [true, false];
       for (let i = 0; i < 240 && Math.hypot(f.x - g.player.x, f.y - g.player.y) > THROW.from; i++) { g.update(STEP, idle()); if (!wall || !g.arena.clear(f.x, f.y, g.player.x, g.player.y)) expect(['walk', 'reel']).toContain(hook(f).phase); }
     }
+  });
+});
+
+describe('the Rats', () => {
+  const six = (seed: number): [Kind, number, number][] => { const r = new Rng(seed); return Array.from({ length: 6 }, () => ['rat', 150 + r.range(-24, 24), r.range(-24, 24)]); };
+  it('are one thing to shoot: three rifle shots anywhere into the pack end all of it', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = field(seed, six(seed)), r = new Rng(seed);
+      for (let k = 0; k < 3; k++) {
+        expect(g.foes.length, `seed ${seed}, shot ${k}`).toBeGreaterThan(0);
+        const f = g.foes[Math.floor(r.range(0, g.foes.length))];
+        g.damage(f, { n: 2, a: 0, zone: 'body', side: 0, blade: false });
+      }
+      expect(g.foes.length, `seed ${seed}`).toBe(0);
+    }
+  });
+  it('are hit by a shot that passes close to one, and flinch together', () => {
+    const g = field(2, [['rat', 120, 16], ['rat', 130, 40]]);
+    for (const f of g.foes) { f.stagger = 0; f.windup = 0.4; }
+    g.damage(g.foes[0], { n: 0.4, a: 0, zone: 'body', side: 0, blade: false });
+    for (const f of g.foes) expect(f.windup).toBe(0);
+    const h = field(2, [['rat', 120, 17]]);
+    h.foes[0].stagger = 1e6;
+    h.update(STEP, { ...idle(), ax: 1, ay: 0, aim: 1 });
+    for (let i = 0; i < 30 && h.foes.length; i++) h.update(STEP, { ...idle(), ax: 1, ay: 0, aim: 1, fire: true });
+    expect(h.foes.length).toBe(0);
+  });
+  it('leave packs that came apart from them alone', () => {
+    const g = field(3, six(3).concat(six(4)));
+    g.foes.forEach((f, i) => { f.pack = i < 6 ? 1 : 2; });
+    for (let k = 0; k < 3; k++) g.damage(g.foes.find((f) => f.pack === 1)!, { n: 2, a: 0, zone: 'body', side: 0, blade: false });
+    expect(g.foes.map((f) => f.pack)).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(g.foes.every((f) => f.hp === 1)).toBe(true);
+  });
+  it('run close together on their way in', () => {
+    let far = 0, n = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const g = field(seed, six(seed).map(([k, x, y]) => [k, x + 330, y]));
+      for (let i = 0; i < 150; i++) {
+        g.update(STEP, idle());
+        const x = g.foes.reduce((q, f) => q + f.x, 0) / g.foes.length, y = g.foes.reduce((q, f) => q + f.y, 0) / g.foes.length;
+        if (i > 40 && Math.hypot(x - g.player.x, y - g.player.y) > 130) for (const f of g.foes) { n++; if (Math.hypot(f.x - x, f.y - y) > 70) far++; }
+      }
+    }
+    expect(n).toBeGreaterThan(500);
+    expect(far / n).toBeLessThan(0.1);
   });
 });
 
@@ -199,7 +252,7 @@ describe('on the river landing', () => {
       g.player.hp = 5;
       const before = new Set(g.foes);
       g.update(STEP, fighter(g));
-      for (const f of g.foes) if (!before.has(f) && !f.risen) { met.add(f.kind); expect(g.seen(f), `${f.kind} made in view`).toBe(false); }
+      for (const f of g.foes) if (!before.has(f) && !f.risen) { met.add(f.kind); expect(g.seen({ x: f.sx, y: f.sy }), `${f.kind} made in view`).toBe(false); }
       // Someone who can't be reached is somebody else's test.
       if (i % 30 === 0 && g.foes.length && i > 600) { const f = g.foes[i % g.foes.length]; if (g.seen(f)) g.damage(f, { n: 3, a: 0, zone: 'body', side: 0, blade: true }); }
       round = Math.max(round, g.round);
@@ -210,7 +263,7 @@ describe('on the river landing', () => {
   }, 60000);
   it('the Drowned lie in the water, stand up when someone is near, and never wait for ever', () => {
     let lay = 0;
-    for (const seed of [1, 2, 3]) {
+    for (const seed of [1, 2, 3, 4, 5]) {
       const g = land(seed, 1);
       g.calm = true;
       for (let k = 0; k < 6; k++) {
@@ -223,6 +276,8 @@ describe('on the river landing', () => {
         lurk(f, g);
         if (!lying(f)!.under) continue;
         lay++;
+        // Nothing that people built anywhere near it, from its head to its feet.
+        for (const d of [-54, 0, 40]) expect(apart(g.arena.map, f.x + Math.cos(f.a) * d, f.y + Math.sin(f.a) * d)).toBeGreaterThan(LURK.apart);
         for (let i = 0; i < 30; i++) { g.update(STEP, idle()); g.foes = [f]; }
         expect(lying(f)!.under).toBe(true);
         const was = { ...g.player };

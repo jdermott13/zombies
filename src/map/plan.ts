@@ -1,6 +1,6 @@
 import type { Rng } from '../core/math';
 import type { StationId } from '../game/shop';
-import { blockDistance } from './world';
+import { FRONTED, blockDistance } from './world';
 import type { Block, Decor, Lamp, Paint, Pt } from './world';
 
 export type Side = 'n' | 's' | 'e' | 'w';
@@ -21,6 +21,8 @@ export class Plan {
   clearings: { x: number; y: number; r: number }[] = [];
   /** Where a station could stand, and which way it faces. */
   spots: (Pt & { a: number; only?: StationId })[] = [];
+  /** What things here are made of: for each kind, and for `floor`, what it is drawn as instead. */
+  looks: Record<string, string> = {};
   /** Draws the floor above, round the same middle. */
   above?: (p: Plan) => void;
   /** Doorways: the middle of each, how wide, and which way is indoors. */
@@ -150,7 +152,8 @@ export class Plan {
   placed(x: number, y: number, a: number, flip: boolean) {
     const c = Math.cos(a), s = Math.sin(a), m = flip ? -1 : 1;
     const at = <T extends Pt>(o: T): T => ({ ...o, x: x + o.x * m * c - o.y * s, y: y + o.x * m * s + o.y * c });
-    const turned = <T extends Pt & { a?: number }>(o: T): T => ({ ...at(o), a: a + (o.a ?? 0) * m + (flip && (o as { kind?: string }).kind === 'stairs' ? Math.PI : 0) });
-    return { blocks: this.blocks.map(turned), paint: this.paint.map(turned), lamps: this.lamps.map(at), decor: this.decor.map(turned), clearings: this.clearings.map(at), spots: this.spots.map(turned) };
+    const turned = <T extends Pt & { a?: number }>(o: T): T => ({ ...at(o), a: a + (o.a ?? 0) * m + (flip && FRONTED.has((o as { kind?: string }).kind ?? '') ? Math.PI : 0) });
+    const worn = <T extends { look?: string }>(o: T, kind: string): T => { const look = o.look ?? this.looks[kind]; return look ? { ...o, look } : o; };
+    return { blocks: this.blocks.map((b) => worn(turned(b), b.kind)), paint: this.paint.map((f) => worn(turned(f), 'floor')), lamps: this.lamps.map(at), decor: this.decor.map(turned), clearings: this.clearings.map(at), spots: this.spots.map(turned) };
   }
 }

@@ -1,3 +1,4 @@
+import { GRIP, hook } from './river';
 import type { Renderer } from '../core/renderer';
 import { TAU, angleTo, clamp } from '../core/math';
 import { bend, place, type Art, type Look, type Tint } from './art';
@@ -397,9 +398,12 @@ const GAITS: Record<Person, Gait> = {
     };
   },
   // Feet wide and weight low, the way anyone walks who has spent his life on wet decks.
-  hooker: ({ time }, { trait }, l, r) => ({
-    hands: [{ x: 16, y: -13 }, { x: 19, y: 18 }], sway: { x: 1.5, y: l.lift * 2.8 - r.lift * 2.8 }, twist: (r.x - l.x) * -0.006 + 0.06, nod: Math.sin(time * 0.9 + trait * 22) * 0.2,
-  }),
+  hooker: ({ time }, f, l, r) => {
+    const m = hook(f), hauling = m.phase === 'haul' || (m.phase === 'reel' && m.far > 0), hands: [Pt, Pt] = [{ x: 16, y: -13 }, { x: 19, y: 18 }];
+    // Hauling, he throws his whole back into every pull, one shoulder and then the other.
+    if (hauling) { const t = m.t * GRIP.rate * TAU, heavy = m.phase === 'haul' ? 1 : 0.5; return { hands, sway: { x: (-5 - 5 * Math.sin(t * 2 - 1.2)) * heavy, y: Math.sin(t - 0.6) * -2.5 * heavy }, twist: Math.sin(t - 0.6) * -0.42 * heavy, nod: Math.sin(t - 0.6) * 0.3 * heavy }; }
+    return { hands, sway: { x: 1.5, y: l.lift * 2.8 - r.lift * 2.8 }, twist: (r.x - l.x) * -0.006 + 0.06, nod: Math.sin(time * 0.9 + f.trait * 22) * 0.2 };
+  },
   // It waddles. The belly goes first, swings to whichever side is down, and holds both arms off it.
   bloat: ({ time }, { trait }, l, r) => ({
     hands: [{ x: 14 - l.x * 0.25, y: -30 - l.lift * 2 }, { x: 14 - r.x * 0.25, y: 30 + r.lift * 2 }],

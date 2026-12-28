@@ -50,14 +50,17 @@ export function heronWing() {
   shag(q, d, 26, () => [d.in(-22, 14), d.in(4, 7), 2.4, 2.4], SLATE, 3);
   return q;
 }
-/** Half of the neck, to be bent. The feathers have gone in patches, and the cords underneath show. */
+/** The whole neck, from the breast at the left to the skull, to be laid along a curve. The feathers have gone in patches, and the cords underneath show. */
 export function heronNeck() {
-  const q = new Clay(56, 16), d = new Dice(307);
-  q.path([[-25, 0, 4.4, 1], [-8, 0, 3.7, 1.4], [10, 0, 3.4, 1.4], [25, 0, 3.3, 1]], (x, y, t) => { const streak = smooth(0.52, 0.7, noise(x * 0.42, y * 2.4 + 9)) * smooth(0.5, 0.05, Math.abs(t.across)); return dim(mix(mix(PALE, SLATE, 0.45 + 0.35 * Math.abs(t.across)), NIGHT, streak * 0.85), 0.6 + t.dome * 0.42); }, { id: 1, rough: 0.7 });
-  shag(q, d, 90, () => { const x = d.in(-24, 22), y = d.in(-3.4, 3.4); return [x, y, 1.6 + 2.8 * Math.sqrt(1 - (y / 3.8) ** 2), Math.PI + y * 0.18]; }, mix(PALE, SLATE, 0.4), 3.6);
-  wound(q, -4, -0.7, 9, 1.9, 0.9, 11);
-  for (let i = 0; i < 6; i++) q.blob(-10.5 + i * 2.5, -0.6, 1, 1.15, 3.7, 1.1, bone, { id: 6, gloss: 0.3 });
-  for (const s of [-1, 1]) q.limb(-13, s * 1.9 - 0.6, 0.45, 4, 5, s * 1.6 - 0.5, 0.35, 3.8, hex('6d2a24'), { id: 7, gloss: 0.7 });
+  const q = new Clay(108, 20), d = new Dice(307), thick = (x: number) => 3.4 + 4.2 * (1 - smooth(-52, -14, x)) + 0.5 * smooth(30, 50, x);
+  const pts: [number, number, number, number][] = [];
+  for (let x = -53; x <= 53; x += 4) pts.push([x, 0, thick(x), 1.2]);
+  q.path(pts, (x, y, t) => { const v = Math.abs(t.across), streak = smooth(0.5, 0.66, noise(x * 0.3, y * 2 + 9)) * smooth(0.55, 0.1, v); return dim(mix(mix(PALE, SLATE, 0.35 + 0.5 * v), NIGHT, streak * 0.8), 0.58 + t.dome * 0.44); }, { id: 1, rough: 0.6 });
+  // Soft feathers lying back toward the body, longer where the neck runs into the breast.
+  shag(q, d, 420, () => { const x = d.in(-52, 51), w = thick(x), y = d.in(-w * 0.93, w * 0.93); return [x, y, 1.2 + w * 0.86 * Math.sqrt(1 - (y / w) ** 2), Math.PI + y * 0.1]; }, mix(PALE, SLATE, 0.45), 4);
+  // One long tear down the back of it, narrowing to nothing at both ends.
+  wound(q, 2, -0.4, 21, 1.5, 0.8, 11);
+  for (let i = 0; i < 12; i++) q.blob(-14 + i * 2.8, -0.4, 0.9, 0.95, 3.5, 1, bone, { id: 6, gloss: 0.3 });
   return q;
 }
 /** The head, with the bill as long again as the skull and more. */

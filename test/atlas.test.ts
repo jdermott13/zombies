@@ -29,17 +29,21 @@ describe('the art sheets', () => {
   });
 });
 
-/** Every place a piece can be told by, since pieces of different maps may share one. */
+/** Every piece that a stretch of the sheet could belong to, since pieces of different maps may share a place. */
 const spots = new Map<string, Art[]>();
-for (const [name, [x, y, w, h]] of all) { const k = [x / SHEET.w, y / SHEET.h, (x + w) / SHEET.w, (y + h) / SHEET.h].join(); spots.set(k, [...spots.get(k) ?? [], name]); }
+const at = ([u, v, u2, v2]: readonly number[]) => {
+  const k = [u, v, u2, v2].join(), [l, t, r, b] = [Math.min(u, u2) * SHEET.w, Math.min(v, v2) * SHEET.h, Math.max(u, u2) * SHEET.w, Math.max(v, v2) * SHEET.h];
+  if (!spots.has(k)) spots.set(k, all.filter(([, [x, y, w, h]]) => l > x - 0.1 && t > y - 0.1 && r < x + w + 0.1 && b < y + h + 0.1).map(([name]) => name));
+  return spots.get(k)!;
+};
 
 /** Looks over the whole of a map, and returns what was drawn from a sheet that map does not load. */
 function strays(g: Game) {
   let sheet = '', drawn = 0;
   const out = new Set<string>(), quiet = () => {}, see = (r: readonly number[]) => {
     drawn++;
-    const found = spots.get(r.join());
-    if (found ? !found.some((n) => (HOME[n] ?? 'all') === 'all' || HOME[n] === sheet) : r[1] * SHEET.h >= SHEETS.all.h) out.add(found?.join(' or ') ?? 'part of a piece');
+    const found = at(r);
+    if (!found.some((n) => (HOME[n] ?? sheet) === sheet)) out.add(found.join(' or ') || 'nothing at all');
   };
   const gfx = { width: 1400, height: 1000, sprite: see, limb: see, onGround: (draw: () => void) => draw(), setGround: (m: Ground) => { sheet = m.art!; }, air: new Proxy({}, { get: () => () => true }) };
   const screen = new Proxy(gfx, { get: (o, k) => k in o ? o[k as keyof typeof o] : quiet, set: () => true });

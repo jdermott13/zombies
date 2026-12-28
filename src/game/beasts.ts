@@ -103,11 +103,27 @@ const heron: InfectedDef = {
 };
 
 // --- the Rats: a low, fast pack ---
+/** How far the pack hangs together, how near a shot has to pass to make one flinch, the most one blow passes on, and how little health in all of them is none. */
+export const PACK = { reach: 240, loose: 38, shy: 50, most: 2, last: 0.75 };
+const mates = (f: Foe, g: Game) => g.foes.filter((o) => o !== f && o.kind === f.kind && o.pack === f.pack && o.hp > 0 && Math.hypot(o.x - f.x, o.y - f.y) < PACK.reach);
 const rat: InfectedDef = {
-  name: 'Rat', hp: 1, radius: 7, speed: 196, reach: 25, trigger: 58, lunge: 46, windup: 0.52, damage: 1, plain: true, stays: true, limb: 'body', worth: 0.34,
+  name: 'Rat', hp: 1, radius: 7, speed: 196, reach: 25, trigger: 58, lunge: 46, windup: 0.52, damage: 1, plain: true, stays: true, limb: 'body', worth: 0.34, broad: 9,
   pack: { size: 6, cost: 2 },
   limit: (r) => r < 9 ? 1 : 7,
   weight: (r) => r < 5 ? 0 : 3,
+  // One pack, one health: whatever a blow has left over goes on into the nearest of the others, and no straggler is left to hunt down.
+  struck(f, g, hit, left) {
+    if (hit.dot) return;
+    const near = mates(f, g).sort((p, q) => Math.hypot(p.x - f.x, p.y - f.y) - Math.hypot(q.x - f.x, q.y - f.y));
+    // A shot into the middle of them breaks up whatever the ones beside it were about to do.
+    if (!hit.blade && !hit.light) for (const o of near) if (Math.hypot(o.x - f.x, o.y - f.y) < PACK.shy) { o.stagger = Math.max(o.stagger, 0.18); o.windup = o.lunge = 0; }
+    left = Math.min(left, PACK.most);
+    if (near[0] && left > 0.01) g.damage(near[0], { ...hit, n: left, a: Math.atan2(near[0].y - f.y, near[0].x - f.x), zone: 'body', light: true, spare: false });
+    else {
+      const rest = f.hp > 0 ? [f, ...near] : near;
+      if (rest.reduce((n, o) => n + o.hp, 0) < PACK.last) for (const o of rest) { o.hp = 0; g.kill(o, hit.a, hit.blade, false, false); }
+    }
+  },
   // They pour along together, each a little to one side, and run rings round anyone they can't get at yet.
   move(f, g, dt) {
     const d = away(f, g), a = chase(f, g), side = f.trait > 0.5 ? 1 : -1;
@@ -115,7 +131,13 @@ const rat: InfectedDef = {
     if (f.clock <= 0) { f.mode = f.mode ? 0 : 1; f.clock = f.mode ? g.rng.range(0.5, 1.1) : g.rng.range(0.08, 0.24); }
     if (!f.mode && d < 260 && !g.ending) return { a, speed: 14 };
     if (d < 74 && (f.cool > 0 || !g.mayAttack())) return { a: a + side * (d < 46 ? 2.2 : 1.5), speed: this.speed * 0.72 };
-    return { a: a + Math.sin(f.step * 1.3 + f.trait * 20) * (d > 90 ? 0.42 : 0.12), speed: this.speed * (0.88 + f.trait * 0.24) };
+    let bend = 0, pace = 1;
+    if (d > 90) {
+      // Close enough together to be one thing to shoot at: whoever strays leans back in, and whoever is out in front waits.
+      const l = mates(f, g), x = l.reduce((n, o) => n + o.x, f.x) / (l.length + 1) - f.x, y = l.reduce((n, o) => n + o.y, f.y) / (l.length + 1) - f.y, off = Math.hypot(x, y);
+      if (off > PACK.loose) { bend = Math.max(-0.7, Math.min(0.7, angleTo(a, Math.atan2(y, x)))) * Math.min(1, off / 90); pace = x * Math.cos(a) + y * Math.sin(a) < 0 ? 0.7 : 1.12; }
+    }
+    return { a: a + bend + Math.sin(f.step * 1.3 + f.trait * 20) * (d > 90 ? 0.42 : 0.12), speed: this.speed * pace * (0.88 + f.trait * 0.24) };
   },
 };
 export const BEASTS: Record<BeastKind, InfectedDef> = { heron, rat };
