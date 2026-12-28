@@ -118,6 +118,8 @@ const SOLID: Record<string, Draw> = {
   anchor: (put, b) => put('lineMast', 0, 0, 8, { rot: pick(b.x, b.y) * 6.28 }),
   // The rock underground is drawn with the ground.
   face: () => {},
+  // Drawn by whatever moves it.
+  bell: () => {},
   cabin: walled(['bulkhead0', 'bulkhead1', 'bulkhead2'], 68, 7.4, 'cabinPost', 0.92),
   dockCrane: round(['craneRing'], 44.6, 4),
   freight: (put, b) => put(oneOf(['freight0', 'freight1', 'freight2', 'freight3', 'freight0'], pick(b.x, b.y)), 0, 0, 14, { sx: b.hw / 21.8, rot: Math.floor(pick(b.y, b.x) * 4) * HALF }),
@@ -134,6 +136,21 @@ const SOLID: Record<string, Draw> = {
   bitts: (put, b) => put(pick(b.x, b.y) < 0.5 ? 'bgBits' : 'bgBitsTied', 0, 0, 1, { sx: b.hw / 20 }),
   rudder: boxed('rudder', 30, 5),
   tiller: boxed('tiller', 30, 5, 6),
+  brick: walled(['brick0', 'brick1'], 68, 8, 'brickPost', 0.92),
+  clapLime: walled(['clapLime', 'clapLime1'], 68, 8, 'clapPostLime', 1),
+  clapBlue: walled(['clapBlue'], 68, 8, 'clapPostBlue', 1),
+  clapRed: walled(['clapRed'], 68, 8, 'clapPostRed', 1),
+  fieldstone: walled(['fieldstone0', 'fieldstone1'], 68, 8, 'stonePost', 0.86),
+  // Shelving is laid along whichever way is longer.
+  rack: (put, b) => { const long = b.hw >= b.hh, l = Math.max(b.hw, b.hh), n = Math.max(1, Math.round(l / 20)); for (let i = 0; i < n; i++) { const o = (i * 2 + 1 - n) * l / n; put(oneOf(['rack0', 'rack1', 'rack2'], pick(b.x + i * 3, b.y)), long ? o : 0, long ? 0 : o, 0, { sx: l / n / 20.8, sy: Math.min(b.hw, b.hh) / 20.5, rot: (long ? 0 : HALF) + (pick(b.y + i, b.x) < 0.5 ? 0 : Math.PI) }); } },
+  pump: (put, b) => put('pump', 0, 0, 4, b.hw >= b.hh ? { sx: b.hw / 60, sy: b.hh / 32 } : { sx: b.hh / 60, sy: b.hw / 32, rot: HALF }),
+  abutment: boxed('abutment', 60, 30, 20),
+  rib: boxed('ribHead', 9.6, 12.5, 24),
+  ribFar: (put, b) => put('ribHead', 0, 0, 24, { sx: b.hw / 9.6, sy: b.hh / 12.5, rot: Math.PI }),
+  skiff: (put, b) => put(oneOf(['skiff0', 'skiff1', 'skiff2'], pick(b.x, b.y)), 0, 0, 0, { sx: (b.hw + b.r) / 101, sy: b.r / 29 }),
+  stack: (put, b) => put(oneOf(['stack0', 'stack1', 'stack2'], pick(b.x, b.y)), 0, 0, 8, { sx: b.hw / 58, sy: b.hh / 24 }),
+  pew: (put, b) => put(pick(b.x, b.y) < 0.6 ? 'pew0' : 'pew1', 0, 0, 2, { sx: b.hw / 34, sy: b.hh / 12 }),
+  grave: (put, b) => put(oneOf(['grave0', 'grave1', 'grave2'], pick(b.x, b.y)), 0, 0, 0, { sx: b.hw / 14 }),
   // Giants are too tall for their tops to be seen: only the trunk and its roots.
   giant: round(['giant'], 41, 62),
 };
@@ -166,17 +183,12 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   stepsDown: { draw: (put, d) => put('stairDown', 0, 0, 0, { sx: d.r / 46 }) },
   tower: { over: true, draw: (put, d) => put('tower', 0, 0, 78, { sx: d.r / 62 }) },
   // The river side of these is toward -y.
-  wale: { draw: (put, d) => run(put, d.r, ['bgWale', 'bgWale1'], 58, 1, { sy: 1.75 }, d.x) },
   // The barge that can be cut loose: its ends, and its straight sides.
   escBow: { draw: (put, d) => put('escBow', 0, 0, 0, { sx: d.r / 92.5 }) },
   escStern: { draw: (put, d) => put('escStern', 0, 0, 0, { sx: d.r / 55 }) },
   gunwale: { draw: (put, d) => run(put, d.r, ['bulwark'], 116, 0) },
   // Where one lies until the map is laid out.
   mooring: { draw: () => {} },
-  headlog: { draw: (put, d) => run(put, d.r, ['bgHead', 'bgHead1'], 74, 0, { tall: 0.7 }, d.x) },
-  gutter: { draw: (put, d) => run(put, d.r, ['deck0', 'deck2', 'deck3'], 72, 0, { sy: 1.5 }, d.x) },
-  hullCorner: { draw: (put) => put('bgCorner', 0, 0, 2) },
-  hatchCover: { draw: (put, d) => put('bgHatch', 0, 0, 0, { sx: d.r / 62, tall: 0.4 }) },
   tyre: { draw: (put) => put('bgTire', 0, 0, 0) },
   anchorIron: { draw: (put, d) => put('anchorIron', 0, 0, 0, { sx: d.r / 34 }) },
   derrick: { over: true, draw: (put, d) => put('derrick', 0, 0, 70, { sx: d.r / 100, tall: 0.6 }) },
@@ -189,6 +201,17 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   cleat: { draw: (put) => put('cleat', 0, 0, 10) },
   net: { draw: (put, d) => put('cargoNet', 0, 0, 0, { sx: d.r / 54 }) },
   stormLamp: { draw: (put) => put('stormLamp', 0, 0, 2) },
+  handTruck: { draw: (put, d) => put('handTruck', 0, 0, 0, { sx: d.r / 33 }) },
+  lockLeaf: { draw: (put, d) => put('lockLeaf', 0, 0, 0, { sx: d.r / 32, sy: 1 }) },
+  floorTimber: { draw: (put, d) => run(put, d.r, ['floorTimber'], 52, 0) },
+  strake: { draw: (put, d) => put('strake', 0, 0, 0, { sx: d.r / 46 }) },
+  ribband: { draw: (put, d) => run(put, d.r, ['strake'], 92, 0, { sy: 0.5 }) },
+  oars: { draw: (put, d) => put('oars', 0, 0, 0, { sx: d.r / 72 }) },
+  tarPot: { draw: (put, d) => put('tarPot', 0, 0, 0, { sx: d.r / 26 }) },
+  mound: { draw: (put, d) => put('barrow', 0, 0, 0, { sx: d.r / 38 }) },
+  aisle: { draw: (put, d) => run(put, d.r, ['aisle'], 80, 0) },
+  chain: { draw: (put, d) => run(put, d.r, ['chain'], 40, 4) },
+  flotsam: { draw: (put, d) => put(pick(d.x, d.y) < 0.5 ? 'flotsam0' : 'flotsam1', 0, 0, 0, { sx: d.r / 38 }) },
   // The frame that holds up a stage overhead, seen from below it.
   trestle: { over: true, draw: (put, d) => timber(put, d.r, 5.5, 0, 56, d.x, 'beam', 0, 0.8) },
   // A dock crane's jib and the house that turns with it, out to where its hook hangs.
@@ -211,9 +234,9 @@ const LITTER: Record<'woods' | 'open' | 'trail' | 'stony' | 'pit', readonly (rea
 };
 const CELL = 36;
 /** Man-made edges, each lying along its own length. */
-const EDGES: ReadonlySet<string> = new Set(['wale', 'headlog', 'dockEdge', 'bulwark', 'hullSide']);
+const EDGES: ReadonlySet<string> = new Set(['dockEdge', 'bulwark', 'hullSide']);
 /** Boards of other makes. Each drawing is the size of a floorboard. */
-const FLOORS: Record<string, readonly Art[]> = { plain: ['board0', 'board1', 'board2', 'board3'], deck: ['deck0', 'deck1', 'deck2', 'deck3'], pier: [...Array.from({ length: 5 }, () => ['pier0', 'pier2', 'pier3'] as const).flat(), 'pier1'] };
+const FLOORS: Record<string, readonly Art[]> = { plain: ['board0', 'board1', 'board2', 'board3'], deck: ['deck0', 'deck1', 'deck2', 'deck3'], flag: ['flag0', 'flag1', 'flag2'], pier: [...Array.from({ length: 5 }, () => ['pier0', 'pier2', 'pier3'] as const).flat(), 'pier1'] };
 
 /** Draws the scenery in view. Things on the ground go under whoever walks past, and treetops go over them. */
 export class Scenery {

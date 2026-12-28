@@ -21,7 +21,7 @@ function beside(land: Land, rng: Rng, from: number, to: number, ry: number, side
 /** The river landing: a wide river along one side, a levee road beside it, a backwater and its lock, and one hill. */
 export const landing: MapPack = {
   id: 'landing', name: 'River landing', w: W, h: H,
-  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 }, weather: 'storm',
+  start: 'barge', free: ['street'], exit: { id: 'dock', distance: 2700 }, weather: 'storm', planks: 'pier',
   land(rng) {
     const shore = H - 60 - RIVER, phase = rng.range(0, 6), wave = rng.range(1500, 2300);
     const river = wobble(smooth([{ x: -60, y: H - 60 }, { x: W * 0.35, y: H - 60 + rng.range(-40, 40) }, { x: W * 0.7, y: H - 60 + rng.range(-40, 40) }, { x: W + 60, y: H - 60 }], 14), 46, wave, phase);

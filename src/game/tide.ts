@@ -6,7 +6,15 @@ import { place } from './art';
 
 /** Every so many rounds, how long the bell rings before anything moves, and how long the water takes to rise, stands, and takes to drain. */
 export const FLOOD = { every: 3, warn: 8, rise: 16, stand: 45, drain: 18 };
+/** The bell is struck this many times before the water comes. */
+const STROKES = 3;
 const LONG = FLOOD.warn + FLOOD.rise + FLOOD.stand + FLOOD.drain;
+
+/** One stroke of a heavy bell, slow to die away. */
+export function toll(sound: Sound, loud = 1, pan = 0) {
+  for (const [f, k, l] of [[196, 0.26, 3.1], [392, 0.11, 2], [529, 0.08, 1.4], [823, 0.045, 0.7]]) sound.tone('sine', f, f * 0.995, l, k * loud, pan);
+  sound.burst('bandpass', 1500, 0.04, 0.34 * loud, pan, 900);
+}
 
 /** The river coming up over the low ground and going down again. A map without low ground has none of this. */
 export class Tide implements Part {
@@ -14,6 +22,10 @@ export class Tide implements Part {
   private clock = -1;
   /** The last round looked at. */
   private seen = 0;
+  /** Keeps the water up once it has risen. Whoever sets it has to let go again. */
+  hold = false;
+  /** Lets the rounds that would bring a flood go by without one. */
+  skip = false;
   private rung = 0;
   private lap = 0;
   private readonly logs: { x: number; y: number; a: number; k: number }[] = [];
@@ -28,15 +40,22 @@ export class Tide implements Part {
   /** Starts one now. */
   begin() { if (this.floods && this.clock < 0) { this.clock = 0; this.rung = 0; } }
   get under() { return this.clock >= 0; }
+  /** From the first stroke of the bell until the water begins to fall. */
+  get up() { return this.clock >= 0 && this.clock < FLOOD.warn + FLOOD.rise + FLOOD.stand; }
+  /** Lets water that has finished rising fall now, rather than when it would have. */
+  fall() { this.hold = false; if (this.up && this.clock >= FLOOD.warn + FLOOD.rise) this.clock = FLOOD.warn + FLOOD.rise + FLOOD.stand; }
+  /** The weather draws back for the bell, so it is always heard. */
+  warns() { return this.clock >= 0 && this.clock < FLOOD.warn; }
   update(dt: number) {
     if (this.clock < 0) {
       if (!this.floods || this.g.round === this.seen) return;
       this.seen = this.g.round;
-      if (this.seen < 1 || this.seen % FLOOD.every) return;
+      if (this.skip || this.seen < 1 || this.seen % FLOOD.every) return;
       this.begin();
     }
-    this.clock += dt;
-    const { warn, rise, stand } = FLOOD, t = this.clock - warn, ease = (k: number) => { const c = clamp(k, 0, 1); return c * c * (3 - 2 * c); };
+    const { warn, rise, stand } = FLOOD, full = warn + rise + 1;
+    this.clock = this.hold && this.up ? Math.max(this.clock, Math.min(full, this.clock + dt)) : this.clock + dt;
+    const t = this.clock - warn, ease = (k: number) => { const c = clamp(k, 0, 1); return c * c * (3 - 2 * c); };
     let level = t < rise + stand ? ease(t / rise) : 1 - ease((t - rise - stand) / FLOOD.drain), { arena, player, foes } = this.g;
     // Logs never sink from under anyone.
     if (arena.rafting) level = Math.max(level, 0.02);
@@ -46,7 +65,7 @@ export class Tide implements Part {
   sounds(sound: Sound, dt: number) {
     if (this.clock < 0) return;
     // A heavy bell somewhere over the water, slow and even.
-    if (this.clock < FLOOD.warn && this.clock >= this.rung * 1.6) { this.rung++; for (const [f, k, l] of [[196, 0.2, 2.4], [392, 0.09, 1.5], [529, 0.07, 1.1], [823, 0.04, 0.6]]) sound.tone('sine', f, f * 0.995, l, k, 0.2); sound.burst('bandpass', 1500, 0.04, 0.3, 0.2, 900); }
+    if (this.rung < STROKES && this.clock >= this.rung * FLOOD.warn / STROKES) { this.rung++; toll(sound, 1, 0.2); }
     if ((this.lap -= dt) <= 0) { this.lap = 0.5 + Math.random() * 0.8; sound.burst('lowpass', 420, 0.8, 0.1 + 0.25 * this.g.arena.tide, Math.random() * 1.4 - 0.7, 140); }
   }
   below({ gfx, cam, time }: Canvas) {

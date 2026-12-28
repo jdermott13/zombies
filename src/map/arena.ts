@@ -100,6 +100,8 @@ export class Arena {
       this.cost[i] = c;
     }
   }
+  /** Works out these cells again, after the land under them has changed. */
+  rechart(cells: readonly number[]) { this.chart(cells); }
   private around(x: number, y: number) {
     return this.buckets[clamp(Math.floor(y / BUCKET), 0, Math.ceil(this.h / BUCKET) - 1) * this.bw + clamp(Math.floor(x / BUCKET), 0, this.bw - 1)];
   }

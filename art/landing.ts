@@ -1,6 +1,7 @@
 // The river landing: docks, buildings and machinery on the water, seen from straight above.
 import { Clay, Dice, dim, fbm, hex, mix, noise, smooth, type Fill, type Rgb } from './clay.ts';
 import { pieces as barge, line, rivet, steel } from './barge.ts';
+import { pieces as ashore } from './ashore.ts';
 import { grain, iron } from './room.ts';
 import { painted, write } from './station.ts';
 
@@ -182,7 +183,7 @@ function flight(down: boolean) {
   return q;
 }
 export const pieces: Record<string, Clay> = {
-  ...barge,
+  ...barge, ...ashore,
   pier0: pier(0), pier1: pier(1), pier2: pier(2), pier3: pier(3), dockEdge0: dockEdge(0), dockEdge1: dockEdge(1), pile0: pile(0), pile1: pile(1), cleat: cleat(),
   craneRing: craneRing(), craneHouse: craneHouse(), jib: jib(), jibHead: jibHead(), freight0: freight(0), freight1: freight(1), freight2: freight(2), freight3: freight(3), cargoNet: net(), stairUp: flight(false), stairDown: flight(true), handrail: handrail(), lineMast: lineMast(), stormLamp: stormLamp(),
 };

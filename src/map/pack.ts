@@ -73,6 +73,8 @@ export interface MapPack {
   rafts?(land: Land, sites: readonly Site[]): Pt[][];
   /** What the sky does, where it is more than fog. */
   weather?: Weather;
+  /** What the footbridges are drawn with, where they are laid in proper boards. */
+  planks?: string;
   /** What lies beneath, if anything does this run. Asked once the map above is finished, and never changes it. */
   under?(): Under | undefined;
 }

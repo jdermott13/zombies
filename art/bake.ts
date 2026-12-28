@@ -18,9 +18,10 @@ import { pieces as tunnels } from './tunnels.ts';
 import { pieces as river } from './river.ts';
 import { pieces as beasts } from './beasts.ts';
 import { pieces as landing } from './landing.ts';
+import { pieces as landingClues } from './landingclues.ts';
 
 /** Art from parts of the game that keep their own files. Each exports `pieces`. */
-const more: Record<string, Clay>[] = [clues, B.pieces, diver, escape, effects, arms, still, station, tunnels, river, beasts, landing];
+const more: Record<string, Clay>[] = [clues, B.pieces, diver, escape, effects, arms, still, station, tunnels, river, beasts, landing, landingClues];
 const pieces: Record<string, Clay> = {
   coat: F.playerTorso(), cap: F.playerHead(), arm: F.playerArm(), fist: F.fist(), boot: F.boot(hex('282821'), hex('402917'), 8), rifle: F.rifle(), hatchet: F.hatchet(),
   shBody: F.shamblerTorso(), shHead: F.shamblerHead(), shArm: F.shamblerArm(), shLeg: F.looseLeg(), legs0: F.lyingLegs(0), legs1: F.lyingLegs(1), legs2: F.lyingLegs(2), oneLeg0: F.lyingLegs(0, 1), oneLeg1: F.lyingLegs(2, 1), noLegs: F.lyingLegs(0, 2), shChest: F.shamblerChest(), shFace: F.shamblerFace(), shBoot: F.boot(hex('1e2024'), hex('332417'), 3, true), leg: F.trouser(hex('282821'), 12), shThigh: F.trouser(hex('1e2024'), 13),
@@ -41,15 +42,20 @@ for (const set of more) for (const [name, c] of Object.entries(set)) { if (piece
 const KEEP = 2, W = 2048, GAP = 6;
 const size = (c: Clay) => [Math.ceil(c.cols / KEEP), Math.ceil(c.rows / KEEP)] as const;
 const at: Record<string, [number, number, number, number]> = {};
-let x = GAP, y = GAP, row = 0;
-for (const [name, c] of Object.entries(pieces).sort((a, b) => b[1].rows - a[1].rows)) {
-  const [w, h] = size(c);
-  if (x + w + GAP > W) { x = GAP; y += row + GAP; row = 0; }
-  at[name] = [x, y, w, h];
-  x += w + GAP;
-  row = Math.max(row, h);
+// Tallest first, each as high up as it will go and then as far left, so small pieces fill the space beside and under big
+// ones. `free` holds every largest empty rectangle, and they overlap. Each piece takes its gap with it, right and below.
+let free: { x: number; y: number; w: number; h: number }[] = [{ x: GAP, y: GAP, w: W - GAP, h: 1e6 }], low = 0;
+for (const [name, c] of Object.entries(pieces).sort(([m, a], [n, b]) => b.rows - a.rows || b.cols - a.cols || (m < n ? -1 : 1))) {
+  const [pw, ph] = size(c), w = pw + GAP, h = ph + GAP;
+  const { x, y } = free.filter((f) => f.w >= w && f.h >= h).reduce((p, q) => q.y < p.y || (q.y === p.y && q.x < p.x) ? q : p);
+  at[name] = [x, y, pw, ph];
+  low = Math.max(low, y + h);
+  const left = free.flatMap((f) => x >= f.x + f.w || x + w <= f.x || y >= f.y + f.h || y + h <= f.y ? [f] : [
+    { ...f, w: x - f.x }, { ...f, h: y - f.y }, { ...f, x: x + w, w: f.x + f.w - x - w }, { ...f, y: y + h, h: f.y + f.h - y - h },
+  ].filter((r) => r.w > 0 && r.h > 0));
+  free = left.filter((f, i) => !left.some((o, j) => j !== i && o.x <= f.x && o.y <= f.y && o.x + o.w >= f.x + f.w && o.y + o.h >= f.y + f.h && (j < i || o.w > f.w || o.h > f.h)));
 }
-const H = Math.ceil((y + row + GAP) / 128) * 128, layers = [0, 1, 2].map(() => new Uint8Array(W * H * 3));
+const H = Math.ceil(low / 128) * 128, layers = [0, 1, 2].map(() => new Uint8Array(W * H * 3));
 for (let i = 0; i < W * H; i++) { layers[1][i * 3] = layers[1][i * 3 + 1] = 128; }
 for (const [name, c] of Object.entries(pieces)) {
   const f = c.fire(), [ox, oy, w, h] = at[name];

@@ -57,10 +57,10 @@ const hull = (p: Plan, from: number, to: number, gaps: [side: -1 | 1, at: number
   if (from < x0) { round('stern', x0, -1, stern); const r = at(-532, 0), t = at(-462, -11); p.box('rudder', r.x, r.y, 30, 5, a, LOW).box('tiller', t.x, t.y, 28, 5, a - 0.36, LOW); }
   return at;
 };
-/** The crew's deckhouse: bunks on the river side, a door at each end. */
+/** The crew's deckhouse: four bunks round the walls, a door toward the hold and one on the land side. */
 const deckhouse = (p: Plan) => {
-  p.room(-255, 0, 250, 150, [['w', 20, 84], ['e', -20, 84]]).lamp(-262, 12, 220);
-  bunk(p, -324, -47); bunk(p, -222, -47); p.round('stove', -160, 46, 19).box('chest', -286, 54, 22, 14, 0, LOW);
+  p.room(-255, 0, 250, 150, [['s', -35, 80], ['e', 0, 78]]).lamp(-268, 4, 220);
+  bunk(p, -284, -47); bunk(p, -184, -47); bunk(p, -198, 47); bunk(p, -354, -21, UP); p.round('stove', -356, 48, 17).box('chest', -78, -128, 22, 14, 0, LOW);
 };
 export const barge: Version[] = [
   // Run aground on the bank and still in one piece: deckhouse, open hold, mast and windlass, with a deck down each side.
@@ -72,7 +72,7 @@ export const barge: Version[] = [
     p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96); crate(p, 60, 124, 17);
     walk(p, -90, 206, 78, 110); walk(p, 196, 206, 78, 110);
     p.lamp(150, 78, 190).lamp(352, 66, 170);
-    p.spot(-90, -104, 0).spot(262, -78, 0);
+    p.spot(-90, -92, 0).spot(262, -78, 0);
   },
   // Its back broken amidships, and the bow half swung round toward the road.
   (p) => {
@@ -83,7 +83,7 @@ export const barge: Version[] = [
     p.floor(-8, 10, 110, 118); p.box('bitts', -412, 128, 20, 9, 0, LOW); barrel(p, -440, -96);
     walk(p, -88, 206, 76, 110); const w = at(196, 206); walk(p, w.x, w.y, 78, 110, 0.12);
     const l = at(300, 72); p.lamp(l.x, l.y, 200).lamp(-70, 92, 170);
-    p.spot(-86, -104, 0).spot(262, -60, 0);
+    p.spot(-90, -88, 0).spot(262, -60, 0);
   },
 ];
 
@@ -267,7 +267,7 @@ export const chapel: Version[] = [
     p.above = (q) => {
       loft(q, -360, -90, 180, 214, [['e', 0, 100], ['s', 26, 84], ['w', -72, 64, true]]);
       q.floor(-487, -167, 78, 66).box('rail', -487, -200, 39, 2, 0, LOW).box('rail', -526, -167, 33, 2, UP, LOW);
-      q.lamp(-350, -90, 210); anchor(q, -292, -90);
+      q.lamp(-350, -90, 210).round('bell', -294, -7, 18, LOW); anchor(q, -292, -90);
     };
   },
   // The roof is gone. Only the tower still stands whole, at the far end.
@@ -282,7 +282,7 @@ export const chapel: Version[] = [
     p.above = (q) => {
       loft(q, 260, -70, 190, 214, [['w', 0, 100], ['s', -26, 84], ['e', -72, 64, true]]);
       q.floor(392, -147, 78, 66).box('rail', 392, -180, 39, 2, 0, LOW).box('rail', 431, -147, 33, 2, UP, LOW);
-      q.lamp(250, -70, 210); anchor(q, 190, -70);
+      q.lamp(250, -70, 210).round('bell', 189, 13, 18, LOW); anchor(q, 190, -70);
     };
   },
 ];
