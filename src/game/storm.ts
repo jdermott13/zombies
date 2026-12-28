@@ -83,7 +83,7 @@ export class Storm implements Part {
   private get warned() { return this.g.parts.some((q) => q.warns?.()) || this.g.foes.some((f) => !f.prop && (f.windup > 0 || f.lunge > 0 || (f.boss?.coil ?? 0) > 0 || !!f.elite?.calling)); }
   /** How much of what is round a spot has a roof over it, from 0 to 1. It changes little by little on the way through a door. */
   private covered(x: number, y: number) {
-    const near = this.roofs.filter((p) => Math.abs(p.x - x) < p.hw + 90 && Math.abs(p.y - y) < p.hw + 90);
+    const near = this.roofs.filter((p) => Math.hypot(p.x - x, p.y - y) < Math.hypot(p.hw, p.hh) + 90);
     if (!near.length) return 0;
     let n = Number(this.under(near, x, y));
     for (let i = 0; i < 16; i++) { const a = i * Math.PI / 4 + (i > 7 ? 0.39 : 0), d = i > 7 ? 80 : 42; n += Number(this.under(near, x + Math.cos(a) * d, y + Math.sin(a) * d)); }
