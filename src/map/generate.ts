@@ -8,7 +8,7 @@ import { raise } from './lofts';
 import type { Land, MapPack, Site } from './pack';
 import { Plan } from './plan';
 import { fill, gap, makeNoise, nearest, route, signedDistance, smooth, straightest, wobble, type Noise } from './shape';
-import { FIELD, SWELL, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap, sided } from './world';
+import { FIELD, SWELL, FORD, blockDistance, type Block, type Decor, type Gate, type Lamp, type Paint, type Pt, type Station, type Terrain, type Upper, type WorldMap, sided } from './world';
 
 export interface Link { a: string; b: string; pts: Pt[]; /** From middle to middle, before trimming. */ whole?: Pt[]; r: number; road: boolean; open: boolean; gate?: Gate }
 /** Everything known about a map while it is being made, for the checks to look at. */
@@ -404,6 +404,7 @@ function build(pack: MapPack, land: Land, sites: Site[], links: Link[], rng: Rng
     }
     need(rafts!.every((l) => l.every((p) => blocks.every((b) => b.gate || Math.abs(b.x - p.x) > 400 || Math.abs(b.y - p.y) > 400 || blockDistance(b, p.x, p.y) > 12.5))), 'logs run into something');
   }
+  if (terrain.flood) { shoal(map, true); shoal(map, false); }
   drawGround(terrain, wet, swift, worn, rock, bare);
   mirror(map, rng.chance(0.5), rng.chance(0.5), sites, links, uppers);
   return { map, uppers, arena: new Arena(map) };
@@ -461,6 +462,48 @@ function soak(t: Terrain, pack: MapPack, land: Land, sites: Site[], dry: Uint8Ar
     if (cx >= 0 && cy >= 0 && cx < t.cols && cy < t.rows && Math.hypot((cx + 0.5) * FIELD - p.x, (cy + 0.5) * FIELD - p.y) < RAFT) afloat[cy * t.cols + cx] = 1;
   }
   if (rafts.length) t.raft = scaled(signedDistance(afloat, t.cols, t.rows));
+}
+/**
+ * Lays shoals through deep floodwater, so high water never cuts anyone off on a patch of dry ground. Every place that stays
+ * dry or shallow can be waded to from the rest, first as things stand with each blockage shut, then with them all cleared.
+ */
+function shoal(map: WorldMap, shut: boolean) {
+  const t = map.terrain!, { cols, rows } = t, n = cols * rows, flood = t.flood!, body = 12, open = new Uint8Array(n);
+  for (let i = 0; i < n; i++) open[i] = t.walk[i] >= body ? 1 : 0;
+  for (const b of map.blocks) {
+    if (b.gate && !shut) continue;
+    const far = Math.hypot(b.hw, b.hh) + b.r + body, x1 = Math.min(cols - 1, Math.floor((b.x + far) / FIELD)), y1 = Math.min(rows - 1, Math.floor((b.y + far) / FIELD));
+    for (let y = Math.max(0, Math.floor((b.y - far) / FIELD)); y <= y1; y++) for (let x = Math.max(0, Math.floor((b.x - far) / FIELD)); x <= x1; x++) if (blockDistance(b, (x + 0.5) * FIELD, (y + 0.5) * FIELD) < body) open[y * cols + x] = 0;
+  }
+  const near = [-1, 1, -cols, cols], shallow = (i: number) => flood[i] <= FORD - body;
+  const spread = (from: number, seen: Uint8Array, ok: (i: number) => boolean) => { const out = [from]; seen[from] = 1; for (const c of out) for (const d of near) { const o = c + d; if (o >= 0 && o < n && !seen[o] && open[o] && ok(o)) { seen[o] = 1; out.push(o); } } return out; };
+  const done = new Uint8Array(n), dry = new Uint8Array(n), joined = new Uint8Array(n), from = new Int32Array(n).fill(-1);
+  for (let s = 0; s < n; s++) {
+    if (done[s] || !open[s]) continue;
+    const all = spread(s, done, () => true);
+    let best: number[] = [], parts = 0;
+    for (const i of all) if (!dry[i] && shallow(i)) { const part = spread(i, dry, shallow); parts++; if (part.length > best.length) best = part; }
+    if (parts < 2) continue;
+    for (const i of best) joined[i] = 1;
+    // Outward from the largest, crossing as little deep water as it can.
+    let ring = best;
+    const met = new Uint8Array(n);
+    while (ring.length) {
+      const next: number[] = [];
+      for (const c of ring) {
+        if (met[c]) continue;
+        met[c] = 1;
+        for (const d of near) { const o = c + d; if (o < 0 || o >= n || met[o] || joined[o] || !open[o]) continue; if (shallow(o)) { from[o] = c; ring.push(o); } else if (from[o] < 0) { from[o] = c; next.push(o); } }
+      }
+      ring = next;
+    }
+    for (const i of all) if (!joined[i] && shallow(i)) for (let c = i; c >= 0 && !joined[c]; c = from[c]) {
+      joined[c] = 1;
+      if (flood[c] <= FORD - body - 6) continue;
+      const cx = c % cols, cy = Math.floor(c / cols);
+      for (let y = Math.max(0, cy - 6); y <= Math.min(rows - 1, cy + 6); y++) for (let x = Math.max(0, cx - 6); x <= Math.min(cols - 1, cx + 6); x++) { const k = y * cols + x; flood[k] = Math.min(flood[k], FORD - body - 8 + Math.max(0, Math.hypot(x - cx, y - cy) * FIELD - 10)); }
+    }
+  }
 }
 const scaled = (f: Float32Array) => { for (let i = 0; i < f.length; i++) f[i] *= FIELD; return f; };
 

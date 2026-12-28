@@ -69,6 +69,8 @@ export interface Terrain {
 }
 /** How far the edge of the water travels between low water and the height of a flood. */
 export const SURGE = 170;
+/** How far in from its edge high water can still be waded. Past that it is too deep, and drawn black. */
+export const FORD = 40;
 /** The most `flood` ever holds, so nothing at all is under water when the tide is out. */
 export const SWELL = SURGE - 40;
 export interface Cast { crowd: readonly Kind[]; boss: Kind }
