@@ -11,6 +11,12 @@ const BACK = Math.PI;
 const edge = (p: Plan, kind: string, x1: number, y1: number, x2: number, y2: number) => p.dress(kind, (x1 + x2) / 2, (y1 + y2) / 2, Math.hypot(x2 - x1, y2 - y1) / 2, Math.atan2(y2 - y1, x2 - x1));
 const all = (p: Plan, kind: string, r: number, at: readonly (readonly [x: number, y: number, a?: number])[]) => { for (const [x, y, a] of at) p.dress(kind, x, y, r, a); };
 
+/** The beams under an open stage: its four edges, and joists across it. */
+const trestle = (p: Plan, x: number, y: number, w: number, h: number) => {
+  for (const s of [-1, 1]) p.dress('trestle', x, y + s * (h / 2 - 3), w / 2);
+  for (let i = 0, n = Math.round(w / 62); i <= n; i++) p.dress('trestle', x + (i / n - 0.5) * (w - 8), y, h / 2, Math.PI / 2);
+};
+
 const DRESSING: Record<string, Dressing> = {
   barge: {
     looks: { wall: 'cabin', floor: 'deck' },
@@ -35,12 +41,12 @@ const DRESSING: Record<string, Dressing> = {
         edge(p, 'dockEdge', -380, -322, 380, -322); edge(p, 'dockEdge', 387, -314, 387, -40); edge(p, 'dockEdge', -387, -40, -387, -314);
         all(p, 'pilehead', 15, [[-388, -324], [-232, -332], [-78, -333], [84, -332], [236, -333], [388, -324], [396, -180], [-396, -186], [394, -48], [-394, -48]]);
         all(p, 'cleat', 18, [[-156, -320], [10, -320], [166, -320]]); all(p, 'tyre', 15, [[-310, -335], [-4, -335], [312, -335]]);
-        p.dress('net', -112, -112, 54, 0.16).dress('coil', 336, -28, 18).dress('coil', -120, -286, 16, 2);
+        trestle(p, 290, -275, 190, 80); p.dress('net', -112, -112, 54, 0.16).dress('coil', 336, -28, 18).dress('coil', -120, -286, 16, 2);
       },
       (p) => {
         for (const x of [-240, 230]) { const w = x < 0 ? 110 : 120; edge(p, 'dockEdge', x - w, -357, x + w, -357); all(p, 'pilehead', 15, [[x - w - 6, -358], [x + w + 6, -358], [x - w - 10, -200], [x + w + 10, -200]]); all(p, 'cleat', 18, [[x - 50, -355], [x + 50, -355]]); p.dress('tyre', x, -370, 15); }
         edge(p, 'dockEdge', -357, -30, -357, -348); edge(p, 'dockEdge', 357, -348, 357, -30); edge(p, 'dockEdge', -123, -348, -123, -86); edge(p, 'dockEdge', 103, -86, 103, -348); edge(p, 'dockEdge', -118, -87, 98, -87);
-        p.dress('net', -238, -36, 50, 0.2).dress('coil', 324, -30, 18);
+        trestle(p, 230, -336, 200, 80); p.dress('net', -238, -36, 50, 0.2).dress('coil', 324, -30, 18);
       },
     ],
   },

@@ -180,6 +180,8 @@ const LOOSE: Record<string, { over?: boolean; /** Sits on something solid, still
   cleat: { draw: (put) => put('cleat', 0, 0, 10) },
   net: { draw: (put, d) => put('cargoNet', 0, 0, 0, { sx: d.r / 54 }) },
   stormLamp: { draw: (put) => put('stormLamp', 0, 0, 2) },
+  // The frame that holds up a stage overhead, seen from below it.
+  trestle: { over: true, draw: (put, d) => timber(put, d.r, 5.5, 0, 56, d.x, 'beam', 0, 0.8) },
   // A dock crane's jib and the house that turns with it, out to where its hook hangs.
   jib: { over: true, draw(put, d) {
     put('craneHouse', -4, 0, 60, {});
@@ -215,7 +217,7 @@ export class Scenery {
     const laid = new Set<number>();
     for (const p of this.boards) for (let u = -p.hw; u <= p.hw; u += 5) for (const v of [-p.hh, 0, p.hh]) { const k = this.patch(p.x + Math.cos(p.a) * u - Math.sin(p.a) * v, p.y + Math.sin(p.a) * u + Math.cos(p.a) * v); this.indoors.add(k); if (p.look) laid.add(k); }
     // Where something has been built to the water's edge no loose rock lies on it.
-    const built = [...map.decor.filter((d) => EDGES.has(d.kind)), ...map.blocks.filter((b) => EDGES.has(b.kind)).map((b) => ({ x: b.x, y: b.y, a: b.a ?? 0, r: b.hw }))], onEdge = (d: Decor) => (d.kind === 'bank' || d.kind === 'crag') && (laid.has(this.patch(d.x, d.y)) || built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; }));
+    const built = [...map.decor.filter((d) => EDGES.has(d.kind)), ...map.blocks.filter((b) => EDGES.has(b.kind)).map((b) => ({ x: b.x, y: b.y, a: b.a ?? 0, r: b.hw }))], onEdge = (d: Decor) => (d.kind === 'bank' || d.kind === 'crag') && ([[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]].some(([x, y]) => laid.has(this.patch(d.x + x, d.y + y))) || built.some((e) => { const c = Math.cos(e.a), n = Math.sin(e.a), dx = d.x - e.x, dy = d.y - e.y; return Math.abs(dx * c + dy * n) < e.r + d.r && Math.abs(dy * c - dx * n) < d.r + 16; }));
     for (const d of map.decor) { if (onEdge(d)) continue; const k = this.key(d.x, d.y), at = this.decor.get(k); if (at) at.push(d); else this.decor.set(k, [d]); }
   }
   private patch(x: number, y: number) { return Math.floor(y / 8) * 10000 + Math.floor(x / 8); }
