@@ -56,7 +56,7 @@ export const MAX_WADES = 6;
 const FS_GROUND = `#version 300 es
 precision highp float; in vec2 uv;
 layout(location=0) out vec4 surf; layout(location=1) out vec4 norm;
-uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep,uTide,uFlow; uniform sampler2D uLand,uTracks,uFlood; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
+uniform vec2 uRes,uCam,uWorld; uniform float uTime,uDeep,uTide,uSwell,uFlow; uniform sampler2D uLand,uTracks,uFlood; uniform int uWades; uniform vec3 uWade[${MAX_WADES}];
 ${NOISE}
 // The road as wheels leave it: how deep the rut is here, how far from the middle, and how much of this is road.
 vec3 rut(vec2 w){
@@ -75,7 +75,8 @@ void main(){
   // Worn earth, water, undergrowth and rock, with their edges broken up so nothing looks drawn with a ruler.
   vec2 j=vec2(noise(w*.13),noise(w*.13+40.))-.5; vec4 g=texture(uLand,(w+j*16.)/uWorld);
   // High water: a brown rim that can be waded, then black water that can't.
-  if(uTide>0.){ float in_=(texture(uFlood,(w+j*16.)/uWorld).r*255.-${UNDER}.)-(1.-uTide)*${SURGE}.; g.g=max(g.g,.43*smoothstep(-26.,-4.,in_)+.43*smoothstep(${FORD}.,${FORD + 12}.,in_)); }
+  float surge=-99.;
+  if(uTide>0.){ float in_=(texture(uFlood,(w+j*16.)/uWorld).r*255.-${UNDER}.)-(1.-uTide)*${SURGE}.; g.g=max(g.g,.43*smoothstep(-26.,-4.,in_)+.43*smoothstep(${FORD}.,${FORD + 12}.,in_)); surge=in_; }
   vec3 c=mix(vec3(.21,.17,.13),vec3(.165,.15,.105),m*(1.-g.r));
   c=mix(c,vec3(.27,.22,.165),g.r*.85); c=mix(c,vec3(.24,.24,.235),smoothstep(.3,1.,g.a)*.8); c*=.6+.8*a;
   float z=0., amp=2.2, wetness=0.;
@@ -142,7 +143,16 @@ void main(){
     still+=vec3(.12,.135,.125)*min(1.,fine*.55+ring*1.5); still=mix(still,vec3(.17,.15,.075),min(1.,speck)*.6);
     // A thin bright lip where the water meets the mud.
     still+=vec3(.075,.078,.066)*smoothstep(.07,.1,g.g)*smoothstep(.15,.11,g.g);
-    c=mix(c,mix(still,vec3(.012,.018,.022),swift),water*mix(.97,.92,swift)); n=mix(n,mix(vec2(wr-.5,cloud-.5)*.1+tilt*.3,rn,swift),water); z*=1.-water; wetness=mix(wetness,mix(.6,.95,swift),water);
+    vec3 flat_=mix(still,vec3(.012,.018,.022),swift);
+    if(surge>-30.){
+      // High water is on the move: thick with mud, torn into long streaks by the current, with dirty foam pushed along its edge.
+      float on=smoothstep(-14.,4.,surge), go=uTime*uFlow, t1=noise(vec2(w.x*.021+go*1.5,w.y*.17+noise(w*.02)*3.)), t2=noise(vec2(w.x*.05+go*3.1,w.y*.42+7.));
+      float streak=smoothstep(.62,.8,t1*.68+t2*.42), fleck=step(.93,hash(floor(vec2(w.x*.5+go*22.,w.y*.5))+9.))*smoothstep(.5,.66,t1);
+      flat_=mix(flat_,vec3(.175,.14,.088)*(.65+.7*t1),on*.75*(1.-swift*.45)); flat_+=vec3(.27,.25,.2)*on*(streak*.85+fleck*.8);
+      float lace=noise(w*.12+vec2(go*.5,-uTime*.25))*.6+noise(w*.31-uTime*.3)*.4, edge=smoothstep(-24.,-13.,surge)*smoothstep(7.,-9.,surge);
+      flat_=mix(flat_,vec3(.46,.44,.37),edge*smoothstep(.4,.6,lace)*(.5+.5*uSwell));
+    }
+    c=mix(c,flat_,water*mix(.97,.92,swift)); n=mix(n,mix(vec2(wr-.5,cloud-.5)*.1+tilt*.3,rn,swift),water); z*=1.-water; wetness=mix(wetness,mix(.6,.95,swift),water);
   }
   surf=vec4(c,z); norm=vec4(clamp(n*.5+.5,0.,1.),wetness,0.);
 }`;
@@ -377,6 +387,8 @@ export class Renderer {
   private flood?: WebGLTexture;
   /** From 0 to 1, how high a flood stands. Set it before draw(). */
   tide = 0;
+  /** From 0 to 1, how fast that flood is rising or falling. */
+  swell = 0;
   private gl: WebGL2RenderingContext;
   /** Whoever stands in water on this frame: where, and how much they stir it. */
   wades: [number, number, number][] = [];
@@ -673,6 +685,7 @@ export class Renderer {
     this.bind(2, this.tracks, g.u('uTracks'));
     this.bind(3, this.flood ?? this.tracks, g.u('uFlood'));
     gl.uniform1f(g.u('uTide'), this.flood ? this.tide : 0);
+    gl.uniform1f(g.u('uSwell'), this.swell);
     const stir = this.wades.slice(0, MAX_WADES);
     gl.uniform1i(g.u('uWades'), stir.length);
     if (stir.length) gl.uniform3fv(g.u('uWade'), stir.flat());

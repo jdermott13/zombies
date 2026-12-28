@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/math';
 import { Game, idle } from '../src/game/game';
-import { FLOOD, Tide } from '../src/game/tide';
+import { FLOOD, Tide, floodLamps } from '../src/game/tide';
 import { audit } from '../src/map/audit';
 import { generate, type Draft } from '../src/map/generate';
 import { blockDistance } from '../src/map/world';
@@ -108,6 +108,34 @@ describe('the flood', () => {
       for (let i = 0; i < low.length; i++) if (low[i] >= 0 && high[i] >= 0) { const m = into.get(low[i]) ?? new Map(); m.set(high[i], (m.get(high[i]) ?? 0) + 1); into.set(low[i], m); }
       const cut = [...into.values()].flatMap((m) => [...m].sort((a, b) => b[1] - a[1]).slice(1)).map(([i, n]) => `${n} cells at ${at(i).x},${at(i).y}`);
       expect(cut, `shut ${shut}`).toEqual([]);
+    }
+  }, 30000);
+  it.each(SEEDS)('anyone can walk out of every house in high water, and sees a flood lamp from it: seed %i', (seed) => {
+    const { map } = make(seed), g = new Game(seed, 1, () => structuredClone(map)), { arena, player: p } = g, W = Math.floor(map.w / 10), foot = map.over?.y ?? map.h;
+    const street = map.places!.find((q) => q.id === 'street')!, lamps = floodLamps(map);
+    const rooms = map.lamps.filter((l) => l.y < foot && Math.abs(l.x - street.x) < street.rx && Math.abs(l.y - street.y) < street.ry && map.paint.some((f) => f.roof && Math.hypot(f.x - l.x, f.y - l.y) < 60));
+    expect(rooms.length).toBeGreaterThan(3);
+    g.calm = true;
+    arena.setTide(1); arena.setTide(1);
+    const solid = arena.map.blocks.filter((b) => Math.abs(b.x - street.x) < 1500 && Math.abs(b.y - street.y) < 1500);
+    const at = (i: number) => ({ x: (i % W + 0.5) * 10, y: (Math.floor(i / W) + 0.5) * 10 }), known = new Map<number, boolean>();
+    const ok = (i: number) => { if (!known.has(i)) { const q = at(i); known.set(i, arena.field('walk', q.x, q.y) >= 12 && !solid.some((b) => blockDistance(b, q.x, q.y) < 12)); } return known.get(i)!; };
+    for (const l of rooms) {
+      expect(lamps.some((q) => Math.hypot(q.x - l.x, q.y - l.y) < 420), 'a lamp in sight').toBe(true);
+      const start = [0, 1, 2, 3, 4, 5].flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => Math.floor((l.y + Math.sin(k) * r * 9) / 10) * W + Math.floor((l.x + Math.cos(k) * r * 9) / 10))).find(ok)!;
+      const from = new Map([[start, -1]]);
+      let end = -1;
+      for (const c of from.keys()) { const q = at(c); if (Math.hypot(q.x - l.x, q.y - l.y) > 700) { end = c; break; } for (const o of [c - 1, c + 1, c - W, c + W]) if (!from.has(o) && ok(o)) from.set(o, c); }
+      expect(end, `shut in at ${Math.round(l.x)},${Math.round(l.y)}`).toBeGreaterThan(0);
+      const way: number[] = [];
+      for (let c = end; c >= 0; c = from.get(c)!) way.unshift(c);
+      Object.assign(p, at(start));
+      let next = 0;
+      for (let i = 0; i < 60 * 40 && next < way.length; i++) {
+        while (next < way.length && Math.hypot(at(way[next]).x - p.x, at(way[next]).y - p.y) < 9) next++;
+        if (next < way.length) { const q = at(way[next]), d = Math.hypot(q.x - p.x, q.y - p.y); g.update(STEP, { ...idle(), mx: (q.x - p.x) / d, my: (q.y - p.y) / d, move: 1 }); arena.setTide(1); }
+      }
+      expect(next, `stuck at ${Math.round(p.x)},${Math.round(p.y)}`).toBe(way.length);
     }
   }, 30000);
   it('nobody can wade or dodge into high water', () => {
