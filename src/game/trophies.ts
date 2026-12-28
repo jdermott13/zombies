@@ -171,7 +171,7 @@ export class Trophies implements Part {
     const high = (i: number) => mix(24, whipping ? 21 : 3, Math.min(1, i / 4));
     for (let i = 0; i + 2 <= n; i += 2) bend(c.gfx, 'diverHose', pts[i], pts[i + 1], pts[i + 2], -29, 29, high(i + 1), TAIL.thick * (1 + 0.1 * Math.max(0, Math.sin(i * 0.9 - g.time * 3.4)) ** 4), PLAIN, false);
     place(c.gfx, 'diverHoseEnd', pts[n].x, pts[n].y, tail.bends[n - 1].x, high(n), { sx: TAIL.thick });
-    f.put('diverGrowth', TAIL.root.x + 1, TAIL.root.y, 25, { rot: Math.PI, sx: 0.2 });
+    f.put('crest', TAIL.root.x + 1, TAIL.root.y, 25, { rot: Math.PI, sx: 0.32 });
   }
   /** Both arms come out of his back and over a shoulder, on top of him, and keep to their own side whatever he holds. */
   worn(c: Canvas, f: Frame) {
@@ -184,7 +184,7 @@ export class Trophies implements Part {
       // It breathes through him into the gun, and swells each time something goes down it.
       const ready = g.weapon === 'rifle' && !g.load, end = this.pipe, fresh = Math.min(1, ...[...this.nips.values()].map((n) => n.age));
       end.to(ready ? { x: PIPE.gun.x, y: PIPE.gun.y + breath * 0.3 } : PIPE.away, dt, 15, 0.85);
-      f.put('diverGrowth', PIPE.root.x, PIPE.root.y, 21, { rot: 2.6, sx: 0.3 * (1 + breath * 0.04) });
+      f.put('crest', PIPE.root.x, PIPE.root.y, 21, { rot: 2.6, sx: 0.36 * (1 + breath * 0.04) });
       f.limb('diverHose', PIPE.root, PIPE.over, { x: end.x, y: end.y }, [-29, 29], 22, false, 0.52 * (1 + 0.3 * (1 - fresh)));
     }
     if (gun.lantern) {

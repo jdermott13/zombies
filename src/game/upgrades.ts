@@ -159,7 +159,7 @@ const FUSED = {
   undertow: { weapon: 'hatchet', of: ['hook', 'headlong'], name: 'Undertow', layer: 'path', text: 'Bodies you drag are broken against the ones they are dragged into.', tint: [0.42, 0.44, 0.5], level: (n) => `${(1.2 * n).toFixed(1)} damage to both`, apply(b, n) { b.fused.undertow = n; } },
   rootFire: { weapon: 'hatchet', of: ['sparkingSteel', 'rootRot'], name: 'Root Fire', layer: 'path', text: 'Burning bodies set the roots alight, and the roots burn whoever wades in.', tint: [1, 0.62, 0.28], level: (n) => `Fire burns ${40 * n}% hotter in the roots`, apply(b, n) { b.fused.ember = n; } },
   coldFury: { weapon: 'hatchet', of: ['sawyersArm', 'bearsPaw'], name: 'Cold Fury', layer: 'pattern', text: 'After a swing you waited for, the saw goes at that body in a fury.', tint: [0.5, 0.56, 0.62], level: (n) => `The saw does +${100 * n}% after one`, apply(b, n) { b.fused.fury = n; } },
-  keelhaul: { weapon: 'hatchet', of: ['livingHose', 'leadBoots'], name: 'Keelhaul', layer: 'pattern', text: 'The hose hauls in whoever it catches, and the boot comes down harder on them.', tint: [0.34, 0.42, 0.38], level: (n) => `The boot does +${100 * n}% to anyone hauled in`, apply(b, n) { b.fused.keel = n; } },
+  keelhaul: { weapon: 'hatchet', of: ['livingHose', 'leadBoots'], name: 'Keelhaul', layer: 'pattern', text: 'The hose hauls in whoever it catches, and the boot comes down harder on them.', tint: [0.34, 0.42, 0.38], level: (n) => `The boot does +${Math.round(100 * BOOTS.crush(n))}% to anyone hauled in`, apply(b, n) { b.fused.keel = n; } },
 } satisfies Record<string, Upgrade & { of: readonly [PartId, PartId] }>;
 export type FusedId = keyof typeof FUSED;
 
@@ -173,9 +173,9 @@ export const NIPS = { time: 2, tick: 0.25, leap: 130, hit: (n: number) => 0.15 +
 /** How far the lamp on your chest reaches, and how far to either side. */
 export const LAMP = { range: 180, wide: 0.55, hit: (n: number) => 0.1 + 0.15 * n } as const;
 /** The hose comes round just behind the blade, this much further out. */
-export const HOSE = { wait: 0.16, further: 34, hit: (n: number) => 0.1 + 0.15 * n } as const;
+export const HOSE = { wait: 0.16, further: 34, hit: (n: number) => 0.08 + 0.12 * n } as const;
 /** The boot comes down after the hose, on whoever is right up against you. A body the hose caught stays caught for `held`. */
-export const BOOTS = { wait: 0.26, range: 46, arc: 1.25, held: 1.4, haul: 210, hit: (n: number) => 0.1 + 0.25 * n } as const;
+export const BOOTS = { wait: 0.26, range: 46, arc: 1.25, held: 1.4, haul: 620, crush: (n: number) => 0.6 * n, hit: (n: number) => 0.1 + 0.2 * n } as const;
 export const PAW = { wait: 1, hit: (n: number) => 1 + n } as const;
 /**
  * Parts of a boss, worn like any other upgrade and just as useful alone. Each is cut from the boss itself,

@@ -1,6 +1,8 @@
 import type { Haul } from '../src/game/boss';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Renderer } from '../src/core/renderer';
+import { Arsenal } from '../src/game/arsenal';
+import { BLADES } from '../src/game/gear';
 import { Frame, PlayerRig } from '../src/game/figures';
 import { Game, idle } from '../src/game/game';
 import { Trophies, knife } from '../src/game/trophies';
@@ -241,7 +243,7 @@ describe("the Diver's hose and boots on him", () => {
     }
   });
   it('are ahead of him just as the rules strike, and then back where they were', () => {
-    const shots = film('hatchet', 3, (i) => ({ fire: i === 60 })), end = shots.map((s) => s.hose.at(-1)!), hit = 60 + Math.round(HOSE.wait * 60), down = 60 + Math.round(BOOTS.wait * 60);
+    const shots = film('hatchet', 3, (i) => ({ fire: i === 60 })), end = shots.map((s) => s.hose.at(-1)!), swung = 60 + Math.round(BLADES[Arsenal.first.blade].wind * 60), hit = swung + Math.round(HOSE.wait * 60), down = swung + Math.round(BOOTS.wait * 60);
     expect(end[59][0]).toBeLessThan(-30);
     expect(Math.min(...end.slice(hit - 1, hit + 3).map((q) => Math.abs(Math.atan2(q[1], q[0]))))).toBeLessThan(0.45);
     expect(Math.max(...end.map((q) => q[0]))).toBeGreaterThan(60);

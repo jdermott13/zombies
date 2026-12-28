@@ -462,7 +462,9 @@ export class Arsenal {
     for (let i = 1; i <= blade.echo; i++) this.echoes.push({ t: this.bladeGear.echo * i, a, power: power * blade.echoPower });
   }
   private trail(what: 'lash' | 'boot', t: number, a: number, power: number) {
-    const p = this.g.player;
+    const p = this.g.player, held = this.bladeGear;
+    // A charge comes less often than a swing, and what follows it makes up for exactly that much.
+    if (this.blade.form === 'rush') power *= held.rush / held.every / held.charge;
     this.trailing.push({ what, t, a, power });
     this.g.emit({ t: 'trophy', what, x: p.x, y: p.y, a });
   }
@@ -481,7 +483,7 @@ export class Arsenal {
       if (blade.fused.keel) {
         this.caught.set(f, g.time + BOOTS.held);
         const d = Math.hypot(p.x - f.x, p.y - f.y);
-        if (!f.boss && !f.prop && f.windup <= 0 && f.lunge <= 0 && d > 34) { f.vx = (p.x - f.x) / d * BOOTS.haul; f.vy = (p.y - f.y) / d * BOOTS.haul; }
+        if (!f.boss && !f.prop && f.windup <= 0 && f.lunge <= 0 && d > BOOTS.range) { const v = Math.min(BOOTS.haul, (d - BOOTS.range + 6) * 18); f.vx = (p.x - f.x) / d * v; f.vy = (p.y - f.y) / d * v; }
       }
       this.slash(f, power * HOSE.hit(blade.hose), a, true, true, true);
     }
@@ -489,7 +491,7 @@ export class Arsenal {
   private stamp(a: number, power: number) {
     const { g, blade } = this;
     this.tally.boots++;
-    for (const f of this.ahead(a, BOOTS.range, BOOTS.arc)) this.slash(f, power * BOOTS.hit(blade.boots) * ((this.caught.get(f) ?? 0) > g.time ? 1 + blade.fused.keel : 1), a, true, true, true);
+    for (const f of this.ahead(a, BOOTS.range, BOOTS.arc)) this.slash(f, power * BOOTS.hit(blade.boots) * ((this.caught.get(f) ?? 0) > g.time ? 1 + BOOTS.crush(blade.fused.keel) : 1), a, true, true, true);
   }
   /** The strength of a whole swing. A kill just before it is spent here: once, unless a fusion makes it last. */
   private might() {
