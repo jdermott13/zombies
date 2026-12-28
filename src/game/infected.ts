@@ -120,7 +120,7 @@ export const INFECTED: Record<Kind, InfectedDef> = {
   },
   // The river landing's boss. His fight is in diver.ts.
   diver: {
-    name: 'The Diver', hp: 460, radius: 27, speed: 64, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, limit: () => 1,
+    name: 'The Diver', hp: 370, radius: 31, speed: 64, reach: 0, trigger: 0, lunge: 0, windup: 0.95, damage: 2, limit: () => 1,
     weight: () => 0,
     move: (f) => ({ a: f.a, speed: 0 }),
   },

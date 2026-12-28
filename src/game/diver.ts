@@ -10,14 +10,14 @@ export type DiverPhase = 'walk' | 'tell' | 'strike' | 'rest' | 'reel';
 
 /** Seconds of warning, seconds the blow lasts, how long he is left open after, and what a hit costs. */
 export const DIVES: Record<DiverMove, { tell: number; strike: number; rest: number; damage: number }> = {
-  bar: { tell: 0.95, strike: 0.24, rest: 0.8, damage: 1 },
-  boot: { tell: 0.9, strike: 0.18, rest: 0.85, damage: 2 },
+  bar: { tell: 1.15, strike: 0.24, rest: 0.8, damage: 1 },
+  boot: { tell: 1.0, strike: 0.18, rest: 0.85, damage: 2 },
   breath: { tell: 1.1, strike: 1.05, rest: 0.8, damage: 1 },
   sweep: { tell: 1.2, strike: 0.5, rest: 0.7, damage: 1 },
 };
 /** The path of the bar, from over his right shoulder round to his left, as angles from the way he faces. */
 export const SWING = [1.9, -1.35] as const;
-export const FAR = { boot: 96, bar: 128, breath: 168 } as const;
+export const FAR = { boot: 92, bar: 124, breath: 168 } as const;
 /** The breath widens as it goes: half its width where it leaves him, and how fast that grows. */
 export const SPEW = { wide: 16, spread: 0.3 } as const;
 /** The hose goes over the head of anyone inside `near`, and never gets past `far`. `half` is how far it swings to each side of the aim. */
@@ -105,6 +105,7 @@ export class Diver implements Boss {
   private wet = true;
   private bank?: Pt;
   private look = 0;
+  private barred = false;
   constructor(/** 0 the first time he comes, 1 the next, and so on. */ readonly visit: number, readonly max: number) {}
   get cut() { return this.hose.cut; }
   /** With his suit full he has nothing left to be careful of. */
@@ -134,7 +135,9 @@ export class Diver implements Boss {
     let speed = 0, way = f.a;
     if (this.phase === 'walk') {
       const open = here && g.arena.clear(f.x, f.y, p.x, p.y) && g.arena.ford(f.x, f.y, p.x, p.y), stairs = here || this.cut ? undefined : this.flight(f, g);
-      way = open || (here && d < 200 && g.arena.steps(f.x, f.y) >= LOST) ? to : this.route(f, g, dt);
+      // Close by with no way up, he tries the straight line once. If something is in it he goes round by the bank.
+      if (g.arena.steps(f.x, f.y) < LOST) this.barred = false; else if (f.stuck > 1) this.barred = true;
+      way = open || (here && d < 200 && !this.barred && g.arena.steps(f.x, f.y) >= LOST) ? to : this.route(f, g, dt);
       speed = (open && d < girth(f, to) + 18) || stairs ? 0 : this.speed;
       // He never keeps anyone waiting, but only hurries while he can't be seen.
       if (speed && !g.seen(f)) speed = Math.max(speed, d > 900 ? 300 : 190);
@@ -197,7 +200,7 @@ export class Diver implements Boss {
     return at;
   }
   /** The stairs he has come to, with whoever he is after somewhere above them. */
-  private flight(f: Foe, g: Game) { return g.loft && g.arena.map.over?.stairs.find((s) => { const { u, v } = along(s, f.x, f.y); return Math.abs(u) < FOOT && Math.abs(v) < 40; }); }
+  private flight(f: Foe, g: Game) { return g.loft && g.arena.map.over?.stairs.find((s) => { if (g.arena.map.over!.floors[s.loft] !== g.loft) return false; const { u, v } = along(s, f.x, f.y); return Math.abs(u) < FOOT && Math.abs(v) < 40; }); }
   /** Sends the hose up the stairs after them, or draws it back down. */
   private creep(g: Game, dt: number, stairs?: { x: number; y: number; a: number; loft: number }) {
     const { hose } = this, p = g.player, { over } = g.arena.map;
@@ -255,7 +258,7 @@ export class Diver implements Boss {
     if (!here || g.arena.deep(f.x, f.y) || !this.reach(g, f)) return undefined;
     if (d < 96 && Math.abs(off) < 1) can.push('boot');
     if (d < 112) can.push('bar');
-    if (d > 64 && d < 150 && Math.abs(off) < 1) can.push('breath');
+    if (d > 40 && d < 150 && Math.abs(off) < 1) can.push('breath');
     if (!this.cut && d > LASH.near + 12 && d < LASH.far - 14) can.push('sweep');
     if (!can.length) return undefined;
     const fresh = can.filter((m) => m !== this.last), from = fresh.length ? fresh : can;

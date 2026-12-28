@@ -206,16 +206,18 @@ function nipper(n: number) {
 
 /** What has closed over him by the time he comes back: shelves and mussels, in a crust across the shoulders. */
 function growth() {
-  const q = new Clay(56, 64), d = new Dice(1231);
-  for (let i = 0; i < 26; i++) { const a = d.in(0, TAU), r = Math.sqrt(d.next()), x = Math.cos(a) * r * 19, y = Math.sin(a) * r * 25; if (fbm(x * 0.09 + 5, y * 0.09) > 0.45) shelf(q, x, y, d.in(2.6, 5.6), a, 3 * (1 - r), d, d.in(0, 0.35)); }
-  for (let i = 0; i < 70; i++) { const a = d.in(0, TAU), r = Math.sqrt(d.next()), x = Math.cos(a) * r * 21, y = Math.sin(a) * r * 27; if (fbm(x * 0.12 + 40, y * 0.12) > 0.52) q.blob(x, y, d.in(1.6, 2.8), 1.2, 1.5, 2, mix(hex('14181f'), hex('3d4452'), d.next()), { gloss: 0.9, id: 6 }, d.in(0, 3)); }
+  const q = new Clay(56, 72), d = new Dice(1231);
+  // Thickest over the shoulders, and thin across the middle where the helmet turns.
+  const spot = () => { const a = d.in(0, TAU), r = Math.sqrt(d.next()), side = d.next() < 0.5 ? -1 : 1; return { x: Math.cos(a) * r * 17, y: side * (17 + Math.sin(a) * r * 13), r }; };
+  for (let i = 0; i < 46; i++) { const { x, y, r } = spot(); q.blob(x, y, d.in(3, 5.4), d.in(2.4, 4), 0.6, 3.4 * (1.2 - r), mix(hex('2c2a1e'), hex('4d4a30'), d.next()), { id: 5, rough: 1.4 }, d.in(0, 3)); }
+  for (let i = 0; i < 16; i++) { const { x, y, r } = spot(); shelf(q, x, y, d.in(2.4, 5.2), Math.atan2(y, x), 3.4 * (1.2 - r), d, d.in(0, 0.35)); }
+  for (let i = 0; i < 170; i++) { const { x, y } = spot(); if (fbm(x * 0.12 + 40, y * 0.12) > 0.4) q.blob(x, y, d.in(1.8, 3.2), 1.3, 1.6, 2.4, mix(hex('14181f'), hex('46506a'), d.next()), { gloss: 0.9, id: 6 }, d.in(0, 3)); }
+  q.paint((x, y, c) => mix(c, hex('23261a'), 0.25 + 0.4 * fbm(x * 0.2 + 3, y * 0.2)));
   return q;
 }
 const tinted = (c: Rgb): Fill => cloth(c, dim(c, 1.5));
-/** A long strip of torn canvas, for what is left lying about. */
-function rag() { const q = new Clay(30, 20), d = new Dice(1229); for (let i = 0; i < 7; i++) { const y = d.in(-5, 5); q.limb(d.in(-12, -6), y, 2.4, 0.4, d.in(4, 12), y + d.in(-3, 3), 1.2, 0.6, i % 2 ? canvas : tinted(hex('544c36')), { id: 1, rough: 0.8 }); } return q; }
 
 export const pieces: Record<string, Clay> = {
   diverBody: body(), diverHelm: helm(), diverOpen: helm(true), diverVisor: visor(), diverArm0: arm(true), diverArm1: arm(false), diverLeg: leg(), diverBoot: boot(), diverBar: bar(),
-  diverHose: hose(), diverHoseEnd: hoseEnd(), diverLamp: lamp(), nipper0: nipper(0), nipper1: nipper(1), diverRag: rag(), diverGrowth: growth(),
+  diverHose: hose(), diverHoseEnd: hoseEnd(), diverLamp: lamp(), nipper0: nipper(0), nipper1: nipper(1), diverGrowth: growth(),
 };
